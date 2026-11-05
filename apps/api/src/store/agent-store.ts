@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
-  buildWhere, clampLimit, clampOffset, nowIso, whereEq, withTransaction,
+  buildWhere, clampLimit, clampOffset, nowIso, whereEq, whereGte, whereLte, withTransaction,
 } from "./sql-utils.js";
 import {
   mapActionApproval, mapActionExecution, mapActionProposal, mapAgentMessage,
@@ -16,10 +16,10 @@ type AgentStoreMethods = Pick<Store,
   "createAgentSession" | "getAgentSession" | "listAgentSessions" |
   "appendAgentMessage" | "listAgentMessages" | "appendAgentSessionItems" |
   "listAgentSessionItems" | "popAgentSessionItem" | "clearAgentSessionItems" |
-  "createAgentRun" | "getAgentRun" | "listAgentRecoveryRunsForJob" |
+  "createAgentRun" | "createAgentRunOnce" | "claimAgentRun" | "getAgentRun" | "listAgentRecoveryRunsForJob" |
   "getAgentRecoveryRunForJob" |
   "listAgentRuns" | "updateAgentRun" | "appendAgentRunEvent" |
-  "listAgentRunEvents" | "createAgentStep" | "completeAgentStep" |
+  "listAgentRunEvents" | "listAgentMeteringEvents" | "createAgentStep" | "completeAgentStep" |
   "listAgentSteps" | "createAgentToolCall" | "completeAgentToolCall" |
   "listAgentToolCalls" | "createActionProposal" | "getActionProposal" |
   "listActionProposals" | "updateActionProposal" | "recordActionApproval" |
@@ -108,18 +108,43 @@ export function createAgentStore(db: DatabaseSync): AgentStoreMethods {
       ).run(sessionId);
     },
     createAgentRun(input) {
+      return this.createAgentRunOnce(input).run;
+    },
+    createAgentRunOnce(input) {
+      if (input.idempotencyKey && !input.requestFingerprint) {
+        throw new Error("An idempotent Agent request requires a fingerprint");
+      }
       const timestamp = nowIso();
       const result = db.prepare(
         `INSERT INTO agent_runs
          (session_id, org_id, user_id, task_type, input_text, status, model,
-          fallback_model, recovery_of_run_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?)`,
+          fallback_model, recovery_of_run_id, created_at, updated_at,
+          idempotency_key, request_fingerprint)
+         VALUES (?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(org_id, user_id, session_id, idempotency_key) DO NOTHING`,
       ).run(
         input.sessionId, input.orgId, input.userId, input.taskType, input.input,
         input.model, input.fallbackModel, input.recoveryOfRunId ?? null,
-        timestamp, timestamp,
+        timestamp, timestamp, input.idempotencyKey ?? null, input.requestFingerprint ?? null,
       );
-      return getRunRow(db, Number(result.lastInsertRowid));
+      if (result.changes === 1) {
+        return { run: getRunRow(db, Number(result.lastInsertRowid)), created: true };
+      }
+      const existing = db.prepare(
+        `SELECT * FROM agent_runs WHERE org_id = ? AND user_id = ?
+         AND session_id = ? AND idempotency_key = ?`,
+      ).get(input.orgId, input.userId, input.sessionId, input.idempotencyKey!) as unknown as AgentRunRow;
+      if (existing.request_fingerprint !== input.requestFingerprint) {
+        throw Object.assign(new Error("Idempotency key was already used for a different Agent request"), { statusCode: 409 });
+      }
+      return { run: mapAgentRun(existing), created: false };
+    },
+    claimAgentRun(id, orgId) {
+      const result = db.prepare(
+        `UPDATE agent_runs SET status = 'planning', updated_at = ?
+         WHERE id = ? AND org_id = ? AND status = 'created'`,
+      ).run(nowIso(), id, orgId);
+      return result.changes === 1 ? this.getAgentRun(id, orgId) : null;
     },
     getAgentRun(id, orgId) {
       const row = db.prepare("SELECT * FROM agent_runs WHERE id = ? AND org_id = ?")
@@ -130,6 +155,7 @@ export function createAgentStore(db: DatabaseSync): AgentStoreMethods {
       const { sql, params } = buildWhere(
         whereEq("org_id", filter.orgId), whereEq("session_id", filter.sessionId),
         whereEq("status", filter.status),
+        whereGte("created_at", filter.from), whereLte("created_at", filter.to),
       );
       const rows = db.prepare(
         `SELECT * FROM agent_runs ${sql}
@@ -198,6 +224,14 @@ export function createAgentStore(db: DatabaseSync): AgentStoreMethods {
       ).all(runId, Math.max(0, Math.floor(afterSequence))) as unknown as AgentRunEventRow[];
       return rows.map(mapAgentRunEvent);
     },
+    listAgentMeteringEvents(runId, offset = 0, limit = 1000) {
+      const rows = db.prepare(
+        `SELECT * FROM agent_run_events WHERE run_id = ? AND event_type IN (?, ?, ?, ?)
+         ORDER BY sequence ASC LIMIT ? OFFSET ?`,
+      ).all(runId, "model.started", "model.usage", "model.completed", "model.failed",
+        clampLimit(limit, 1000), clampOffset(offset)) as unknown as AgentRunEventRow[];
+      return rows.map(mapAgentRunEvent);
+    },
     createAgentStep(input) {
       const timestamp = nowIso();
       const result = db.prepare(
@@ -250,10 +284,10 @@ export function createAgentStore(db: DatabaseSync): AgentStoreMethods {
         .get(id) as AgentToolCallRow | undefined;
       return row ? mapAgentToolCall(row) : null;
     },
-    listAgentToolCalls(runId) {
+    listAgentToolCalls(runId, limit = 1000, offset = 0) {
       const rows = db.prepare(
-        "SELECT * FROM agent_tool_calls WHERE run_id = ? ORDER BY id ASC LIMIT 1000",
-      ).all(runId) as unknown as AgentToolCallRow[];
+        "SELECT * FROM agent_tool_calls WHERE run_id = ? ORDER BY id ASC LIMIT ? OFFSET ?",
+      ).all(runId, clampLimit(limit, 1000), clampOffset(offset)) as unknown as AgentToolCallRow[];
       return rows.map(mapAgentToolCall);
     },
     createActionProposal(input) {
@@ -265,12 +299,12 @@ export function createAgentStore(db: DatabaseSync): AgentStoreMethods {
       const timestamp = nowIso();
       const result = db.prepare(
         `INSERT INTO action_proposals
-         (run_id, org_id, action_type, title, payload_json, risk_level, status,
+         (run_id, org_id, action_type, title, payload_json, evidence_refs_json, risk_level, status,
           version, idempotency_key, expected_version, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'pending', 1, ?, 1, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 1, ?, 1, ?, ?)`,
       ).run(
         input.runId, input.orgId, input.actionType, input.title,
-        JSON.stringify(input.payload), input.riskLevel, input.idempotencyKey,
+        JSON.stringify(input.payload), JSON.stringify(input.evidenceRefs ?? []), input.riskLevel, input.idempotencyKey,
         timestamp, timestamp,
       );
       return getProposalRow(db, Number(result.lastInsertRowid));
@@ -299,11 +333,13 @@ export function createAgentStore(db: DatabaseSync): AgentStoreMethods {
         `UPDATE action_proposals SET status = COALESCE(?, status),
          title = CASE WHEN ? = 1 THEN ? ELSE title END,
          payload_json = CASE WHEN ? = 1 THEN ? ELSE payload_json END,
+         evidence_refs_json = CASE WHEN ? = 1 THEN '[]' ELSE evidence_refs_json END,
          expected_version = expected_version + 1, updated_at = ?
          WHERE id = ? AND org_id = ? AND expected_version = ?`,
       ).run(
         input.status ?? null, hasTitle ? 1 : 0, input.title ?? "",
         hasPayload ? 1 : 0, JSON.stringify(input.payload ?? {}),
+        hasTitle || hasPayload ? 1 : 0,
         nowIso(), id, orgId, expectedVersion,
       );
       return result.changes === 0 ? null : this.getActionProposal(id, orgId);
@@ -343,6 +379,7 @@ export function createAgentStore(db: DatabaseSync): AgentStoreMethods {
           title: input.title,
           payload: input.payload,
           replacementProposalId: replacementId,
+          reason: input.reason ?? null,
         }), timestamp);
         approvalId = Number(approval.lastInsertRowid);
       });
@@ -389,8 +426,8 @@ export function createAgentStore(db: DatabaseSync): AgentStoreMethods {
           const approval = db.prepare(
             `INSERT INTO action_approvals
              (proposal_id, user_id, decision, modification_json, created_at)
-             VALUES (?, ?, ?, NULL, ?)`,
-          ).run(id, input.userId, input.decision, timestamp);
+             VALUES (?, ?, ?, ?, ?)`,
+          ).run(id, input.userId, input.decision, input.reason ? JSON.stringify({ reason: input.reason }) : null, timestamp);
           approvalId = Number(approval.lastInsertRowid);
         });
       } catch (error) {

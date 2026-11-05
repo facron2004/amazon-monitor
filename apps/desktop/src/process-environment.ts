@@ -28,6 +28,8 @@ const roleEnvironmentKeys: Record<DesktopProcessName, readonly string[]> = {
     "ENABLE_CRON",
     "RUN_WORKER",
     "AGENT_SDK_ENABLED",
+    "AGENT_RUN_TIMEOUT_MS",
+    "AGENT_MODEL_PRICING_JSON",
     "SMTP_HOST",
     "SMTP_PORT",
     "SMTP_SECURE",

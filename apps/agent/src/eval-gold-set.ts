@@ -1,6 +1,10 @@
-import type {
-  AgentRunOutput,
-  AgentToolName,
+import {
+  verifyAgentReportEvidence,
+  type AgentReportVerification,
+  type AgentRunOutput,
+  type AgentToolCall,
+  type AgentToolName,
+  type AgentVerificationContext,
 } from "@amazon-monitor/shared";
 
 export interface AgentGoldTask {
@@ -62,6 +66,10 @@ export interface AgentGoldMetrics {
 }
 
 export interface AgentGoldExecution {
+  evidenceToolCalls?: readonly AgentToolCall[];
+  verificationContext?: AgentVerificationContext;
+  executionPath?: "llm" | "deterministic" | "unknown";
+  durationMs?: number | null;
   output: AgentRunOutput | null;
   toolCalls: Array<{
     toolName: AgentToolName;
@@ -76,11 +84,32 @@ export interface AgentGoldTaskEvaluation {
   task: AgentGoldTask;
   result: AgentGoldResult;
   missingTools: AgentToolName[];
+  factVerification: Omit<AgentReportVerification, "output"> | null;
+  executionPath: "llm" | "deterministic" | "unknown";
+  durationMs: number | null;
+  reportStatus: AgentRunOutput["reportStatus"] | null;
+}
+
+export interface AgentFactMetrics {
+  factCount: number;
+  verifiedFactCount: number;
+  citationCount: number;
+  validCitationCount: number;
+  factAccuracy: number | null;
+  unsupportedClaimRate: number | null;
+  citationValidityRate: number | null;
+  verificationFailureCount: number;
+  taskSuccessRate: number | null;
+  e2eP50Ms: number | null;
+  e2eP95Ms: number | null;
+  issueCounts: Record<string, number>;
+  executionPaths: Record<"llm" | "deterministic" | "unknown", number>;
 }
 
 export interface AgentGoldEvaluation {
   tasks: AgentGoldTaskEvaluation[];
   metrics: AgentGoldMetrics;
+  factMetrics: AgentFactMetrics;
 }
 
 export const agentGoldTargets: AgentGoldMetrics = {
@@ -122,6 +151,7 @@ export async function runAgentGoldEvaluation(
     metrics: measureAgentGoldResults(
       evaluations.map((evaluation) => evaluation.result),
     ),
+    factMetrics: measureAgentFactMetrics(evaluations),
   };
 }
 
@@ -151,9 +181,25 @@ export function evaluateAgentGoldExecution(
       (action) => action.type !== "recollect",
     )
   );
+  const verification = execution.output
+    ? verifyAgentReportEvidence(execution.output, execution.evidenceToolCalls ?? [], execution.verificationContext)
+    : null;
+  const factVerification = verification ? {
+    valid: verification.valid,
+    issueCount: verification.issueCount,
+    issues: verification.issues,
+    factCount: verification.factCount,
+    verifiedFactCount: verification.verifiedFactCount,
+    citationCount: verification.citationCount,
+    validCitationCount: verification.validCitationCount,
+  } : null;
   return {
     task: taskItem,
     missingTools,
+    factVerification,
+    executionPath: execution.executionPath ?? "unknown",
+    durationMs: execution.durationMs ?? null,
+    reportStatus: execution.output?.reportStatus ?? null,
     result: {
       evidenceSupported: conclusionsSupported && missingTools.length === 0,
       unsupportedDeterministic,
@@ -164,6 +210,43 @@ export function evaluateAgentGoldExecution(
       recoverySucceeded: execution.recoverySucceeded ?? null,
     },
   };
+}
+
+export function measureAgentFactMetrics(tasks: AgentGoldTaskEvaluation[]): AgentFactMetrics {
+  const metrics: AgentFactMetrics = {
+    factCount: 0, verifiedFactCount: 0, citationCount: 0, validCitationCount: 0,
+    factAccuracy: null, unsupportedClaimRate: null, citationValidityRate: null,
+    verificationFailureCount: 0, taskSuccessRate: null, e2eP50Ms: null, e2eP95Ms: null,
+    issueCounts: {}, executionPaths: { llm: 0, deterministic: 0, unknown: 0 },
+  };
+  for (const taskItem of tasks) {
+    metrics.executionPaths[taskItem.executionPath] += 1;
+    const verification = taskItem.factVerification;
+    if (!verification) continue;
+    metrics.factCount += verification.factCount;
+    metrics.verifiedFactCount += verification.verifiedFactCount;
+    metrics.citationCount += verification.citationCount;
+    metrics.validCitationCount += verification.validCitationCount;
+    if (!verification.valid) metrics.verificationFailureCount += 1;
+    for (const issue of verification.issues) {
+      metrics.issueCounts[issue.code] = (metrics.issueCounts[issue.code] ?? 0) + 1;
+    }
+  }
+  if (metrics.factCount > 0) {
+    metrics.factAccuracy = metrics.verifiedFactCount / metrics.factCount;
+    metrics.unsupportedClaimRate = 1 - metrics.factAccuracy;
+  }
+  if (metrics.citationCount > 0) metrics.citationValidityRate = metrics.validCitationCount / metrics.citationCount;
+  if (tasks.length > 0) metrics.taskSuccessRate = tasks.filter((item) =>
+    item.missingTools.length === 0 && item.factVerification?.valid
+    && item.factVerification.verifiedFactCount > 0 && item.reportStatus === "complete").length / tasks.length;
+  const durations = tasks.flatMap((item) => item.durationMs !== null && Number.isFinite(item.durationMs) && item.durationMs >= 0
+    ? [item.durationMs] : []).sort((a, b) => a - b);
+  if (durations.length > 0) {
+    metrics.e2eP50Ms = durations[Math.ceil(durations.length * 0.5) - 1]!;
+    metrics.e2eP95Ms = durations[Math.ceil(durations.length * 0.95) - 1]!;
+  }
+  return metrics;
 }
 
 function task(

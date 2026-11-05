@@ -6,6 +6,8 @@ import type {
   AgentRun,
   AgentSession,
   AgentTaskType,
+  AgentRuntimeQuality,
+  AgentEvidenceRecord,
 } from "@amazon-monitor/shared";
 import { buildRequestUrl, clearRequestCache, request } from "./api-base";
 
@@ -15,15 +17,20 @@ export interface AgentSessionDetail extends AgentSession {
 }
 
 export interface StartAgentRunInput {
+  idempotencyKey?: string;
   input: string;
-  taskType: AgentTaskType;
+  taskType?: AgentTaskType;
   freshness: {
-    datasets: Array<"category" | "keyword" | "price" | "promotion" | "review" | "listing">;
+    datasets: Array<"category" | "keyword" | "price" | "promotion" | "review" | "listing" | "review_text">;
     categoryId?: number;
     keywordId?: number;
     asin?: string;
     marketplace?: string;
     maxAgeHours?: number;
+    from?: string;
+    to?: string;
+    reviewSourceType?: "synthetic" | "authorized_import";
+    reviewQueryEmbedding?: { query: string; model: string; vector: number[] };
   };
 }
 
@@ -36,6 +43,12 @@ function mutation<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const agentApi = {
+  getEvidence: (runId: number, reference: { kind: string; id: string }) =>
+    request<AgentEvidenceRecord>(`/agent/runs/${runId}/evidence?${new URLSearchParams(reference)}`),
+  getQuality: (days: 7 | 30 | 90) => {
+    clearRequestCache("/agent/quality");
+    return request<AgentRuntimeQuality>(`/agent/quality?days=${days}`);
+  },
   listSessions: () => request<AgentSession[]>("/agent/sessions"),
   getSession: (id: number) => request<AgentSessionDetail>(`/agent/sessions/${id}`),
   createSession: (title: string) => mutation<AgentSession>("/agent/sessions", { title }),
@@ -62,8 +75,8 @@ export const agentApi = {
       `/agent/actions/${id}/approve`,
       { expectedVersion },
     ),
-  rejectAction: (id: number, expectedVersion: number) =>
-    mutation<ActionProposal>(`/agent/actions/${id}/reject`, { expectedVersion }),
+  rejectAction: (id: number, expectedVersion: number, reason?: string) =>
+    mutation<ActionProposal>(`/agent/actions/${id}/reject`, { expectedVersion, reason }),
   modifyAction: (
     id: number,
     expectedVersion: number,
@@ -88,7 +101,7 @@ export const agentApi = {
     const names = [
       "run.created", "planning.started", "plan.created",
       "freshness.started", "freshness.completed", "model.started",
-      "model.progress", "model.failed", "tool.started", "tool.completed",
+      "model.progress", "model.usage", "model.completed", "model.failed", "tool.started", "tool.completed",
       "tool.failed", "recovery.waiting_for_collection",
       "recovery.collection_completed", "run.completed", "run.failed",
       "run.cancelled",

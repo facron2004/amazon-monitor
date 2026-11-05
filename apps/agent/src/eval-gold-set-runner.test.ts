@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   evaluateAgentGoldExecution,
   runAgentGoldEvaluation,
+  measureAgentFactMetrics,
   type AgentGoldTask,
 } from "./eval-gold-set.js";
 
@@ -39,6 +40,10 @@ describe("Agent gold evaluation runner", () => {
       toolSuccessRate: 1,
       taskRecoveryRate: 1,
     });
+    expect(evaluation.factMetrics).toMatchObject({
+      factAccuracy: 0, citationValidityRate: 0, taskSuccessRate: 0,
+      executionPaths: { unknown: 1, llm: 0, deterministic: 0 },
+    });
   });
 
   it("flags stale deterministic output and a missing required tool", () => {
@@ -57,6 +62,13 @@ describe("Agent gold evaluation runner", () => {
         unsupportedDeterministic: true,
         toolCalls: [{ success: true }, { success: false }],
       },
+    });
+  });
+
+  it("keeps unsampled fact and duration rates null", () => {
+    expect(measureAgentFactMetrics([])).toMatchObject({
+      factAccuracy: null, unsupportedClaimRate: null, citationValidityRate: null,
+      taskSuccessRate: null, e2eP50Ms: null, e2eP95Ms: null,
     });
   });
 });

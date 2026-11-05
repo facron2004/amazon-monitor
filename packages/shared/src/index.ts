@@ -1,4 +1,7 @@
 export * from "./types.js";
+export * from "./agent-report-verification.js";
+export * from "./agent-metering.js";
+export * from "./types-review-documents.js";
 export { buildCompetitorActionInsights } from "./action-insights.js";
 export {
   buildCompetitorDailyKpiSnapshot,

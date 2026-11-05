@@ -1,6 +1,6 @@
 import { computed, ref } from "vue";
 import { defineStore } from "pinia";
-import type { ActionProposal, AgentRun, AgentSession } from "@amazon-monitor/shared";
+import type { ActionProposal, AgentRun, AgentSession, AgentRuntimeQuality, AgentEvidenceRecord, AgentEvidenceRef } from "@amazon-monitor/shared";
 import { agentApi, type AgentSessionDetail, type StartAgentRunInput } from "../api-agent";
 
 export const useAgentWorkspaceStore = defineStore("agentWorkspace", () => {
@@ -12,11 +12,22 @@ export const useAgentWorkspaceStore = defineStore("agentWorkspace", () => {
   const submitting = ref(false);
   const actionLoadingId = ref<number | null>(null);
   const error = ref<string | null>(null);
+  const selectedEvidence = ref<AgentEvidenceRecord | null>(null);
+  const evidenceLoading = ref(false);
+  const evidenceError = ref<string | null>(null);
+  let evidenceRequest = 0;
+  const quality = ref<AgentRuntimeQuality | null>(null);
+  const qualityDays = ref<7 | 30 | 90>(30);
+  const qualityLoading = ref(false);
+  const qualityError = ref<string | null>(null);
+  let qualityRequest = 0;
   let unsubscribe: (() => void) | null = null;
+  let pendingRequest: { sessionId: number; signature: string; key: string } | null = null;
 
   const selectedSessionId = computed(() => selectedSession.value?.id ?? null);
 
   async function fetchWorkspace(): Promise<void> {
+    void refreshQuality();
     loading.value = true;
     error.value = null;
     try {
@@ -31,6 +42,20 @@ export const useAgentWorkspaceStore = defineStore("agentWorkspace", () => {
     }
   }
 
+  async function refreshQuality(): Promise<void> {
+    const requestId = ++qualityRequest;
+    qualityLoading.value = true;
+    qualityError.value = null;
+    try {
+      const result = await agentApi.getQuality(qualityDays.value);
+      if (requestId === qualityRequest) quality.value = result;
+    } catch (cause) {
+      if (requestId === qualityRequest) qualityError.value = (cause as Error).message;
+    } finally {
+      if (requestId === qualityRequest) qualityLoading.value = false;
+    }
+  }
+
   async function createSession(title = "新的运营对话"): Promise<void> {
     const session = await agentApi.createSession(title);
     sessions.value = [session, ...sessions.value];
@@ -38,6 +63,7 @@ export const useAgentWorkspaceStore = defineStore("agentWorkspace", () => {
   }
 
   async function selectSession(id: number): Promise<void> {
+    closeEvidence();
     unsubscribe?.();
     unsubscribe = null;
     selectedSession.value = await agentApi.getSession(id);
@@ -47,26 +73,58 @@ export const useAgentWorkspaceStore = defineStore("agentWorkspace", () => {
   }
 
   async function startRun(input: StartAgentRunInput): Promise<void> {
-    if (!selectedSession.value) await createSession();
-    if (!selectedSession.value) return;
+    if (submitting.value) return;
     submitting.value = true;
+    closeEvidence();
     error.value = null;
     try {
-      const run = await agentApi.startRun(selectedSession.value.id, input);
-      selectedSession.value.messages.push({
+      if (!selectedSession.value) await createSession();
+      if (!selectedSession.value) return;
+      const session = selectedSession.value;
+      const signature = JSON.stringify(input);
+      if (!pendingRequest || pendingRequest.sessionId !== session.id || pendingRequest.signature !== signature) {
+        pendingRequest = { sessionId: session.id, signature, key: input.idempotencyKey ?? crypto.randomUUID() };
+      }
+      const run = await agentApi.startRun(session.id, { ...input, idempotencyKey: pendingRequest.key });
+      if (!session.messages.some((message) => message.role === "user" && message.runId === run.id)) session.messages.push({
         id: -Date.now(),
-        sessionId: selectedSession.value.id,
+        sessionId: session.id,
         runId: run.id,
         role: "user",
         content: input.input,
         createdAt: new Date().toISOString(),
       });
-      selectedSession.value.runs.unshift(run);
+      if (!session.runs.some((item) => item.id === run.id)) session.runs.unshift(run);
       await watchRun(run);
+      pendingRequest = null;
     } catch (cause) {
       error.value = (cause as Error).message;
     } finally {
       submitting.value = false;
+    }
+  }
+
+  function closeEvidence(): void {
+    evidenceRequest += 1;
+    selectedEvidence.value = null;
+    evidenceError.value = null;
+    evidenceLoading.value = false;
+  }
+
+  async function openEvidence(reference: AgentEvidenceRef): Promise<void> {
+    const runId = activeRun.value?.id;
+    if (!runId) return;
+    const requestId = ++evidenceRequest;
+    selectedEvidence.value = null;
+    evidenceError.value = null;
+    evidenceLoading.value = true;
+    try {
+      const record = await agentApi.getEvidence(runId, { kind: reference.kind, id: reference.id });
+      if (requestId === evidenceRequest && activeRun.value?.id === runId) selectedEvidence.value = record;
+    } catch (cause) {
+      if (requestId === evidenceRequest && activeRun.value?.id === runId) evidenceError.value = (cause as Error).message;
+    } finally {
+      if (requestId === evidenceRequest) evidenceLoading.value = false;
     }
   }
 
@@ -81,6 +139,7 @@ export const useAgentWorkspaceStore = defineStore("agentWorkspace", () => {
   async function refreshRun(id: number): Promise<void> {
     activeRun.value = await agentApi.getRun(id);
     if (activeRun.value && isTerminal(activeRun.value.status)) {
+      void refreshQuality();
       unsubscribe?.();
       unsubscribe = null;
       actions.value = await agentApi.listActions();
@@ -95,9 +154,9 @@ export const useAgentWorkspaceStore = defineStore("agentWorkspace", () => {
       await agentApi.approveAction(proposal.id, proposal.expectedVersion);
     });
   }
-  async function reject(proposal: ActionProposal): Promise<void> {
+  async function reject(proposal: ActionProposal, reason?: string): Promise<void> {
     await act(proposal.id, async () => {
-      await agentApi.rejectAction(proposal.id, proposal.expectedVersion);
+      await agentApi.rejectAction(proposal.id, proposal.expectedVersion, reason);
     });
   }
   async function modify(proposal: ActionProposal, title: string): Promise<void> {
@@ -121,6 +180,7 @@ export const useAgentWorkspaceStore = defineStore("agentWorkspace", () => {
     error.value = null;
     try {
       await work();
+      void refreshQuality();
       actions.value = await agentApi.listActions();
       if (activeRun.value) await refreshRun(activeRun.value.id);
     } catch (cause) {
@@ -140,6 +200,8 @@ export const useAgentWorkspaceStore = defineStore("agentWorkspace", () => {
     submitting,
     actionLoadingId,
     error,
+    quality, qualityDays, qualityLoading, qualityError, refreshQuality,
+    selectedEvidence, evidenceLoading, evidenceError, openEvidence, closeEvidence,
     fetchWorkspace,
     createSession,
     selectSession,

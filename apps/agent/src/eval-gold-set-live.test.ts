@@ -46,6 +46,10 @@ describe("live Agent gold evaluation", () => {
         return id === 1
           ? json({
               ...run(id, "completed", output()),
+              events: [
+                { type: "model.started", payload: { model: "test-model" } },
+                { type: "report.evidence_validation_failed", payload: { issues: [{ code: "value_mismatch" }] } },
+              ],
               toolCalls: [
                 tool("check_data_freshness", "completed"),
                 tool("get_asin_history", "completed"),
@@ -87,6 +91,15 @@ describe("live Agent gold evaluation", () => {
     expect(report.evaluation.metrics).toMatchObject({
       dataSupportRate: 0.5,
       toolSuccessRate: 0.75,
+    });
+    expect(report.runs[0]).toMatchObject({
+      executionPath: "llm", durationMs: 60_000, evidenceValidationFailureCount: 1,
+      evidenceValidationIssueCounts: { value_mismatch: 1 },
+    });
+    expect(report.evaluation.factMetrics).toMatchObject({
+      factAccuracy: 0, citationValidityRate: 0, taskSuccessRate: 0,
+      executionPaths: { llm: 1, deterministic: 0, unknown: 1 },
+      e2eP50Ms: 60_000, e2eP95Ms: 60_000,
     });
     const sessionCalls = calls.flatMap((call, index) =>
       call.endsWith("/api/agent/sessions") ? [index] : []);

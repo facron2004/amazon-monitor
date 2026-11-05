@@ -21,6 +21,10 @@ export function requiredBusinessCapability(request: BusinessRequest): BusinessCa
 }
 
 export function canModifyBusinessRequest(role: UserRole, request: BusinessRequest): boolean {
+  if (request.method === "POST" && request.path === "/api/review-documents/search") return true;
+  if (request.path.startsWith("/api/review-documents")) {
+    return hasBusinessCapability(role, "manage_data_sources");
+  }
   if (request.method === "POST" && request.path === "/api/collectors/worker-restart") {
     return role === "admin";
   }

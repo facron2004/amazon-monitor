@@ -1,4 +1,6 @@
 export * from "./config.js";
+export * from "./model-usage.js";
+export * from "./review-context.js";
 export * from "./eval-gold-set.js";
 export * from "./eval-gold-set-live.js";
 export * from "./runtime-types.js";

@@ -1,3 +1,5 @@
+import type { ReviewTextEvidence } from "./types-review-documents.js";
+
 export const agentTaskTypes = [
   "query",
   "investigation",
@@ -50,6 +52,7 @@ export const agentToolNames = [
   "get_price_history",
   "get_promotion_timeline",
   "get_review_growth",
+  "search_review_evidence",
   "get_listing_change",
   "check_data_freshness",
   "find_rank_anomalies",
@@ -130,6 +133,36 @@ export interface AgentEvidenceRef {
   observedAt: string | null;
 }
 
+export type AgentEvidenceRecordType =
+  | "category_snapshot"
+  | "keyword_snapshot"
+  | "price_history"
+  | "activity_event"
+  | "brand_matrix"
+  | "review_document";
+
+export interface AgentEvidenceRecord {
+  reference: AgentEvidenceRef;
+  recordType: AgentEvidenceRecordType;
+  recordId: string;
+  marketplace: string | null;
+  asin: string | null;
+  categoryId: number | null;
+  categoryName: string | null;
+  keywordId: number | null;
+  date: string | null;
+  currency: string | null;
+  values: Record<string, number>;
+  review?: ReviewTextEvidence;
+}
+
+export interface AgentReportedFact {
+  evidenceId: string;
+  field: string;
+  value: number;
+  currency: string | null;
+}
+
 export interface AgentConclusionScope {
   marketplace: string | null;
   asin: string | null;
@@ -140,6 +173,9 @@ export interface AgentConclusionScope {
 }
 
 export interface AgentConclusion {
+  kind?: "fact" | "hypothesis";
+  facts?: AgentReportedFact[];
+  textFacts?: Array<{ evidenceId: string; quote: string }>;
   text: string;
   scope: AgentConclusionScope;
   evidenceRefs: AgentEvidenceRef[];
@@ -158,6 +194,7 @@ export interface AgentFreshness {
 }
 
 export interface AgentRecommendedAction {
+  evidenceRefs?: AgentEvidenceRef[];
   type: AgentActionType;
   title: string;
   rationale: string;
@@ -167,6 +204,9 @@ export interface AgentRecommendedAction {
 }
 
 export interface AgentRunOutput {
+  /** Absent on historical reports, which remain readable. */
+  schemaVersion?: 2;
+  reportStatus?: "complete" | "partial" | "insufficient_evidence";
   summary: string;
   conclusions: AgentConclusion[];
   freshness: AgentFreshness;
@@ -194,6 +234,7 @@ export interface AgentMessage {
 }
 
 export interface AgentRun {
+  metering?: AgentRunMetering;
   id: number;
   sessionId: number;
   orgId: number;
@@ -209,6 +250,80 @@ export interface AgentRun {
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
+  idempotencyKey?: string | null;
+}
+
+export interface AgentModelUsage {
+  inputTokens: number;
+  cachedInputTokens: number | null;
+  outputTokens: number;
+  totalTokens: number;
+  requests: number | null;
+  complete: boolean;
+}
+
+export interface AgentModelPrice {
+  inputUsdPerMillion: number;
+  cachedInputUsdPerMillion: number;
+  outputUsdPerMillion: number;
+}
+
+export interface AgentModelMetering {
+  callId: string;
+  model: string;
+  provider: string;
+  startedAt: string;
+  completedAt: string | null;
+  durationMs: number | null;
+  usage: AgentModelUsage | null;
+  estimatedCostUsd: number | null;
+  pricing: AgentModelPrice | null;
+}
+
+export interface AgentRunMetering {
+  modelCalls: AgentModelMetering[];
+  modelAttemptCount: number;
+  toolCallCount: number;
+  inputTokens: number | null;
+  cachedInputTokens: number | null;
+  outputTokens: number | null;
+  totalTokens: number | null;
+  usageComplete: boolean;
+  estimatedCostUsd: number | null;
+  knownEstimatedCostUsd: number | null;
+  unpricedModelCount: number;
+  e2eDurationMs: number | null;
+  modelPhaseDurationMs: number | null;
+  toolDurationMs: number | null;
+}
+
+export interface AgentRuntimeQuality {
+  windowDays: 7 | 30 | 90;
+  rangeStart: string;
+  rangeEnd: string;
+  runCount: number;
+  modelRunCount: number;
+  modelAttemptCount: number;
+  toolCallCount: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  estimatedCostUsd: number | null;
+  unpricedModelCount: number;
+  usageIncompleteRunCount: number;
+  proposalCount: number;
+  decidedProposalCount: number;
+  adoptedProposalCount: number;
+  modifiedProposalCount: number;
+  rejectedProposalCount: number;
+  adoptionRate: number | null;
+  modificationRate: number | null;
+  rejectionRate: number | null;
+  rejectionReasons: Array<{ reason: string; count: number }>;
+  reviewedTaskCount: number;
+  confirmedTaskCount: number;
+  taskConfirmationRate: number | null;
+  e2eP50Ms: number | null;
+  e2eP95Ms: number | null;
 }
 
 export interface AgentRunEvent {
@@ -245,6 +360,7 @@ export interface AgentToolCall {
 }
 
 export interface ActionProposal {
+  evidenceRefs?: AgentEvidenceRef[];
   id: number;
   runId: number;
   orgId: number;
@@ -284,6 +400,7 @@ export interface ActionExecution {
 export interface AgentToolEnvelope<T = unknown> {
   data: T;
   evidenceRefs: AgentEvidenceRef[];
+  evidenceRecords?: AgentEvidenceRecord[];
   freshness: AgentFreshness;
   dataGaps: string[];
   warnings: string[];
@@ -296,6 +413,8 @@ export interface CreateAgentSessionInput {
 }
 
 export interface CreateAgentRunInput {
+  idempotencyKey?: string;
+  requestFingerprint?: string;
   sessionId: number;
   orgId: number;
   userId: number;
@@ -307,6 +426,7 @@ export interface CreateAgentRunInput {
 }
 
 export interface CreateActionProposalInput {
+  evidenceRefs?: AgentEvidenceRef[];
   runId: number;
   orgId: number;
   actionType: AgentActionType;

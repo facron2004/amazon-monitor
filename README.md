@@ -157,9 +157,13 @@ npm run worker
 | `RUN_WORKER` | `false` | 是否由 API 进程启动 Worker；默认使用独立 Worker |
 | `VITE_DEV_API_PROXY_TARGET` | `http://127.0.0.1:4000` | Web 开发代理目标；修改 API 端口时一并调整 |
 | `AGENT_SDK_ENABLED` | `false` | 外部 Agent 模型调用开关 |
+| `AGENT_RUN_TIMEOUT_MS` | `600000` | 整次 Agent 运行时限（进程环境变量，范围 1 秒–30 分钟）；API 和桌面 OAuth 路径共用，超时终止并阻止迟到提案 |
+| `AGENT_MODEL_PRICING_JSON` | `{}` | 进程环境变量：精确模型 ID 到每百万 Token 的 USD 费率对象（`inputUsdPerMillion` / `cachedInputUsdPerMillion` / `outputUsdPerMillion`）；使用服务商实际费率，缺用量/费率保持未计价，OAuth 订阅不折算 API 账单 |
 | `INSIGHT_REPORT_LLM_ENABLED` | `false` | 报告外部 AI 摘要开关 |
 | `SP_API_CONNECTOR_ENABLED` | `false` | SP-API 只读连接开关 |
 | `PUBLIC_BASE_URL` | 未设置 | 邮件 Dashboard 入口与飞书 Excel 下载链接的公开地址 |
+
+评论/QA 合成导入、混合检索、原文回跳、工作流等待恢复和 Agent Token/反馈指标的使用及验收口径见 [开发说明](docs/REVIEW_RETRIEVAL_AND_METERING.md)；原始升级文档逐项核对见 [实施清单](docs/IMPLEMENTATION_CHECKLIST.md)。
 
 `.env` 只加载服务端白名单中的配置；`VITE_*` 由 Vite 读取。模型开关、模型名称与 Key 通过进程环境变量注入，桌面模型连接在 Agent 中心配置。模板值与源码默认值的区别、SMTP、飞书、采集调优和备份用法见[部署与运维指南](docs/operations-guide.md)。
 

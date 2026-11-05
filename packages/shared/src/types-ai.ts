@@ -335,6 +335,7 @@ export interface AiQualityResponse {
   generatedAt: string;
   totals: AiQualityMetrics;
   agents: AiAgentQualityEntry[];
+  executionPaths?: Array<AiQualityMetrics & { path: "deterministic" | "llm" | "unknown" }>;
 }
 
 export interface AiDailyBriefResponse {

@@ -50,12 +50,15 @@ describe("desktop security", () => {
       OPENAI_API_KEY: "sk-inherited-secret",
       SMTP_PASS: "smtp-secret",
       DATA_SOURCE_CREDENTIALS_KEY: "credential-secret",
+      AGENT_RUN_TIMEOUT_MS: "120000",
     };
     const configured = {
       NODE_ENV: "production",
       DB_PATH: "C:/data/amazon-monitor.sqlite",
       WEB_DIST_PATH: "C:/resources/web",
       SMTP_PASS: "smtp-configured-secret",
+      AGENT_RUN_TIMEOUT_MS: "60000",
+      AGENT_MODEL_PRICING_JSON: "{}",
     };
 
     const apiEnvironment = buildProcessEnvironment("api", inherited, configured);
@@ -65,6 +68,8 @@ describe("desktop security", () => {
       NODE_ENV: "production",
       DB_PATH: "C:/data/amazon-monitor.sqlite",
       SMTP_PASS: "smtp-configured-secret",
+      AGENT_RUN_TIMEOUT_MS: "60000",
+      AGENT_MODEL_PRICING_JSON: "{}",
     });
     expect(apiEnvironment).not.toHaveProperty("OPENAI_API_KEY");
     expect(agentEnvironment).toMatchObject({
@@ -72,6 +77,8 @@ describe("desktop security", () => {
       PATH: "C:/Windows",
     });
     expect(agentEnvironment).not.toHaveProperty("SMTP_PASS");
+    expect(agentEnvironment).not.toHaveProperty("AGENT_RUN_TIMEOUT_MS");
+    expect(agentEnvironment).not.toHaveProperty("AGENT_MODEL_PRICING_JSON");
     expect(agentEnvironment).not.toHaveProperty("DATA_SOURCE_CREDENTIALS_KEY");
   });
 

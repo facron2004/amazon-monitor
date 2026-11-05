@@ -420,6 +420,20 @@
           "rangeEnd": { "type": "string", "format": "date-time" },
           "generatedAt": { "type": "string", "format": "date-time" },
           "totals": { "$ref": "#/components/schemas/AiQualityMetrics" },
+          "executionPaths": {
+            "type": "array",
+            "description": "Grouped by the recorded model identifier; deterministic-* runs are rule-assisted analysis, not LLM results.",
+            "items": {
+              "allOf": [
+                { "$ref": "#/components/schemas/AiQualityMetrics" },
+                {
+                  "type": "object",
+                  "required": ["path"],
+                  "properties": { "path": { "type": "string", "enum": ["deterministic", "llm", "unknown"] } }
+                }
+              ]
+            }
+          },
           "agents": {
             "type": "array",
             "items": {
@@ -601,6 +615,74 @@
     }
   },
   "paths": {
+    "/agent/quality": {
+      "get": {
+        "summary": "Interactive Agent token, cost, proposal-family feedback and task-review metrics for runs created in a UTC window",
+        "parameters": [{ "name": "days", "in": "query", "schema": { "type": "integer", "enum": [7, 30, 90], "default": 30 } }],
+        "responses": { "200": { "description": "Windowed metrics. Unknown usage, pricing and empty rates remain null. Model phase includes its tool calls; OAuth usage is not an API invoice." } }
+      }
+    },
+    "/agent/runs/{id}/evidence": {
+      "get": {
+        "summary": "Read immutable evidence from a completed tool call archived in the current organization run",
+        "parameters": [
+          { "$ref": "#/components/parameters/Id" },
+          { "name": "kind", "in": "query", "required": true, "schema": { "type": "string", "maxLength": 100 } },
+          { "name": "id", "in": "query", "required": true, "schema": { "type": "string", "maxLength": 2000 } }
+        ],
+        "responses": { "200": { "description": "Archived evidence record including original Review/QA text and provenance" }, "404": { "description": "Run or evidence not found in this organization" }, "409": { "description": "Conflicting archived records for the same canonical reference" } }
+      }
+    },
+    "/review-documents": {
+      "get": {
+        "summary": "List organization-scoped competitor Review/QA documents; default source is authorized_import",
+        "parameters": [
+          { "name": "marketplace", "in": "query", "schema": { "type": "string" } },
+          { "name": "asin", "in": "query", "schema": { "type": "string", "pattern": "^[A-Z0-9]{10}$" } },
+          { "name": "sourceType", "in": "query", "schema": { "type": "string", "enum": ["synthetic", "authorized_import"], "default": "authorized_import" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } }
+        ],
+        "responses": { "200": { "description": "Review/QA documents with provenance, content hash and optional supplied vectors" } }
+      }
+    },
+    "/review-documents/import": {
+      "post": {
+        "summary": "Import up to 100 JSON or CSV documents; requires manage_data_sources. Authorized imports require authorizationReference",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["format", "sourceType", "sourceReference"], "properties": {
+          "format": { "type": "string", "enum": ["json", "csv"] },
+          "sourceType": { "type": "string", "enum": ["synthetic", "authorized_import"] },
+          "sourceReference": { "type": "string", "minLength": 1, "maxLength": 2000 },
+          "authorizationReference": { "type": "string", "nullable": true, "maxLength": 2000 },
+          "documents": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "type": "object", "description": "marketplace, asin, externalId, reviewedAt (calendar date), content required; documentType review/qa, title, rating 1..5 or null, and embedding {model,vector} optional" } },
+          "csv": { "type": "string", "maxLength": 800000, "description": "Header names match document JSON fields; optional embedding column contains JSON" }
+        } } } } },
+        "responses": { "201": { "description": "Inserted and updated counts; dedup key is org/market/ASIN/kind/source/externalId" }, "400": { "description": "Invalid batch, authorization, calendar date, CSV or nonzero finite vector" }, "403": { "description": "Missing import capability" } }
+      }
+    },
+    "/review-documents/search": {
+      "post": {
+        "summary": "Read-only scoped BM25, cosine top-K or RRF search. Query vectors must use the document model/dimension; missing vectors fall back explicitly",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["marketplace", "asins", "query"], "properties": {
+          "marketplace": { "type": "string" }, "asins": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "type": "string", "pattern": "^[A-Z0-9]{10}$" } },
+          "sourceType": { "type": "string", "enum": ["synthetic", "authorized_import"], "default": "authorized_import" },
+          "query": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "documentType": { "type": "string", "enum": ["review", "qa"] },
+          "from": { "type": "string", "format": "date" }, "to": { "type": "string", "format": "date" },
+          "maxRating": { "type": "number", "minimum": 1, "maximum": 5 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 50, "default": 10 },
+          "mode": { "type": "string", "enum": ["keyword", "semantic", "hybrid"], "default": "keyword" },
+          "queryEmbedding": { "type": "object", "required": ["model", "vector"], "properties": { "model": { "type": "string" }, "vector": { "type": "array", "minItems": 1, "maxItems": 4096, "items": { "type": "number" } } } }
+        } } } } },
+        "responses": { "200": { "description": "Ranked documents, actual retrieval mode, warnings and candidateTruncated flag. Semantic scope cap 1000; synthetic source requires explicit selection." }, "400": { "description": "Invalid scope, dates or vector" } }
+      }
+    },
+    "/review-documents/rebuild-index": {
+      "post": { "summary": "Admin maintenance: rebuild the FTS5 external-content index from stored Review/QA documents", "responses": { "200": { "description": "Index rebuilt" }, "403": { "description": "Admin required" } } }
+    },
+    "/review-documents/{id}": {
+      "get": { "summary": "Read the current organization-scoped Review/QA document version", "parameters": [{ "$ref": "#/components/parameters/Id" }], "responses": { "200": { "description": "Current document" }, "404": { "description": "Document not found in this organization" } } }
+    },
     "/auth/register-first-user": {
       "post": {
         "summary": "Register the first administrator for an empty organization",
@@ -6487,6 +6569,7 @@
                 "required": ["input", "freshness"],
                 "properties": {
                   "input": { "type": "string", "minLength": 1, "maxLength": 10000 },
+                  "idempotencyKey": { "type": "string", "minLength": 1, "maxLength": 128, "description": "Retry key scoped to organization, user and session. Reusing the key with a different input or freshness scope returns 409." },
                   "taskType": { "type": "string" },
                   "freshness": { "type": "object", "additionalProperties": true }
                 }
@@ -6495,7 +6578,9 @@
           }
         },
         "responses": {
-          "202": { "description": "Agent run accepted" },
+          "202": { "description": "New Agent run accepted" },
+          "200": { "description": "Existing Agent run replayed for an identical keyed request" },
+          "409": { "description": "Idempotency key already used with a different request" },
           "503": { "description": "Agent SDK disabled" }
         }
       }

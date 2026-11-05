@@ -10,6 +10,8 @@ export interface AgentExecutionContext {
   userId: number;
   runId: number;
   signal?: AbortSignal;
+  reviewSourceType?: "synthetic" | "authorized_import";
+  reviewQueryEmbedding?: { query: string; model: string; vector: number[] };
 }
 
 export interface AgentToolBackend {

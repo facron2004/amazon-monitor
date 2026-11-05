@@ -39,6 +39,7 @@ import { registerPromotionRoutes } from "./routes/promotions.js";
 import { registerProfitRoutes } from "./routes/profit.js";
 import { registerReportRoutes } from "./routes/reports.js";
 import { registerReviewVocRoutes } from "./routes/review-voc.js";
+import { registerReviewDocumentRoutes } from "./routes/review-documents.js";
 import { registerRuleRoutes } from "./routes/rules.js";
 import { registerSopRoutes } from "./routes/sops.js";
 import { registerStoreRoutes } from "./routes/stores.js";
@@ -315,6 +316,7 @@ export function createApiApp(store: Store, options: ApiAppOptions = {}) {
   registerListingHealthRoutes(app, store);
   registerAdsRoutes(app, store);
   registerReviewVocRoutes(app, store);
+  registerReviewDocumentRoutes(app, store);
   registerInventoryRoutes(app, store);
   registerProfitRoutes(app, store);
   registerAiRoutes(app, store);

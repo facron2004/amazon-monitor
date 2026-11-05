@@ -10,6 +10,7 @@ import {
 import type { JsonObject, JsonValue, MemoryEntry, ActionProposal, WorkflowRun } from "./types.js";
 import { collectCurrentDataQualityEvidence } from "./data-quality-adapter.js";
 import type { Store } from "../store.js";
+import { prepareReviewWorkflow } from "./review-workflow.js";
 
 export interface StartWorkflowRunInput {
   organizationId: number;
@@ -41,7 +42,7 @@ export class AgentOsWorkflowRunner {
     return listWorkflowTemplates().map((template) => ({
       id: template.id,
       nodeCount: Array.isArray(template.nodes)
-        ? template.nodes.length
+        ? template.nodes.length + (template.id === "review-voc-remediation" ? 1 : 0)
         : Object.keys(template.nodes).length,
     }));
   }
@@ -49,6 +50,7 @@ export class AgentOsWorkflowRunner {
   public async start(input: StartWorkflowRunInput): Promise<WorkflowRunExecutionResult> {
     const template = getWorkflowTemplate(input.workflowId);
     if (!template) throw runnerError(404, `Unknown workflow template ${input.workflowId}`);
+    const review = input.workflowId === "review-voc-remediation" ? await prepareReviewWorkflow(this.store, input.organizationId, template, input.input) : null;
 
     const run = this.store.agentOs.createWorkflowRun({
       organizationId: input.organizationId,
@@ -65,7 +67,7 @@ export class AgentOsWorkflowRunner {
 
     const dataQuality = collectCurrentDataQualityEvidence(this.store, input.organizationId);
     const runtimeInput = injectDataQualityEvidence(input.input, dataQuality);
-    const snapshot = await runWorkflow(template, runtimeInput, {
+    const snapshot = await runWorkflow(review?.definition ?? template, runtimeInput, {
       runId: `agent-os-run-${run.id}`,
       triggerType: input.triggerType,
       triggerSource: input.triggerSource ?? "agent-os",
@@ -83,13 +85,18 @@ export class AgentOsWorkflowRunner {
     if (!template) throw runnerError(422, `Unknown workflow template ${run.workflowId}`);
 
     const dataQuality = collectCurrentDataQualityEvidence(this.store, input.organizationId);
-    if (!dataQuality.evidenceGate.allowed) {
+    if (run.workflowId !== "review-voc-remediation" && !dataQuality.evidenceGate.allowed) {
       throw runnerError(
         409,
         `Data quality gate blocked workflow resume: ${dataQuality.evidenceGate.reason} (${dataQuality.report.status})`,
       );
     }
     const snapshot = deserializeWorkflowSnapshot(JSON.stringify(run.snapshot));
+    const originalInput = toJsonValue(snapshot.input, "workflow snapshot input");
+    const reviewInput = isJsonObject(originalInput) ? Object.fromEntries(Object.entries(originalInput).filter(([key]) => key !== "dataQuality")) : originalInput;
+    const review = run.workflowId === "review-voc-remediation" ? await prepareReviewWorkflow(this.store, input.organizationId, template, reviewInput) : null;
+    if (review && !review.ready) throw runnerError(409, "Review evidence is still missing or stale; import matching documents before resuming");
+    if (review && snapshot.pending?.nodeId === "review-evidence") snapshot.nodeResults["review-evidence"] = review.evidenceResult;
     const runtimeInput = injectDataQualityEvidence(
       toJsonValue(snapshot.input, "workflow snapshot input"),
       dataQuality,
@@ -99,7 +106,7 @@ export class AgentOsWorkflowRunner {
       snapshot.data = { ...snapshot.data, dataQuality: runtimeInput.dataQuality };
       snapshot.context = snapshot.data;
     }
-    const resumed = await resumeWorkflow(template, snapshot, input.input ?? {});
+    const resumed = await resumeWorkflow(review?.definition ?? template, snapshot, input.input ?? {});
     const persisted = this.persistSnapshot(run, resumed);
     return this.withArtifacts(persisted, resumed);
   }

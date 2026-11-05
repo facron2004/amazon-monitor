@@ -1,5 +1,5 @@
 import type { AgentRunEvent } from "@amazon-monitor/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   classifyAgentTask,
   executeAmazonAgentRun,
@@ -93,5 +93,115 @@ describe("Agent planning sequence", () => {
       "freshness.started",
       "tool.started",
     ]);
+  });
+
+  it("returns an insufficient-evidence result when ASIN scope is incomplete", async () => {
+    const persistence: AgentRuntimePersistence = {
+      appendEvent: () => ({} as AgentRunEvent),
+      complete: vi.fn(),
+      fail: vi.fn(),
+    };
+    const backend: AgentToolBackend = {
+      execute: async () => ({
+        data: [],
+        evidenceRefs: [],
+        freshness: {
+          status: "missing",
+          checkedAt: "2026-11-01T00:00:00.000Z",
+          maxAgeHours: 24,
+          oldestEvidenceAt: null,
+          staleSources: [],
+          dataGaps: ["No dated evidence matched the requested scope"],
+          warnings: [],
+        },
+        dataGaps: ["No dated evidence matched the requested scope"],
+        warnings: [],
+      }),
+    };
+
+    const result = await executeAmazonAgentRun(
+      {
+        enabled: true,
+        primaryModel: "gpt-5.6-sol",
+        fallbackModel: "gpt-5.6-terra",
+        reasoningEffort: "medium",
+        maxTurns: 10,
+        tracingDisabled: true,
+      },
+      backend,
+      persistence,
+      {
+        input: "分析 B000TEST01 最近的价格和排名变化",
+        freshnessInput: { datasets: ["price"], marketplace: "amazon.com" },
+        context: { orgId: 1, userId: 1, runId: 2 },
+      },
+    );
+
+    expect(result).toMatchObject({
+      conclusions: [],
+      freshness: { status: "missing" },
+    });
+    expect(result.summary).toContain("补充站点和类目范围");
+    expect(persistence.complete).toHaveBeenCalledWith(2, result);
+    expect(persistence.fail).not.toHaveBeenCalled();
+  });
+
+  it("does not use keyword evidence to answer an unscoped price question", async () => {
+    const persistence: AgentRuntimePersistence = {
+      appendEvent: () => ({} as AgentRunEvent),
+      complete: vi.fn(),
+      fail: vi.fn(),
+    };
+    const backend: AgentToolBackend = {
+      execute: async (toolName) => ({
+        data: toolName === "get_keyword_ranking" ? [{ asin: "B000TEST01", rank: 3 }] : [],
+        evidenceRefs: toolName === "get_keyword_ranking"
+          ? [{
+              kind: "get_keyword_ranking",
+              id: "get_keyword_ranking:1",
+              label: "Keyword rank",
+              observedAt: "2026-11-01T00:00:00.000Z",
+            }]
+          : [],
+        freshness: {
+          status: toolName === "get_keyword_ranking" ? "fresh" : "missing",
+          checkedAt: "2026-11-01T00:00:00.000Z",
+          maxAgeHours: 24,
+          oldestEvidenceAt: toolName === "get_keyword_ranking" ? "2026-11-01T00:00:00.000Z" : null,
+          staleSources: [],
+          dataGaps: [],
+          warnings: [],
+        },
+        dataGaps: [],
+        warnings: [],
+      }),
+    };
+
+    const result = await executeAmazonAgentRun(
+      {
+        enabled: true,
+        primaryModel: "gpt-5.6-sol",
+        fallbackModel: "gpt-5.6-terra",
+        reasoningEffort: "medium",
+        maxTurns: 10,
+        tracingDisabled: true,
+      },
+      backend,
+      persistence,
+      {
+        input: "分析 B000TEST01 的关键词排名和价格变化",
+        freshnessInput: {
+          datasets: ["keyword"],
+          keywordId: 8,
+          marketplace: "amazon.com",
+        },
+        context: { orgId: 1, userId: 1, runId: 3 },
+      },
+    );
+
+    expect(result.conclusions).toEqual([]);
+    expect(result.freshness.status).toBe("missing");
+    expect(result.summary).toContain("补充站点和类目范围");
+    expect(persistence.complete).toHaveBeenCalledWith(3, result);
   });
 });

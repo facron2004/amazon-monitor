@@ -20,6 +20,7 @@ import { promotionSchemaSql } from "./schema/promotion-schema.js";
 import { queueSchemaSql } from "./schema/queue-schema.js";
 import { reportSchemaSql } from "./schema/report-schema.js";
 import { reviewVocSchemaSql } from "./schema/review-voc-schema.js";
+import { reviewDocumentSchemaSql } from "./schema/review-document-schema.js";
 import { ruleSchemaSql } from "./schema/rule-schema.js";
 import { workerSchemaSql } from "./schema/worker-schema.js";
 import { workflowSchemaSql } from "./schema/workflow-schema.js";
@@ -32,6 +33,7 @@ const schemaSql = [
   insightSchemaSql,
   notificationSchemaSql,
   identitySchemaSql,
+  reviewDocumentSchemaSql,
   commerceStoreSchemaSql,
   productSchemaSql,
   inventorySchemaSql,

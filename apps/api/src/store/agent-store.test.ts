@@ -88,6 +88,44 @@ describe("AgentStore", () => {
     ]);
   });
 
+  it("deduplicates a keyed request, rejects a changed fingerprint, and claims a run only once", () => {
+    const { org, user } = createIdentity();
+    const session = store.createAgentSession({ orgId: org.id, userId: user.id, title: "Retry" });
+    const input = {
+      sessionId: session.id, orgId: org.id, userId: user.id, taskType: "query" as const,
+      input: "Check current rank", model: "test-model", fallbackModel: "test-fallback",
+      idempotencyKey: "request-1", requestFingerprint: "scope-1",
+    };
+    const first = store.createAgentRunOnce(input);
+    expect(first.created).toBe(true);
+    expect(store.createAgentRunOnce(input)).toMatchObject({ created: false, run: { id: first.run.id } });
+    expect(() => store.createAgentRunOnce({ ...input, requestFingerprint: "different-scope" }))
+      .toThrowError(expect.objectContaining({ statusCode: 409 }));
+    expect(store.listAgentRuns({ orgId: org.id })).toHaveLength(1);
+    expect(store.claimAgentRun(first.run.id, org.id + 100)).toBeNull();
+    expect(store.claimAgentRun(first.run.id, org.id)?.status).toBe("planning");
+    expect(store.claimAgentRun(first.run.id, org.id)).toBeNull();
+    store.updateAgentRun(first.run.id, org.id, { status: "failed" });
+    expect(store.claimAgentRun(first.run.id, org.id)).toBeNull();
+    expect(store.createAgentRunOnce(input).run.status).toBe("failed");
+
+    const other = createIdentity("Other request organization");
+    const otherSession = store.createAgentSession({ orgId: other.org.id, userId: other.user.id, title: "Retry" });
+    expect(store.createAgentRunOnce({ ...input, sessionId: otherSession.id, orgId: other.org.id, userId: other.user.id }).created).toBe(true);
+    const secondSession = store.createAgentSession({ orgId: org.id, userId: user.id, title: "Another session" });
+    expect(store.createAgentRunOnce({ ...input, sessionId: secondSession.id }).created).toBe(true);
+  });
+
+  it("preserves intentional unkeyed repeats", () => {
+    const { org, user } = createIdentity();
+    const session = store.createAgentSession({ orgId: org.id, userId: user.id, title: "Repeat" });
+    const input = {
+      sessionId: session.id, orgId: org.id, userId: user.id, taskType: "query" as const,
+      input: "Check rank", model: "test-model", fallbackModel: "test-fallback",
+    };
+    expect(store.createAgentRun(input).id).not.toBe(store.createAgentRun(input).id);
+  });
+
   it("stores structured output and enforces proposal and execution idempotency", () => {
     const { org, user } = createIdentity();
     const session = store.createAgentSession({

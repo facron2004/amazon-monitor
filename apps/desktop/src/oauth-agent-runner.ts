@@ -10,6 +10,8 @@ import {
   getAgentRunOutputJsonSchema,
   mergeAgentFreshness,
   planAgentToolCalls,
+  agentFreshnessToolInput,
+  getAgentReviewContext,
   type AgentRuntimeConfig,
   type AgentRuntimePersistence,
   type AgentToolBackend,
@@ -20,6 +22,7 @@ import {
   type AgentFreshness,
   type AgentModelRuntimeConnection,
   type AgentRunOutput,
+  type AgentModelUsage,
   type AgentToolName,
   type DesktopAgentRunStart,
 } from "@amazon-monitor/shared";
@@ -52,10 +55,11 @@ export async function executeOAuthAgentRun(
     userId: message.run.userId,
     runId: message.run.id,
     signal,
+    ...getAgentReviewContext(message.run.freshnessInput),
   };
   const freshnessEnvelope = await executeToolWithRetry(
     "check_data_freshness",
-    message.run.freshnessInput,
+    agentFreshnessToolInput(message.run.freshnessInput),
     backend,
     context,
     persistence,
@@ -97,6 +101,7 @@ export async function executeOAuthAgentRun(
   ];
   let lastError: unknown;
   for (const [attempt, model] of models.entries()) {
+    const callId = `model-${attempt + 1}`;
     try {
       const output = await runCodexModel(
         client,
@@ -110,6 +115,7 @@ export async function executeOAuthAgentRun(
         allowedTools,
         sandboxPath,
         signal,
+        callId,
       );
       const guarded = applyFreshnessPolicy(output, effectiveFreshness);
       persistence.complete(message.run.id, guarded);
@@ -119,6 +125,7 @@ export async function executeOAuthAgentRun(
       persistence.appendEvent(message.run.id, "model.failed", {
         model,
         attempt: attempt + 1,
+        callId,
         willRetry: attempt < models.length - 1,
       });
     }
@@ -142,12 +149,19 @@ async function runCodexModel(
   allowedTools: ReadonlySet<AgentToolName> | undefined,
   sandboxPath: string,
   signal?: AbortSignal,
+  callId = "model-1",
 ): Promise<AgentRunOutput> {
   persistence.appendEvent(message.run.id, "model.started", {
     model,
     provider: "chatgpt-oauth",
+    callId,
   });
+  let lastUsage: AgentModelUsage | null = null;
   const text = await client.run({
+    onUsage: (usage) => {
+      lastUsage = usage;
+      persistence.appendEvent(message.run.id, "model.usage", { callId, model, usage });
+    },
     model,
     effort: config.reasoningEffort,
     input: [
@@ -160,6 +174,9 @@ async function runCodexModel(
       "Use every relevant specialized tool for each requested dimension before finalizing. If freshness is stale or missing, stop analysis and propose recollection only.",
       "",
       "Return evidence-backed Amazon operations analysis only.",
+      "Each non-recollection action must include evidenceRefs copied from the factual conclusions that support its target ASIN/category. Recollection can use an empty evidenceRefs array.",
+      "Use schemaVersion 2. Separate facts from hypotheses. Every conclusion must include numeric facts copied exactly from evidenceRecords (evidenceId, field, value, currency), or textFacts with an exact quote from review_document title/content. Include both arrays, using an empty array when unused. Copy marketplace, ASIN and dates. Never infer review themes from counts or population shares/causes from retrieved passages. Mark synthetic sources as development data and propose no actions based on them. Without supporting records return insufficient_evidence and no conclusions.",
+      "Monetary facts require an explicitly recorded currency; do not infer one from marketplace. Missing currency requires a partial report without executable recommendations.",
     ].join("\n"),
     outputSchema: getAgentRunOutputJsonSchema(),
     sandboxPath,
@@ -182,7 +199,10 @@ async function runCodexModel(
   persistence.appendEvent(message.run.id, "model.progress", {
     item: "final_output",
   });
-  return agentRunOutputSchema.parse(parseJsonOutput(text));
+  if (lastUsage) persistence.appendEvent(message.run.id, "model.usage", { callId, model, usage: { ...lastUsage as AgentModelUsage, complete: true } });
+  const output = agentRunOutputSchema.parse(parseJsonOutput(text));
+  persistence.appendEvent(message.run.id, "model.completed", { callId, model });
+  return output;
 }
 
 function contextFor(message: DesktopAgentRunStart) {
@@ -190,6 +210,7 @@ function contextFor(message: DesktopAgentRunStart) {
     orgId: message.run.orgId,
     userId: message.run.userId,
     runId: message.run.id,
+    ...getAgentReviewContext(message.run.freshnessInput),
   };
 }
 

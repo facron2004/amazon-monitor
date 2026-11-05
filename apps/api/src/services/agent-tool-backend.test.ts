@@ -77,4 +77,80 @@ describe("StoreAgentToolBackend", () => {
       { orgId: 1, userId: 1, runId: 1 },
     )).rejects.toThrow();
   });
+
+  it("keeps peer comparisons within the requested category and marketplace", async () => {
+    const org = store.createOrganization({ name: "Scoped comparison" });
+    const usCategory = store.createCategoryMonitor({
+      orgId: org.id,
+      name: "US Ice Makers",
+      marketplace: "amazon.com",
+      categoryUrl: "https://www.amazon.com/Best-Sellers/zgbs",
+      crawlTopN: 100,
+    });
+    const deCategory = store.createCategoryMonitor({
+      orgId: org.id,
+      name: "DE Ice Makers",
+      marketplace: "amazon.de",
+      categoryUrl: "https://www.amazon.de/Best-Sellers/zgbs",
+      crawlTopN: 100,
+    });
+    const snapshotDate = new Date().toISOString().slice(0, 10);
+    const snapshot = (
+      categoryId: number,
+      categoryName: string,
+      marketplace: string,
+      asin: string,
+      rank: number,
+      currency: string,
+    ) => ({
+      categoryId,
+      categoryName,
+      marketplace,
+      snapshotDate,
+      rank,
+      asin,
+      title: `Product ${asin}`,
+      brand: "Test",
+      imageUrl: null,
+      productUrl: null,
+      currentPrice: 99,
+      originalPrice: null,
+      couponText: null,
+      couponValue: null,
+      couponRate: null,
+      finalEstimatedPrice: 99,
+      currency,
+      rating: 4.5,
+      reviewCount: 100,
+      iceType: null,
+      isPrime: true,
+      dealBadge: null,
+      bsrRank: rank,
+      bsrCategory: categoryName,
+    });
+    store.insertCategorySnapshots([
+      snapshot(usCategory.id, usCategory.name, usCategory.marketplace, "B000TEST01", 1, "$"),
+      snapshot(usCategory.id, usCategory.name, usCategory.marketplace, "B000TEST02", 2, "$"),
+      snapshot(deCategory.id, deCategory.name, deCategory.marketplace, "B000TEST01", 3, "€"),
+      snapshot(deCategory.id, deCategory.name, deCategory.marketplace, "B000TEST02", 4, "€"),
+    ]);
+
+    const result = await backend.execute(
+      "compare_asins",
+      {
+        asins: ["B000TEST01", "B000TEST02"],
+        categoryId: usCategory.id,
+        marketplace: "amazon.com",
+      },
+      { orgId: org.id, userId: 1, runId: 3 },
+    );
+
+    expect(result.data).toHaveLength(2);
+    expect(result.data).toEqual(expect.arrayContaining([
+      expect.objectContaining({ categoryId: usCategory.id, marketplace: "amazon.com", currency: "$" }),
+    ]));
+    expect(result.data).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ categoryId: deCategory.id, marketplace: "amazon.de" }),
+    ]));
+  });
 });

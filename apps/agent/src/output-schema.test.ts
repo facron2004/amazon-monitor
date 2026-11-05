@@ -31,16 +31,22 @@ describe("Agent structured output schema", () => {
     })).toThrow();
   });
 
+  it("allows an evidence-insufficient report with no factual conclusions", () => {
+    const output = { ...completeOutput(), conclusions: [], recommendedActions: [] };
+
+    expect(agentRunOutputSchema.parse(output)).toEqual(output);
+  });
+
   it("exports strict JSON schemas for the OAuth app-server bridge", () => {
     const tools = getAgentDynamicToolSpecs();
     const outputSchema = getAgentRunOutputJsonSchema();
 
-    expect(tools).toHaveLength(15);
+    expect(tools).toHaveLength(16);
     expect(tools[0]).toMatchObject({
       type: "function",
       inputSchema: { type: "object" },
     });
-    expect(new Set(tools.map((tool) => tool.name)).size).toBe(15);
+    expect(new Set(tools.map((tool) => tool.name)).size).toBe(16);
     expect(outputSchema).toMatchObject({
       type: "object",
       additionalProperties: false,
@@ -52,8 +58,13 @@ describe("Agent structured output schema", () => {
 
 function completeOutput() {
   return {
+    schemaVersion: 2,
+    reportStatus: "complete",
     summary: "Create a follow-up task",
     conclusions: [{
+      kind: "fact",
+      textFacts: [],
+      facts: [{ evidenceId: "price:1", field: "currentPrice", value: 19.99, currency: null }],
       text: "Evidence supports a pricing review",
       scope: {
         marketplace: "amazon.com",
@@ -91,6 +102,7 @@ function completeOutput() {
       type: "create_task" as const,
       title: "Review price",
       rationale: "The observed price moved",
+      evidenceRefs: [{ kind: "price", id: "price:1", label: "Price history", observedAt: "2026-07-30T00:00:00.000Z" }],
       riskLevel: "L2" as const,
       requiresApproval: true as const,
       payload: {

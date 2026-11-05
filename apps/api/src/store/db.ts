@@ -127,6 +127,9 @@ export function initSchema(db: DatabaseSync): void {
   db.exec("DROP INDEX IF EXISTS idx_queue_dedup_active");
 
   // 创建所有表
+  ensureColumn(db, "agent_runs", "idempotency_key", "TEXT");
+  ensureColumn(db, "agent_runs", "request_fingerprint", "TEXT");
+  ensureColumn(db, "action_proposals", "evidence_refs_json", "TEXT NOT NULL DEFAULT '[]'");
   createTables(db);
   // Organization-scoped migrations backfill legacy rows to organization 1.
   // Ensure that organization exists before those foreign keys are enforced.

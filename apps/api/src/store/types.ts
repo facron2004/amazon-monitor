@@ -1,4 +1,5 @@
 import type {
+  CompetitorReviewDocument, ReviewDocumentInput, ReviewDocumentFilter,
   AdDailyMetric,
   AdsMetricListFilter,
   AdsWorkflowSummary,
@@ -726,6 +727,14 @@ export interface AiRunStore {
   }): AiActionFeedback[];
 }
 
+export interface ReviewDocumentStore {
+  importReviewDocuments(orgId: number, inputs: ReviewDocumentInput[]): { inserted: number; updated: number };
+  listReviewDocuments(filter: ReviewDocumentFilter): CompetitorReviewDocument[];
+  searchReviewDocuments(filter: ReviewDocumentFilter, query: string): Array<{ document: CompetitorReviewDocument; score: number }>;
+  getReviewDocument(id: number, orgId: number): CompetitorReviewDocument | null;
+  rebuildReviewDocumentIndex(): void;
+}
+
 export interface AgentStore {
   createAgentSession(input: CreateAgentSessionInput): AgentSession;
   getAgentSession(id: number, orgId: number): AgentSession | null;
@@ -747,11 +756,15 @@ export interface AgentStore {
   popAgentSessionItem(sessionId: number): string | null;
   clearAgentSessionItems(sessionId: number): void;
   createAgentRun(input: CreateAgentRunInput): AgentRun;
+  createAgentRunOnce(input: CreateAgentRunInput): { run: AgentRun; created: boolean };
+  claimAgentRun(id: number, orgId: number): AgentRun | null;
   getAgentRun(id: number, orgId: number): AgentRun | null;
   listAgentRuns(filter: {
     orgId: number;
     sessionId?: number;
     status?: AgentRunStatus;
+    from?: string;
+    to?: string;
     limit?: number;
     offset?: number;
   }): AgentRun[];
@@ -779,6 +792,7 @@ export interface AgentStore {
     payload?: Record<string, unknown>;
   }): AgentRunEvent;
   listAgentRunEvents(runId: number, afterSequence?: number): AgentRunEvent[];
+  listAgentMeteringEvents(runId: number, offset?: number, limit?: number): AgentRunEvent[];
   createAgentStep(input: {
     runId: number;
     title: string;
@@ -803,7 +817,7 @@ export interface AgentStore {
       errorMessage?: string | null;
     },
   ): AgentToolCall | null;
-  listAgentToolCalls(runId: number): AgentToolCall[];
+  listAgentToolCalls(runId: number, limit?: number, offset?: number): AgentToolCall[];
   createActionProposal(input: CreateActionProposalInput): ActionProposal;
   getActionProposal(id: number, orgId: number): ActionProposal | null;
   listActionProposals(filter: {
@@ -827,6 +841,7 @@ export interface AgentStore {
       userId: number;
       title: string;
       payload: Record<string, unknown>;
+      reason?: string;
     },
   ): {
     previous: ActionProposal;
@@ -846,6 +861,7 @@ export interface AgentStore {
     input: {
       userId: number;
       decision: "approved" | "rejected";
+      reason?: string;
     },
   ): {
     proposal: ActionProposal;
@@ -1223,6 +1239,7 @@ export interface Store
     PromotionStore,
     AiRunStore,
     AgentStore,
+    ReviewDocumentStore,
     ListingHealthStore,
     AdsStore,
     ReviewVocStore,

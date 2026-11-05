@@ -38,6 +38,37 @@ describe("Agent tool planner", () => {
     }
   });
 
+  it("does not plan BSR history or peer comparisons without a marketplace and category", () => {
+    const plans = planAgentToolCalls(
+      "比较 B000000001 和 B000000002 的 BSR 与价格趋势",
+      "investigation",
+      { marketplace: "amazon.com" },
+    );
+
+    expect(plans.map(({ toolName }) => toolName)).not.toContain("compare_asins");
+    expect(plans.map(({ toolName }) => toolName)).not.toContain("get_asin_history");
+    expect(plans.map(({ toolName }) => toolName)).not.toContain("get_price_history");
+  });
+
+  it("includes marketplace and category in planned peer comparisons", () => {
+    const plan = planAgentToolCalls(
+      "比较 B000000001 和 B000000002 的 BSR",
+      "investigation",
+      scope,
+    ).find(({ toolName }) => toolName === "compare_asins");
+
+    expect(plan).toMatchObject({
+      toolName: "compare_asins",
+      input: {
+        asins: ["B000000001", "B000000002"],
+        categoryId: 1,
+        marketplace: "amazon.com",
+      },
+    });
+    expect(plan).toBeDefined();
+    if (plan) expect(() => parseAgentToolInput("compare_asins", plan.input)).not.toThrow();
+  });
+
   it("keeps anomaly and patrol planning bounded to read-only tools", () => {
     const tools = planAgentToolCalls("执行每日巡检并找出排名异常", "patrol", scope)
       .map(({ toolName }) => toolName);

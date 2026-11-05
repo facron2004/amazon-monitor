@@ -1,12 +1,15 @@
 import {
   executeAmazonAgentRun,
+  agentRunDurationMs,
   loadAgentRuntimeConfig,
+  extractAgentAsins,
   type AgentRuntimeConfig,
   type AgentRuntimePersistence,
 } from "@amazon-monitor/agent";
 import type { AgentRun, AgentRunOutput } from "@amazon-monitor/shared";
 import type { Store } from "../store.js";
 import { StoreAgentToolBackend } from "./agent-tool-backend.js";
+import { verifyAgentRunOutput } from "./agent-report-verifier.js";
 import { SqliteAgentSession } from "./sqlite-agent-session.js";
 import {
   cancelDesktopAgentRun,
@@ -17,6 +20,7 @@ import {
 
 export class AgentRuntimeService {
   private readonly controllers = new Map<number, AbortController>();
+  private readonly deadlines = new Map<number, ReturnType<typeof setTimeout>>();
   private readonly runSteps = new Map<number, {
     analysis?: number;
     freshness?: number;
@@ -46,8 +50,19 @@ export class AgentRuntimeService {
     if (!config.enabled) {
       throw Object.assign(new Error("Agent SDK is disabled"), { statusCode: 503 });
     }
-    this.store.updateAgentRun(run.id, run.orgId, { status: "planning" });
-    const persistence = this.persistenceFor(run);
+    if (!this.store.claimAgentRun(run.id, run.orgId)) return;
+    const persistence = this.persistenceFor(run, freshnessInput);
+    const controller = new AbortController();
+    this.controllers.set(run.id, controller);
+    const maxRunDurationMs = agentRunDurationMs(config.maxRunDurationMs);
+    const deadline = setTimeout(() => {
+      persistence.appendEvent(run.id, "run.timed_out", { maxRunDurationMs });
+      persistence.fail(run.id, `Agent run exceeded ${maxRunDurationMs}ms`);
+      controller.abort();
+      this.stopDesktopRun(run.id);
+    }, maxRunDurationMs);
+    deadline.unref();
+    this.deadlines.set(run.id, deadline);
     if (hasDesktopAgentTransport()) {
       try {
         startDesktopAgentRun(
@@ -62,8 +77,6 @@ export class AgentRuntimeService {
       return;
     }
 
-    const controller = new AbortController();
-    this.controllers.set(run.id, controller);
     void executeAmazonAgentRun(
       config,
       new StoreAgentToolBackend(this.store),
@@ -82,6 +95,7 @@ export class AgentRuntimeService {
       },
     )
       .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
         // executeAmazonAgentRun 应在内部调用 persistence.fail，但作为安全兜底：
         // 若它意外抛出且未标记 run 为 failed，这里补一次失败标记，避免 run 永久卡在 planning/running_tools。
         console.error(`[AgentRuntime] Run ${run.id} threw unhandled error:`, error);
@@ -106,14 +120,19 @@ export class AgentRuntimeService {
       completedAt: new Date().toISOString(),
     });
     this.controllers.get(runId)?.abort();
-    cancelDesktopAgentRun(runId);
+    this.stopDesktopRun(runId);
+    this.releaseRun(runId);
     this.finishRunAudit(runId, "failed", "Run cancelled");
     return cancelled;
   }
 
-  private persistenceFor(run: AgentRun): AgentRuntimePersistence {
+  private persistenceFor(run: AgentRun, freshnessInput: Record<string, unknown>): AgentRuntimePersistence {
     return {
       appendEvent: (runId, type, payload) => {
+        if (type === "model.started") {
+          const model = typeof payload?.model === "string" ? payload.model : "";
+          payload = { ...payload, pricing: payload?.provider === "chatgpt-oauth" ? null : this.config.modelPricing?.[model] ?? null };
+        }
         const current = this.store.getAgentRun(runId, run.orgId);
         if (current && isTerminalStatus(current.status)) {
           return this.store.appendAgentRunEvent({ runId, type, payload: payload ?? {} });
@@ -123,7 +142,7 @@ export class AgentRuntimeService {
         this.persistAuditEvent(runId, type, payload ?? {});
         return this.store.appendAgentRunEvent({ runId, type, payload });
       },
-      complete: (_runId, output) => this.complete(run, output),
+      complete: (_runId, output) => this.complete(run, output, freshnessInput),
       fail: (runId, errorMessage) => {
         const current = this.store.getAgentRun(runId, run.orgId);
         if (!current || isTerminalStatus(current.status)) return;
@@ -133,6 +152,7 @@ export class AgentRuntimeService {
           completedAt: new Date().toISOString(),
         });
         if (!failed) return;
+        this.releaseRun(runId);
         this.finishRunAudit(runId, "failed", errorMessage);
         this.store.appendAgentRunEvent({
           runId,
@@ -143,39 +163,72 @@ export class AgentRuntimeService {
     };
   }
 
-  private complete(run: AgentRun, output: AgentRunOutput): void {
+  private complete(run: AgentRun, output: AgentRunOutput, freshnessInput: Record<string, unknown>): void {
     const current = this.store.getAgentRun(run.id, run.orgId);
     if (current && isTerminalStatus(current.status)) return;
-    output.recommendedActions.forEach((action, index) => {
+    const asins = [...new Set([
+      ...extractAgentAsins(run.input),
+      ...(typeof freshnessInput.asin === "string" ? [freshnessInput.asin.toUpperCase()] : []),
+    ])];
+    const verification = verifyAgentRunOutput(output, this.store.listAgentToolCalls(run.id), {
+      runId: run.id,
+      maxAgeHours: typeof freshnessInput.maxAgeHours === "number" ? freshnessInput.maxAgeHours : 24,
+      requestInput: run.input,
+      reviewSourceType: freshnessInput.reviewSourceType === "synthetic" ? "synthetic" : "authorized_import",
+      scope: {
+        marketplace: typeof freshnessInput.marketplace === "string" ? freshnessInput.marketplace : undefined,
+        categoryId: typeof freshnessInput.categoryId === "number" ? freshnessInput.categoryId : undefined,
+        keywordId: typeof freshnessInput.keywordId === "number" ? freshnessInput.keywordId : undefined,
+        from: typeof freshnessInput.from === "string" ? freshnessInput.from : undefined,
+        to: typeof freshnessInput.to === "string" ? freshnessInput.to : undefined,
+        asins,
+      },
+    });
+    const verifiedOutput = verification.output;
+    this.store.appendAgentRunEvent({
+      runId: run.id,
+      type: verification.valid ? "report.evidence_verified" : "report.evidence_validation_failed",
+      payload: {
+        issueCount: verification.issueCount,
+        issues: verification.issues,
+        citationCount: verification.citationCount,
+        validCitationCount: verification.validCitationCount,
+        factCount: verification.factCount,
+        verifiedFactCount: verification.verifiedFactCount,
+      },
+    });
+    verifiedOutput.recommendedActions.forEach((action, index) => {
       this.store.createActionProposal({
         runId: run.id,
         orgId: run.orgId,
         actionType: action.type,
         title: action.title,
         payload: action.payload,
+        evidenceRefs: action.evidenceRefs,
         riskLevel: resolveAgentActionRiskLevel(action.type),
         idempotencyKey: `agent-run:${run.id}:action:${index}:${action.type}`,
       });
     });
     this.store.updateAgentRun(run.id, run.orgId, {
-      status: output.recommendedActions.length > 0
+      status: verifiedOutput.recommendedActions.length > 0
         ? "waiting_approval"
         : "completed",
-      output,
+      output: verifiedOutput,
       completedAt: new Date().toISOString(),
     });
+    this.releaseRun(run.id);
     this.store.appendAgentMessage({
       sessionId: run.sessionId,
       runId: run.id,
       role: "assistant",
-      content: output.summary,
+      content: verifiedOutput.summary,
     });
     this.finishRunAudit(run.id, "completed");
     this.store.appendAgentRunEvent({
       runId: run.id,
       type: "run.completed",
       payload: {
-        status: output.recommendedActions.length > 0
+        status: verifiedOutput.recommendedActions.length > 0
           ? "waiting_approval"
           : "completed",
       },
@@ -235,6 +288,22 @@ export class AgentRuntimeService {
       }
     }
     this.runSteps.set(runId, steps);
+  }
+
+  private releaseRun(runId: number): void {
+    clearTimeout(this.deadlines.get(runId));
+    this.deadlines.delete(runId);
+    this.controllers.delete(runId);
+  }
+
+  private stopDesktopRun(runId: number): void {
+    if (!hasDesktopAgentTransport()) return;
+    try {
+      cancelDesktopAgentRun(runId);
+    } catch {
+      // The terminal state is already durable if the desktop bridge has closed.
+      this.store.appendAgentRunEvent({ runId, type: "run.cancel_dispatch_failed" });
+    }
   }
 
   private finishRunAudit(

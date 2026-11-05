@@ -24,6 +24,7 @@ export interface AgentRunRow {
   fallback_model: string; output_json: string | null; error_message: string | null;
   recovery_of_run_id: number | null; created_at: string; updated_at: string;
   completed_at: string | null;
+  idempotency_key: string | null; request_fingerprint: string | null;
 }
 export interface AgentRunEventRow {
   id: number; run_id: number; sequence: number; event_type: string;
@@ -43,6 +44,7 @@ export interface ActionProposalRow {
   payload_json: string; risk_level: string; status: string; version: number;
   supersedes_proposal_id: number | null; idempotency_key: string;
   expected_version: number; created_at: string; updated_at: string;
+  evidence_refs_json: string;
 }
 export interface ActionApprovalRow {
   id: number; proposal_id: number; user_id: number; decision: string;
@@ -89,6 +91,7 @@ export const mapAgentRun = (row: AgentRunRow): AgentRun => ({
   errorMessage: row.error_message, recoveryOfRunId: row.recovery_of_run_id,
   createdAt: row.created_at, updatedAt: row.updated_at,
   completedAt: row.completed_at,
+  idempotencyKey: row.idempotency_key ?? null,
 });
 
 export const mapAgentRunEvent = (row: AgentRunEventRow): AgentRunEvent => ({
@@ -115,6 +118,7 @@ export const mapActionProposal = (row: ActionProposalRow): ActionProposal => ({
   id: row.id, runId: row.run_id, orgId: row.org_id,
   actionType: row.action_type as ActionProposal["actionType"], title: row.title,
   payload: parseObject(row.payload_json) ?? {},
+  evidenceRefs: JSON.parse(row.evidence_refs_json ?? "[]") as ActionProposal["evidenceRefs"],
   riskLevel: row.risk_level as ActionProposal["riskLevel"],
   status: row.status as ActionProposal["status"], version: row.version,
   supersedesProposalId: row.supersedes_proposal_id,

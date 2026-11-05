@@ -79,7 +79,7 @@ function formatRateWithSample(rate: number | null, sample: number): string {
       <div>
         <span>QUALITY LOOP</span>
         <h2 id="agent-quality-title">建议质量与复盘证据</h2>
-        <p>反馈按团队投票统计；转任务率按含建议的 Agent 运行计算，不冒充单条建议采纳率。</p>
+        <p>反馈按团队投票统计；转任务率按含建议的运行计算。规则辅助分析与模型 Agent 分别计数。</p>
       </div>
       <ElSegmented
         v-model="daysModel"
@@ -99,6 +99,10 @@ function formatRateWithSample(rate: number | null, sample: number): string {
     </div>
 
     <template v-else-if="quality">
+      <p v-for="entry in quality.executionPaths" :key="entry.path">
+        {{ entry.path === 'deterministic' ? '规则辅助分析' : entry.path === 'llm' ? '模型 Agent' : '来源未标记' }}：
+        {{ entry.runCount }} 次运行 · {{ entry.successfulRunCount }} 次成功 · 好评率 {{ formatRate(entry.positiveFeedbackRate) }}
+      </p>
       <dl class="agent-quality__summary">
         <div v-for="item in summary" :key="item.label">
           <dt><component :is="item.icon" :size="14" />{{ item.label }}</dt>

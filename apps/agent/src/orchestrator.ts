@@ -21,11 +21,21 @@ import type {
 } from "./runtime-types.js";
 import type { AgentRuntimeConfig } from "./config.js";
 import { agentRunOutputSchema } from "./output-schema.js";
+import { collectSdkModelUsage } from "./model-usage.js";
+import { agentFreshnessToolInput, getAgentReviewContext } from "./review-context.js";
 import { agentToolInputSchemas } from "./tool-schemas.js";
+import {
+  addAgentEvidence,
+  buildEvidenceValidationFallback,
+  UnsupportedAgentEvidenceReferenceError,
+  validateAgentRunEvidence,
+  type AgentEvidenceRegistry,
+} from "./evidence-validation.js";
 import {
   formatPlannedAgentEvidence,
   compactAgentToolEnvelope,
   planAgentToolCalls,
+  extractAgentAsins,
   type PlannedAgentEvidence,
 } from "./tool-planner.js";
 
@@ -38,6 +48,7 @@ export const agentToolDescriptions: Record<AgentToolName, string> = {
   get_price_history: "Read bounded price history for one ASIN.",
   get_promotion_timeline: "Read coupon, deal, promotion, and price events for one ASIN.",
   get_review_growth: "Read dated review-count growth for one ASIN.",
+  search_review_evidence: "Search imported competitor Review/QA text. Quote exact source passages in textFacts; synthetic sources are development evidence only.",
   get_listing_change: "Read observed listing content change events for one ASIN.",
   check_data_freshness: "Check whether required datasets are fresh enough for conclusions.",
   find_rank_anomalies: "Find deterministic rank and BSR anomaly events.",
@@ -58,9 +69,10 @@ export interface AmazonAgentRunRequest {
 export function classifyAgentTask(input: string): AgentTaskType {
   const normalized = input.toLowerCase();
   if (/巡检|patrol|daily check|每日检查/.test(normalized)) return "patrol";
-  if (/报告|report|汇总|summary/.test(normalized)) return "report";
+  if (/报告|report|汇总|summary/.test(normalized)
+    && !/^(?:请)?(?:调查|分析)|^(?:please\s+)?(?:investigat|analy[sz])/u.test(normalized)) return "report";
   if (/创建|发送|导出|监控|create|send|export|monitor/.test(normalized)) return "action";
-  if (/调查|分析|异常|原因|哪些|investigat|analy[sz]e|why|anomal/.test(normalized)) {
+  if (/调查|分析|异常|原因|为什么|哪些|差评|痛点|\bvoc\b|review.*(?:theme|sentiment|complaint)|investigat|analy[sz]e|why|anomal/.test(normalized)) {
     return "investigation";
   }
   return "query";
@@ -71,6 +83,7 @@ function createReadTool(
   backend: AgentToolBackend,
   context: AgentExecutionContext,
   persistence: AgentRuntimePersistence,
+  evidenceRegistry: AgentEvidenceRegistry,
 ) {
   return tool({
     name,
@@ -85,6 +98,7 @@ function createReadTool(
         backend,
         context,
         persistence,
+        evidenceRegistry,
       );
       return JSON.stringify(compactAgentToolEnvelope(envelope));
     },
@@ -95,24 +109,26 @@ function createTools(
   backend: AgentToolBackend,
   context: AgentExecutionContext,
   persistence: AgentRuntimePersistence,
-  allowedTools?: ReadonlySet<AgentToolName>,
+  allowedTools: ReadonlySet<AgentToolName> | undefined,
+  evidenceRegistry: AgentEvidenceRegistry,
 ) {
   const tools = [
-    createReadTool("get_category_snapshot", backend, context, persistence),
-    createReadTool("get_keyword_ranking", backend, context, persistence),
-    createReadTool("get_asin_history", backend, context, persistence),
-    createReadTool("compare_asins", backend, context, persistence),
-    createReadTool("compare_brand_matrix", backend, context, persistence),
-    createReadTool("get_price_history", backend, context, persistence),
-    createReadTool("get_promotion_timeline", backend, context, persistence),
-    createReadTool("get_review_growth", backend, context, persistence),
-    createReadTool("get_listing_change", backend, context, persistence),
-    createReadTool("check_data_freshness", backend, context, persistence),
-    createReadTool("find_rank_anomalies", backend, context, persistence),
-    createReadTool("find_new_product_breakouts", backend, context, persistence),
-    createReadTool("find_price_low", backend, context, persistence),
-    createReadTool("find_review_anomalies", backend, context, persistence),
-    createReadTool("find_brand_share_changes", backend, context, persistence),
+    createReadTool("get_category_snapshot", backend, context, persistence, evidenceRegistry),
+    createReadTool("get_keyword_ranking", backend, context, persistence, evidenceRegistry),
+    createReadTool("get_asin_history", backend, context, persistence, evidenceRegistry),
+    createReadTool("compare_asins", backend, context, persistence, evidenceRegistry),
+    createReadTool("compare_brand_matrix", backend, context, persistence, evidenceRegistry),
+    createReadTool("get_price_history", backend, context, persistence, evidenceRegistry),
+    createReadTool("get_promotion_timeline", backend, context, persistence, evidenceRegistry),
+    createReadTool("get_review_growth", backend, context, persistence, evidenceRegistry),
+    createReadTool("search_review_evidence", backend, context, persistence, evidenceRegistry),
+    createReadTool("get_listing_change", backend, context, persistence, evidenceRegistry),
+    createReadTool("check_data_freshness", backend, context, persistence, evidenceRegistry),
+    createReadTool("find_rank_anomalies", backend, context, persistence, evidenceRegistry),
+    createReadTool("find_new_product_breakouts", backend, context, persistence, evidenceRegistry),
+    createReadTool("find_price_low", backend, context, persistence, evidenceRegistry),
+    createReadTool("find_review_anomalies", backend, context, persistence, evidenceRegistry),
+    createReadTool("find_brand_share_changes", backend, context, persistence, evidenceRegistry),
   ];
   return allowedTools
     ? tools.filter((candidate) => allowedTools.has(candidate.name as AgentToolName))
@@ -194,6 +210,7 @@ export async function executeAmazonAgentRun(
   request: AmazonAgentRunRequest,
 ): Promise<AgentRunOutput> {
   if (!config.enabled) throw new Error("Agent SDK is disabled");
+  request = { ...request, context: { ...request.context, ...getAgentReviewContext(request.freshnessInput) } };
   setTracingDisabled(config.tracingDisabled);
   const taskType = request.taskType ?? classifyAgentTask(request.input);
   persistence.appendEvent(request.context.runId, "planning.started", { taskType });
@@ -208,7 +225,7 @@ export async function executeAmazonAgentRun(
   persistence.appendEvent(request.context.runId, "freshness.started");
   const freshnessEnvelope = await executeToolWithRetry(
     "check_data_freshness",
-    request.freshnessInput,
+    agentFreshnessToolInput(request.freshnessInput),
     backend,
     request.context,
     persistence,
@@ -242,10 +259,54 @@ export async function executeAmazonAgentRun(
   const allowedTools = plannedToolNames.length > 0
     ? new Set(plannedToolNames)
     : undefined;
+  const evidenceRegistry: AgentEvidenceRegistry = new Map();
+  for (const { envelope } of plannedEvidence) {
+    addAgentEvidence(evidenceRegistry, envelope.evidenceRefs.slice(0, 12));
+  }
+  const hasAsinInRequest = extractAgentAsins(request.input).length > 0;
+  const hasScopedEvidence = plannedEvidence.some(({ envelope }) => envelope.evidenceRefs.length > 0);
+  const hasKeywordScope = typeof request.freshnessInput.keywordId === "number"
+    && Number.isInteger(request.freshnessInput.keywordId)
+    && request.freshnessInput.keywordId > 0
+    && typeof request.freshnessInput.marketplace === "string"
+    && request.freshnessInput.marketplace.trim().length > 0;
+  const requestsCategoryEvidence = /bsr|类目|价格|price|review|评论|coupon|deal|promotion|listing|竞品|比较|对比|趋势|变化|history|competitor|compare/iu
+    .test(request.input);
+  const isKeywordOnlyRequest = hasKeywordScope
+    && /关键词|keyword|serp/iu.test(request.input)
+    && !requestsCategoryEvidence;
+  const missingAsinScope = hasAsinInRequest
+    && !isKeywordOnlyRequest
+    && !plannedToolNames.includes("search_review_evidence")
+    && (typeof request.freshnessInput.categoryId !== "number"
+      || typeof request.freshnessInput.marketplace !== "string"
+      || request.freshnessInput.marketplace.trim().length === 0);
+  if (missingAsinScope
+    || ((effectiveFreshness.status === "missing" || effectiveFreshness.status === "failed")
+      && !hasScopedEvidence)) {
+    const output = buildInsufficientEvidenceOutput(effectiveFreshness, missingAsinScope);
+    persistence.appendEvent(request.context.runId, "analysis.insufficient_evidence", {
+      reason: missingAsinScope ? "missing_asin_scope" : "no_matching_evidence",
+      dataGaps: output.freshness.dataGaps,
+    });
+    persistence.complete(request.context.runId, output);
+    return output;
+  }
 
   const models = [config.primaryModel, config.primaryModel, config.fallbackModel];
   let lastError: unknown;
+  let evidenceRepairRequested = false;
+  let evidenceRepairHint: string | undefined;
+  const finishWithEvidenceFallback = (): AgentRunOutput => {
+    const output = buildEvidenceValidationFallback(effectiveFreshness);
+    persistence.appendEvent(request.context.runId, "evidence.validation_failed", {
+      repairRequested: evidenceRepairRequested,
+    });
+    persistence.complete(request.context.runId, output);
+    return output;
+  };
   for (const [attempt, model] of models.entries()) {
+    const callId = `model-${attempt + 1}`;
     try {
       const output = await runModel(
         model,
@@ -256,6 +317,9 @@ export async function executeAmazonAgentRun(
         effectiveFreshness,
         plannedEvidence,
         allowedTools,
+        evidenceRegistry,
+        evidenceRepairHint,
+        callId,
       );
       const guarded = applyFreshnessPolicy(output, effectiveFreshness);
       persistence.complete(request.context.runId, guarded);
@@ -265,13 +329,49 @@ export async function executeAmazonAgentRun(
       persistence.appendEvent(request.context.runId, "model.failed", {
         model,
         attempt: attempt + 1,
-        willRetry: attempt < models.length - 1,
+        callId,
+        willRetry: attempt < models.length - 1
+          && !(error instanceof UnsupportedAgentEvidenceReferenceError && evidenceRepairRequested),
       });
+      if (error instanceof UnsupportedAgentEvidenceReferenceError) {
+        if (!evidenceRepairRequested && attempt < models.length - 1) {
+          evidenceRepairRequested = true;
+          evidenceRepairHint = "The prior structured report cited references that were not returned by this run's tools. Recreate it using only exact kind and id pairs from the tool results. If those results do not support a factual conclusion, return an empty conclusions array and no recommended actions.";
+          persistence.appendEvent(request.context.runId, "evidence.repair_requested");
+          continue;
+        }
+        return finishWithEvidenceFallback();
+      }
+      if (evidenceRepairRequested) return finishWithEvidenceFallback();
     }
   }
   const message = lastError instanceof Error ? lastError.message : "Agent run failed";
   persistence.fail(request.context.runId, message);
   throw lastError;
+}
+
+function buildInsufficientEvidenceOutput(
+  freshness: AgentFreshness,
+  missingAsinScope: boolean,
+): AgentRunOutput {
+  const warning = missingAsinScope
+    ? "ASIN 历史和竞品比较需要指定站点与类目，避免混合不同市场、币种或 BSR 类目。"
+    : "当前请求范围没有匹配到可引用的数据快照。";
+  return {
+    summary: missingAsinScope
+      ? "未生成 ASIN 分析：请补充站点和类目范围后重试。"
+      : "未生成分析结论：当前请求范围没有可用证据。",
+    conclusions: [],
+    freshness: {
+      ...freshness,
+      status: "missing",
+      staleSources: [...new Set([...freshness.staleSources, "requested_scope"])],
+      dataGaps: [...new Set([...freshness.dataGaps, warning])],
+      warnings: [...new Set([...freshness.warnings, warning])],
+    },
+    riskNotes: [warning],
+    recommendedActions: [],
+  };
 }
 
 export async function collectPlannedAgentEvidence(
@@ -310,6 +410,7 @@ export async function executeToolWithRetry(
   backend: AgentToolBackend,
   context: AgentExecutionContext,
   persistence: AgentRuntimePersistence,
+  evidenceRegistry?: AgentEvidenceRegistry,
 ) {
   let lastError: unknown;
   for (let attempt = 1; attempt <= 2; attempt += 1) {
@@ -322,6 +423,7 @@ export async function executeToolWithRetry(
     });
     try {
       const envelope = await backend.execute(toolName, input, context);
+      if (evidenceRegistry) addAgentEvidence(evidenceRegistry, envelope.evidenceRefs);
       persistence.appendEvent(context.runId, "tool.completed", {
         callKey,
         toolName,
@@ -370,6 +472,9 @@ async function runModel(
   freshness: AgentFreshness,
   plannedEvidence: PlannedAgentEvidence[],
   allowedTools: ReadonlySet<AgentToolName> | undefined,
+  evidenceRegistry: AgentEvidenceRegistry,
+  evidenceRepairHint?: string,
+  callId = "model-1",
 ): Promise<AgentRunOutput> {
   const reasoningEnabled = config.modelProvider?.reasoningEnabled ?? true;
   const agent = new Agent({
@@ -385,19 +490,25 @@ async function runModel(
     instructions: [
       "You are a single Amazon operations analysis agent.",
       "Use only the registered read-only tools. Never invent evidence.",
-      "Every conclusion must cite evidenceRefs and snapshotRefs with an explicit scope.",
+      "Every conclusion must cite evidenceRefs and snapshotRefs with an explicit scope; copy kind and id exactly from the current run's tool output.",
+      "Use schemaVersion 2. Separate facts from hypotheses. Each conclusion needs numeric facts copied from evidenceRecords (evidenceId, field, value, currency), or textFacts with exact quotes from a review_document title/content. Include both arrays, empty when unused. Do not calculate unsupported derived values or population topic shares from retrieved passages. Mark synthetic evidence as development data and propose no actions from it.",
+      "A monetary fact needs an explicitly recorded currency. If currency is absent, state the gap and return a partial report instead of inferring a currency from the marketplace.",
+      "Copy marketplace, ASIN, category and date scope from cited records. Never infer review themes from counts or claim causal conclusions from passages. Without supporting records return an empty conclusions array with reportStatus insufficient_evidence.",
       "Writing is proposal-only and always requires human approval.",
+      "Each non-recollection action must cite its own evidenceRefs from verified factual conclusions. The bound records must match the action's target ASIN/category. Recollection may have an empty evidenceRefs array.",
       "Do not expose private chain-of-thought; provide only concise plan and status summaries.",
       "If freshness is not fresh, make only a recollection proposal and use confidence at most 0.49.",
       "Use the preflight evidence and call every relevant specialized tool for each requested dimension before finalizing.",
       "For example, combine category/new-product tools for breakout questions; history, keyword, price, promotion, and review tools for ASIN investigations; and the matching anomaly tool for anomaly questions.",
       "Only use tools exposed for this request; do not repeatedly call unrelated tools after the requested dimensions are covered.",
     ].join(" "),
-    tools: createTools(backend, request.context, persistence, allowedTools),
+    tools: createTools(backend, request.context, persistence, allowedTools, evidenceRegistry),
     outputType: agentRunOutputSchema,
   });
-  persistence.appendEvent(request.context.runId, "model.started", { model });
-  const input = [
+  persistence.appendEvent(request.context.runId, "model.started", {
+    model, callId, provider: config.modelProvider?.baseURL ? "openai-compatible" : "openai",
+  });
+  const inputParts = [
     request.input,
     "",
     `Code-enforced freshness gate:\n${JSON.stringify(freshness)}`,
@@ -405,7 +516,9 @@ async function runModel(
     `Deterministic preflight evidence (read-only):\n${formatPlannedAgentEvidence(plannedEvidence)}`,
     "",
     "Before final output, verify that each requested dimension has a corresponding evidence reference; if the gate is stale or missing, stop analysis and propose recollection only.",
-  ].join("\n");
+  ];
+  if (evidenceRepairHint) inputParts.push(`\nCitation repair request:\n${evidenceRepairHint}`);
+  const input = inputParts.join("\n");
   const options = {
     stream: true as const,
     maxTurns: config.maxTurns,
@@ -423,19 +536,34 @@ async function runModel(
         tracingDisabled: true,
       }).run(agent, input, options)
     : await run(agent, input, options);
-  for await (const event of stream) {
-    if (event.type === "run_item_stream_event") {
-      persistence.appendEvent(request.context.runId, "model.progress", {
-        item: event.name,
-      });
-    } else if (event.type === "agent_updated_stream_event") {
-      persistence.appendEvent(request.context.runId, "model.agent", {
-        name: event.agent.name,
-      });
+  let usageComplete = false;
+  let emittedResponses = 0;
+  try {
+    for await (const event of stream) {
+      if ((stream.rawResponses?.length ?? 0) > emittedResponses) {
+        emittedResponses = stream.rawResponses.length;
+        const usage = collectSdkModelUsage(stream.rawResponses, false);
+        if (usage) persistence.appendEvent(request.context.runId, "model.usage", { callId, model, usage });
+      }
+      if (event.type === "run_item_stream_event") {
+        persistence.appendEvent(request.context.runId, "model.progress", {
+          item: event.name,
+        });
+      } else if (event.type === "agent_updated_stream_event") {
+        persistence.appendEvent(request.context.runId, "model.agent", {
+          name: event.agent.name,
+        });
+      }
     }
+    await stream.completed;
+    usageComplete = !stream.error;
+  } finally {
+    const usage = collectSdkModelUsage(stream.rawResponses ?? [], usageComplete);
+    if (usage) persistence.appendEvent(request.context.runId, "model.usage", { callId, model, usage });
   }
-  await stream.completed;
   if (stream.error) throw stream.error;
   if (!stream.finalOutput) throw new Error("Agent returned no structured output");
-  return stream.finalOutput;
+  const output = validateAgentRunEvidence(stream.finalOutput, evidenceRegistry);
+  persistence.appendEvent(request.context.runId, "model.completed", { callId, model });
+  return output;
 }

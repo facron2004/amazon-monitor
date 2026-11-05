@@ -80,11 +80,13 @@ export class AgentActionService {
     orgId: number,
     userId: number,
     expectedVersion: number,
+    reason?: string,
   ) {
     this.pendingProposal(id, orgId, expectedVersion);
     const decision = this.store.decideActionProposal(id, orgId, expectedVersion, {
       userId,
       decision: "rejected",
+      reason,
     });
     if (!decision) throw conflict();
     return decision.proposal;
@@ -95,7 +97,7 @@ export class AgentActionService {
     orgId: number,
     userId: number,
     expectedVersion: number,
-    input: { title: string; payload: Record<string, unknown> },
+    input: { title: string; payload: Record<string, unknown>; reason?: string },
   ) {
     const current = this.pendingProposal(id, orgId, expectedVersion);
     actionPayloadSchemas[current.actionType].parse(input.payload);
@@ -103,6 +105,7 @@ export class AgentActionService {
       userId,
       title: input.title,
       payload: input.payload,
+      reason: input.reason,
     });
     if (!result) throw conflict();
     return result;

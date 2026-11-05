@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import type {
   AgentOAuthStartResult,
   AgentOAuthStatus,
+  AgentModelUsage,
 } from "@amazon-monitor/shared";
 import {
   isRecord,
@@ -11,6 +12,7 @@ import {
   resolveCodexExecutable,
 } from "./codex-app-server-utils.js";
 import { buildProcessEnvironment } from "./process-environment.js";
+import { parseCodexTokenUsage } from "./codex-token-usage.js";
 
 interface PendingRequest {
   reject(error: Error): void;
@@ -18,6 +20,7 @@ interface PendingRequest {
 }
 
 interface ActiveTurn {
+  onUsage?: (usage: AgentModelUsage) => void;
   finalText: string | null;
   reject(error: Error): void;
   resolve(value: string): void;
@@ -29,6 +32,7 @@ interface ActiveTurn {
 }
 
 export interface CodexRunRequest {
+  onUsage?: (usage: AgentModelUsage) => void;
   model: string;
   effort: "low" | "medium" | "high";
   input: string;
@@ -143,6 +147,7 @@ export class CodexAppServerClient {
     const output = new Promise<string>((resolve, reject) => {
       this.turns.set(threadId, {
         finalText: null,
+        onUsage: request.onUsage,
         reject,
         resolve,
         toolHandler: request.toolHandler,
@@ -324,6 +329,11 @@ export class CodexAppServerClient {
     if (!isRecord(params) || typeof params.threadId !== "string") return;
     const active = this.turns.get(params.threadId);
     if (!active) return;
+    if (method === "thread/tokenUsage/updated") {
+      const usage = parseCodexTokenUsage(params, params.threadId, active.turnId);
+      if (usage) active.onUsage?.(usage);
+      return;
+    }
     if (method === "item/completed" && isRecord(params.item)) {
       if (
         params.item.type === "agentMessage"

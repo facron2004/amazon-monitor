@@ -1,7 +1,9 @@
-import { parseAgentToolInput, type AgentExecutionContext, type AgentToolBackend } from "@amazon-monitor/agent";
+import { parseAgentToolInput, mergeAgentFreshness, type AgentExecutionContext, type AgentToolBackend } from "@amazon-monitor/agent";
 import type { AgentToolEnvelope, AgentToolName } from "@amazon-monitor/shared";
 import type { Store } from "../store.js";
 import { buildAgentToolEnvelope } from "./agent-tool-envelope.js";
+import { ReviewRetrievalService } from "./review-retrieval-service.js";
+import { buildReviewEvidenceEnvelope } from "./review-evidence-envelope.js";
 
 const MAX_ROWS = 200;
 
@@ -26,6 +28,32 @@ export class StoreAgentToolBackend implements AgentToolBackend {
   ): Promise<AgentToolEnvelope> {
     context.signal?.throwIfAborted();
     const input = parseAgentToolInput(toolName, rawInput);
+    if (toolName === "search_review_evidence") {
+      const query = stringValue(input, "query")!;
+      const embedding = context.reviewQueryEmbedding?.query === query ? context.reviewQueryEmbedding : undefined;
+      const result = await new ReviewRetrievalService(this.store).search({
+        orgId: context.orgId, marketplace: stringValue(input, "marketplace")!, asins: stringArray(input, "asins"),
+        sourceType: context.reviewSourceType ?? "authorized_import", query,
+        from: stringValue(input, "from"), to: stringValue(input, "to"), maxRating: numberValue(input, "maxRating"),
+        documentType: input.documentType === "qa" ? "qa" : input.documentType === "review" ? "review" : undefined,
+        limit: numberValue(input, "limit"), mode: "hybrid", queryEmbedding: embedding,
+      });
+      context.signal?.throwIfAborted();
+      return buildReviewEvidenceEnvelope(result.hits.map((hit) => hit.document), result, result.warnings);
+    }
+    if (toolName === "check_data_freshness" && stringArray(input, "datasets").includes("review_text")) {
+      const rows = this.store.listReviewDocuments({ orgId: context.orgId, marketplace: stringValue(input, "marketplace"),
+        asins: stringValue(input, "asin") ? [stringValue(input, "asin")!] : [], sourceType: context.reviewSourceType ?? "authorized_import",
+        from: stringValue(input, "from"), to: stringValue(input, "to"), limit: 200 });
+      const reviews = buildReviewEvidenceEnvelope(rows, { datasets: ["review_text"], recordCount: rows.length }, [], numberValue(input, "maxAgeHours"));
+      const otherDatasets = stringArray(input, "datasets").filter((dataset) => dataset !== "review_text");
+      if (!otherDatasets.length) return reviews;
+      const other = this.checkFreshness(context.orgId, { ...input, datasets: otherDatasets });
+      const freshness = mergeAgentFreshness(other.freshness, [{ toolName: "search_review_evidence", envelope: reviews }]);
+      return { ...other, data: { datasets: stringArray(input, "datasets"), records: [other.data, reviews.data] }, freshness,
+        evidenceRefs: [...other.evidenceRefs, ...reviews.evidenceRefs], evidenceRecords: [...other.evidenceRecords ?? [], ...reviews.evidenceRecords ?? []],
+        dataGaps: freshness.dataGaps, warnings: freshness.warnings };
+    }
     const envelope = this.executeValidated(toolName, input, context.orgId);
     context.signal?.throwIfAborted();
     return envelope;
@@ -50,6 +78,8 @@ export class StoreAgentToolBackend implements AgentToolBackend {
         });
         return buildAgentToolEnvelope(toolName, rows, rows);
       }
+      case "search_review_evidence":
+        throw new Error("Review search must execute through the scoped asynchronous path");
       case "get_keyword_ranking": {
         const rows = this.store.listSnapshots({
           orgId, keywordId, asin, marketplace, startDate, endDate, limit: MAX_ROWS,
@@ -66,7 +96,10 @@ export class StoreAgentToolBackend implements AgentToolBackend {
         return buildAgentToolEnvelope(
           toolName,
           { categorySnapshots: categoryRows, keywordSnapshots: keywordRows },
-          [...categoryRows, ...keywordRows],
+          [
+            ...categoryRows.map((row) => ({ ...row, recordType: "category_snapshot" })),
+            ...keywordRows.map((row) => ({ ...row, recordType: "keyword_snapshot" })),
+          ],
           6,
         );
       }
@@ -97,14 +130,19 @@ export class StoreAgentToolBackend implements AgentToolBackend {
         return buildAgentToolEnvelope(toolName, rows, rows, 3);
       }
       case "get_review_growth": {
-        const rows = this.priceHistory(orgId, input).map((row) => ({
+        const history = this.priceHistory(orgId, input);
+        const rows = history.map((row) => ({
+          id: row.id,
           asin: row.asin,
+          categoryId: row.categoryId,
+          categoryName: row.categoryName,
+          marketplace: row.marketplace,
           snapshotDate: row.snapshotDate,
           reviewCount: row.reviewCount,
           previousReviewCount: row.previousReviewCount,
           reviewCountChange: row.reviewCountChange,
         }));
-        return buildAgentToolEnvelope(toolName, rows, rows);
+        return buildAgentToolEnvelope(toolName, rows, history);
       }
       case "get_listing_change": {
         const rows = this.activity(orgId, input).filter((row) =>
@@ -184,15 +222,15 @@ export class StoreAgentToolBackend implements AgentToolBackend {
           asin: stringValue(input, "asin"),
           marketplace: stringValue(input, "marketplace"),
           limit: 20,
-        }));
+        }).map((row) => ({ ...row, recordType: "keyword_snapshot" })));
         continue;
       }
       if (dataset === "price" || dataset === "review") {
-        records.push(...this.priceHistory(orgId, input));
+        records.push(...this.priceHistory(orgId, input).map((row) => ({ ...row, recordType: "price_history" })));
         continue;
       }
       if (dataset === "promotion" || dataset === "listing") {
-        records.push(...this.activity(orgId, input));
+        records.push(...this.activity(orgId, input).map((row) => ({ ...row, recordType: "activity_event" })));
         continue;
       }
       records.push(...this.store.listCategorySnapshots({
@@ -201,7 +239,7 @@ export class StoreAgentToolBackend implements AgentToolBackend {
         asin: stringValue(input, "asin"),
         marketplace: stringValue(input, "marketplace"),
         limit: 20,
-      }));
+      }).map((row) => ({ ...row, recordType: "category_snapshot" })));
     }
     const boundedRecords = records.slice(0, MAX_ROWS);
     return buildAgentToolEnvelope(

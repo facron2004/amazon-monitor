@@ -2,6 +2,7 @@ import type {
   AgentRun,
   AgentRunStatus,
   AgentToolCall,
+  AgentRunEvent,
 } from "@amazon-monitor/shared";
 
 const terminalStatuses = new Set<AgentRunStatus>([
@@ -13,6 +14,7 @@ const terminalStatuses = new Set<AgentRunStatus>([
 
 export interface AgentRunDetail extends AgentRun {
   toolCalls: AgentToolCall[];
+  events?: AgentRunEvent[];
 }
 
 export type FetchLike = typeof fetch;

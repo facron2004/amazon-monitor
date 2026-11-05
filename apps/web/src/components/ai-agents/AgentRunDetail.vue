@@ -34,7 +34,7 @@ defineEmits<{
       <div class="panel-head">
         <div>
           <h2>{{ agentLabels[run.agentType] }}</h2>
-          <span>{{ run.model }}</span>
+          <span>{{ run.model.startsWith('deterministic-') ? '规则辅助分析' : '模型 Agent' }} · {{ run.model }}</span>
         </div>
         <ElTag :type="statusTypes[run.status]" effect="light">{{ run.status }}</ElTag>
       </div>

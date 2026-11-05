@@ -4,10 +4,16 @@ import { z } from "zod";
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const asin = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{10}$/);
 const marketplace = z.string().trim().min(3).max(100).optional();
+const requiredMarketplace = z.string().trim().min(3).max(100);
 const range = {
   from: isoDate.optional(),
   to: isoDate.optional(),
   marketplace,
+};
+const requiredRange = {
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  marketplace: requiredMarketplace,
 };
 const categoryScope = z.object({
   categoryId: z.number().int().positive(),
@@ -18,7 +24,11 @@ const keywordScope = z.object({
   asin: asin.optional(),
   ...range,
 }).strict();
-const asinScope = z.object({ asin, categoryId: z.number().int().positive().optional(), ...range }).strict();
+const asinScope = z.object({
+  asin,
+  categoryId: z.number().int().positive(),
+  ...requiredRange,
+}).strict();
 
 export const agentToolInputSchemas = {
   get_category_snapshot: categoryScope,
@@ -26,8 +36,8 @@ export const agentToolInputSchemas = {
   get_asin_history: asinScope,
   compare_asins: z.object({
     asins: z.array(asin).min(2).max(10),
-    categoryId: z.number().int().positive().optional(),
-    ...range,
+    categoryId: z.number().int().positive(),
+    ...requiredRange,
   }).strict(),
   compare_brand_matrix: z.object({
     categoryId: z.number().int().positive(),
@@ -37,15 +47,25 @@ export const agentToolInputSchemas = {
   get_price_history: asinScope,
   get_promotion_timeline: asinScope,
   get_review_growth: asinScope,
+  search_review_evidence: z.object({
+    query: z.string().trim().min(1).max(1000),
+    marketplace: requiredMarketplace,
+    asins: z.array(asin).min(1).max(10),
+    from: isoDate.optional(), to: isoDate.optional(),
+    documentType: z.enum(["review", "qa"]).optional(),
+    maxRating: z.number().min(1).max(5).optional(),
+    limit: z.number().int().min(1).max(50).default(10),
+  }).strict(),
   get_listing_change: asinScope,
   check_data_freshness: z.object({
-    datasets: z.array(z.enum(["category", "keyword", "price", "promotion", "review", "listing"]))
-      .min(1).max(6),
+    datasets: z.array(z.enum(["category", "keyword", "price", "promotion", "review", "listing", "review_text"]))
+      .min(1).max(7),
     categoryId: z.number().int().positive().optional(),
     keywordId: z.number().int().positive().optional(),
     asin: asin.optional(),
     marketplace,
     maxAgeHours: z.number().int().min(1).max(168).default(24),
+    from: isoDate.optional(), to: isoDate.optional(),
   }).strict(),
   find_rank_anomalies: categoryScope,
   find_new_product_breakouts: categoryScope,

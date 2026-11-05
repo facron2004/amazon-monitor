@@ -5,6 +5,7 @@ import {
   agentGoldLiveScopeSchema,
   runLiveAgentGoldEvaluation,
 } from "./eval-gold-set-live.js";
+import { runAgentFactEvaluation } from "./eval-fact-set.js";
 
 async function main(): Promise<void> {
   const { values } = parseArgs({
@@ -13,16 +14,26 @@ async function main(): Promise<void> {
       output: { type: "string" },
       scope: { type: "string" },
       username: { type: "string" },
+      fixtures: { type: "boolean", default: false },
     },
     strict: true,
   });
+  const invocationRoot = process.env.INIT_CWD ?? process.cwd();
+  const outputPath = resolve(invocationRoot, values.output ?? defaultOutputPath());
+  if (values.fixtures) {
+    const report = runAgentFactEvaluation();
+    await mkdir(dirname(outputPath), { recursive: true });
+    await writeFile(outputPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+    process.stdout.write(`${outputPath}\n`);
+    if (report.improved.acceptanceAccuracy < 1) process.exitCode = 2;
+    return;
+  }
   const password = process.env.AGENT_EVAL_PASSWORD;
   if (!password) {
     throw new Error(
       "AGENT_EVAL_PASSWORD is required; do not pass credentials on the command line",
     );
   }
-  const invocationRoot = process.env.INIT_CWD ?? process.cwd();
   const scope = values.scope
     ? agentGoldLiveScopeSchema.parse(
         JSON.parse(
@@ -30,7 +41,6 @@ async function main(): Promise<void> {
         ) as unknown,
       )
     : undefined;
-  const outputPath = resolve(invocationRoot, values.output ?? defaultOutputPath());
   const report = await runLiveAgentGoldEvaluation({
     baseUrl: values["base-url"],
     username: values.username ?? process.env.AGENT_EVAL_USERNAME ?? "admin",
@@ -44,6 +54,8 @@ async function main(): Promise<void> {
     report.pendingAnnotations.alertValidity.length > 0
     || report.pendingAnnotations.recovery.length > 0
     || Object.values(report.targetStatus).some((passed) => !passed)
+    || report.evaluation.factMetrics.factCount === 0
+    || report.evaluation.factMetrics.verificationFailureCount > 0
   ) {
     process.exitCode = 2;
   }

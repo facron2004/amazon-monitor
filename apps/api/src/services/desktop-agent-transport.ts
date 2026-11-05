@@ -6,7 +6,7 @@ import {
   type DesktopAgentRpcRequest,
   type DesktopAgentRunStart,
 } from "@amazon-monitor/shared";
-import type { AgentRuntimePersistence } from "@amazon-monitor/agent";
+import { getAgentReviewContext, type AgentRuntimePersistence } from "@amazon-monitor/agent";
 import type { Store } from "../store.js";
 import { StoreAgentToolBackend } from "./agent-tool-backend.js";
 import { SqliteAgentSession } from "./sqlite-agent-session.js";
@@ -16,6 +16,7 @@ type MessageSender = (message: DesktopAgentBridgeMessage) => void;
 interface ActiveRemoteRun {
   persistence: AgentRuntimePersistence;
   run: AgentRun;
+  freshnessInput: Record<string, unknown>;
 }
 
 let sender: MessageSender | null = null;
@@ -57,7 +58,7 @@ export function startDesktopAgentRun(
   persistence: AgentRuntimePersistence,
 ): void {
   if (!sender) throw new Error("Desktop Agent transport is unavailable");
-  activeRuns.set(run.id, { persistence, run });
+  activeRuns.set(run.id, { persistence, run, freshnessInput });
   try {
     sender({
       type: "agent.run.start",
@@ -195,6 +196,7 @@ async function executeRpcRequest(message: DesktopAgentRpcRequest): Promise<unkno
         orgId: active.run.orgId,
         userId: active.run.userId,
         runId: active.run.id,
+        ...getAgentReviewContext(active.freshnessInput),
       },
     );
   }

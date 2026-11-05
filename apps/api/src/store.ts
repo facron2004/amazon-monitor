@@ -45,6 +45,7 @@ import { createPromotionStore } from "./store/promotion-store.js";
 import { createQueueStore } from "./store/queue-store.js";
 import { createReportStore } from "./store/report-store.js";
 import { createReviewVocStore } from "./store/review-voc-store.js";
+import { createReviewDocumentStore } from "./store/review-document-store.js";
 import { createRuleStore } from "./store/rule-store.js";
 import { createSopStore } from "./store/sop-store.js";
 import { createTaskStore } from "./store/task-store.js";
@@ -109,6 +110,7 @@ export function createStore(db: DatabaseSync): Store {
     ...createProductStore(db),
     ...createAiRunStore(db),
     ...createAgentStore(db),
+    ...createReviewDocumentStore(db),
     agentOs: createAgentOsStore(db),
     agentOsIntelligence: createIntelligenceStore(db),
     agentOsActionExecutions: createActionExecutionStore(db),
@@ -168,6 +170,7 @@ export function createStore(db: DatabaseSync): Store {
           DELETE FROM ai_runs;
           DELETE FROM ad_daily_metrics;
           DELETE FROM own_product_reviews;
+          DELETE FROM competitor_review_documents;
           DELETE FROM product_inventory_settings;
           DELETE FROM product_profit_settings;
           DELETE FROM own_product_listing_snapshots;

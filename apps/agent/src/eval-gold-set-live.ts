@@ -1,6 +1,7 @@
 import type {
   AgentRun,
   AgentRunStatus,
+  AgentRunEvent,
   AgentToolName,
   CategoryMonitor,
   CompetitorPoolItem,
@@ -81,9 +82,14 @@ export interface AgentGoldLiveRun {
   status: AgentRunStatus;
   errorMessage: string | null;
   audit: unknown;
+  executionPath: "llm" | "deterministic" | "unknown";
+  durationMs: number | null;
+  evidenceValidationFailureCount: number;
+  evidenceValidationIssueCounts: Record<string, number>;
 }
 
 export interface AgentGoldLiveReport {
+  environment: "live_api";
   generatedAt: string;
   baseUrl: string;
   scope: AgentGoldLiveScope;
@@ -139,6 +145,11 @@ export async function runLiveAgentGoldEvaluation(
         options.runTimeoutMs ?? 600_000,
       );
       const audit = await client.get<unknown>(`/api/agent/audit?runId=${created.id}`);
+      const executionPath = detail.model.startsWith("deterministic-") ? "deterministic"
+        : detail.events?.some((event) => event.type === "model.started") ? "llm" : "unknown";
+      const elapsed = detail.completedAt
+        ? Date.parse(detail.completedAt) - Date.parse(detail.createdAt) : NaN;
+      const durationMs = Number.isFinite(elapsed) && elapsed >= 0 ? elapsed : null;
       liveRuns.push({
         taskId: task.id,
         runId: detail.id,
@@ -146,6 +157,11 @@ export async function runLiveAgentGoldEvaluation(
         status: detail.status,
         errorMessage: detail.errorMessage,
         audit,
+        executionPath,
+        durationMs,
+        evidenceValidationFailureCount: detail.events?.filter((event) =>
+          event.type === "report.evidence_validation_failed").length ?? 0,
+        evidenceValidationIssueCounts: verificationIssueCounts(detail.events ?? []),
       });
       return {
         output: detail.output,
@@ -154,6 +170,10 @@ export async function runLiveAgentGoldEvaluation(
           status,
         })),
         errorMessage: detail.errorMessage,
+        evidenceToolCalls: detail.toolCalls,
+        verificationContext: { runId: detail.id, requestInput: detail.input, scope: { marketplace: scope.marketplace, categoryId: scope.categoryId } },
+        executionPath,
+        durationMs,
         alertValid: annotation?.alertValid ?? null,
         recoverySucceeded: annotation?.recoverySucceeded ?? null,
       };
@@ -173,6 +193,10 @@ export async function runLiveAgentGoldEvaluation(
         status: "failed",
         errorMessage,
         audit: null,
+        executionPath: "unknown",
+        durationMs: null,
+        evidenceValidationFailureCount: 0,
+        evidenceValidationIssueCounts: {},
       });
       return {
         output: null,
@@ -185,6 +209,7 @@ export async function runLiveAgentGoldEvaluation(
   }, tasks);
 
   return {
+    environment: "live_api",
     generatedAt: new Date().toISOString(),
     baseUrl: options.baseUrl,
     scope,
@@ -220,6 +245,19 @@ export async function runLiveAgentGoldEvaluation(
     },
     runs: liveRuns,
   };
+}
+
+function verificationIssueCounts(events: AgentRunEvent[]): Record<string, number> {
+  const counts = new Map<string, number>();
+  for (const event of events) {
+    if (event.type !== "report.evidence_validation_failed" || !Array.isArray(event.payload.issues)) continue;
+    for (const issue of event.payload.issues) {
+      if (typeof issue === "object" && issue !== null && "code" in issue && typeof issue.code === "string") {
+        counts.set(issue.code, (counts.get(issue.code) ?? 0) + 1);
+      }
+    }
+  }
+  return Object.fromEntries(counts);
 }
 
 function missingAnnotations(

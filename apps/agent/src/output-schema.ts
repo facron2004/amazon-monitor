@@ -23,8 +23,20 @@ const freshnessSchema = z.object({
 }).strict();
 
 export const agentRunOutputSchema = z.object({
+  schemaVersion: z.literal(2),
+  reportStatus: z.enum(["complete", "partial", "insufficient_evidence"]),
   summary: z.string().min(1),
   conclusions: z.array(z.object({
+    kind: z.enum(["fact", "hypothesis"]),
+    facts: z.array(z.object({
+      evidenceId: z.string().min(1),
+      field: z.string().min(1),
+      value: z.number(),
+      currency: z.string().nullable(),
+    }).strict()).max(40),
+    textFacts: z.array(z.object({
+      evidenceId: z.string().min(1), quote: z.string().trim().min(4).max(1000),
+    }).strict()).max(20),
     text: z.string().min(1),
     scope: z.object({
       marketplace: z.string().nullable(),
@@ -37,7 +49,7 @@ export const agentRunOutputSchema = z.object({
     evidenceRefs: z.array(evidenceRefSchema).min(1),
     snapshotRefs: z.array(evidenceRefSchema).min(1),
     confidence: z.number().min(0).max(1),
-  }).strict()).min(1).max(5),
+  }).strict()).max(5),
   freshness: freshnessSchema,
   riskNotes: z.array(z.string()),
   recommendedActions: z.array(z.discriminatedUnion("type", [
@@ -80,6 +92,7 @@ function actionSchema<T extends string, P extends z.ZodType>(
     type: z.literal(type),
     title: z.string().min(1),
     rationale: z.string().min(1),
+    evidenceRefs: z.array(evidenceRefSchema).max(12),
     riskLevel: z.enum(["L1", "L2", "L3"]),
     requiresApproval: z.literal(true),
     payload,

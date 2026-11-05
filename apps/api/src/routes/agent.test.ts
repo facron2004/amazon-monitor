@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import request from "supertest";
 import { createApiApp } from "../server.js";
 import {
@@ -78,6 +78,45 @@ describe("Agent API", () => {
       .expect(503);
     expect(response.body.message).toMatch(/disabled/i);
     expect(store.listAgentRuns({ orgId: 1 })).toEqual([]);
+  });
+
+  it("replays a keyed request without duplicate dispatch, messages, or creation events", async () => {
+    const runtime = new AgentRuntimeService(store, {
+      enabled: true, primaryModel: "test-model", fallbackModel: "test-fallback",
+      reasoningEffort: "medium", maxTurns: 10, tracingDisabled: true,
+    });
+    const start = vi.spyOn(runtime, "start").mockImplementation((run) => { store.claimAgentRun(run.id, run.orgId); });
+    app = createApiApp(store, { agentRuntime: runtime });
+    const user = store.listUsers()[0]!;
+    const session = store.createAgentSession({ orgId: user.orgId, userId: user.id, title: "Idempotent request" });
+    const body = {
+      idempotencyKey: "logical-request-1", input: "Check rank",
+      freshness: { datasets: ["keyword", "category"], categoryId: 1, marketplace: "amazon.com" },
+    };
+    const first = await request(app).post(`/api/agent/sessions/${session.id}/runs`).set("Cookie", cookie).send(body).expect(202);
+    const replay = await request(app).post(`/api/agent/sessions/${session.id}/runs`).set("Cookie", cookie)
+      .send({ ...body, freshness: { ...body.freshness, datasets: ["category", "keyword"], maxAgeHours: 24 } }).expect(200);
+    expect(replay.body.id).toBe(first.body.id);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(store.listAgentMessages(session.id)).toHaveLength(1);
+    expect(store.listAgentRunEvents(first.body.id)).toHaveLength(1);
+    for (const changed of [
+      { ...body, input: "Check a different rank" },
+      { ...body, freshness: { ...body.freshness, marketplace: "amazon.co.uk" } },
+    ]) {
+      await request(app).post(`/api/agent/sessions/${session.id}/runs`).set("Cookie", cookie).send(changed).expect(409);
+    }
+    store.updateAgentRun(first.body.id, user.orgId, { status: "completed" });
+    await request(app).post(`/api/agent/sessions/${session.id}/runs`).set("Cookie", cookie).send(body).expect(200);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(store.listAgentRuns({ orgId: user.orgId })).toHaveLength(1);
+    const concurrent = await Promise.all([1, 2].map(() => request(app)
+      .post(`/api/agent/sessions/${session.id}/runs`).set("Cookie", cookie)
+      .send({ ...body, idempotencyKey: "concurrent-request" })));
+    expect(concurrent.map((response) => response.status).sort()).toEqual([200, 202]);
+    expect(concurrent[0]!.body.id).toBe(concurrent[1]!.body.id);
+    expect(start).toHaveBeenCalledTimes(2);
+    expect(store.listAgentMessages(session.id)).toHaveLength(2);
   });
 
   it("enforces server-owned risk levels for model-proposed actions", () => {

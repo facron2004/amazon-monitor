@@ -85,15 +85,27 @@ export function buildAiQuality(
   );
   const runsById = new Map(cohortRuns.map((run) => [run.id, run]));
   const metricsByAgent = new Map<AiAgentType, MutableQualityMetrics>();
+  const metricsByPath = new Map<"deterministic" | "llm" | "unknown", MutableQualityMetrics>();
+  const pathFor = (run: AiRun) => run.model.startsWith("deterministic-")
+    ? "deterministic" as const : run.model.trim() ? "llm" as const : "unknown" as const;
+
+  const pathMetrics = (run: AiRun) => {
+    const path = pathFor(run);
+    const metrics = metricsByPath.get(path) ?? emptyMetrics();
+    metricsByPath.set(path, metrics);
+    return metrics;
+  };
 
   for (const run of cohortRuns) {
     const metrics = metricsByAgent.get(run.agentType) ?? emptyMetrics();
     metricsByAgent.set(run.agentType, metrics);
     const actionCount = run.output?.recommended_actions.length ?? 0;
-    metrics.runCount += 1;
-    if (run.status === "success") metrics.successfulRunCount += 1;
-    if (actionCount > 0) metrics.actionableRunCount += 1;
-    metrics.actionCount += actionCount;
+    for (const target of [metrics, pathMetrics(run)]) {
+      target.runCount += 1;
+      if (run.status === "success") target.successfulRunCount += 1;
+      if (actionCount > 0) target.actionableRunCount += 1;
+      target.actionCount += actionCount;
+    }
   }
 
   for (const item of feedback) {
@@ -101,11 +113,13 @@ export function buildAiQuality(
     if (!run) continue;
     const metrics = metricsByAgent.get(run.agentType);
     if (!metrics) continue;
-    metrics.feedbackCount += 1;
-    if (item.value === "up") {
-      metrics.positiveFeedbackCount += 1;
-    } else {
-      metrics.negativeFeedbackCount += 1;
+    for (const target of [metrics, pathMetrics(run)]) {
+      target.feedbackCount += 1;
+      if (item.value === "up") {
+        target.positiveFeedbackCount += 1;
+      } else {
+        target.negativeFeedbackCount += 1;
+      }
     }
   }
 
@@ -118,8 +132,10 @@ export function buildAiQuality(
     if (!metrics) continue;
     convertedRuns.add(runId);
     if (task.reviewedAt) {
-      metrics.reviewedTaskCount += 1;
-      if (task.reviewResult === "CONFIRMED") metrics.confirmedTaskCount += 1;
+      for (const target of [metrics, pathMetrics(run)]) {
+        target.reviewedTaskCount += 1;
+        if (task.reviewResult === "CONFIRMED") target.confirmedTaskCount += 1;
+      }
     }
   }
 
@@ -128,6 +144,7 @@ export function buildAiQuality(
     if (!run) continue;
     const metrics = metricsByAgent.get(run.agentType);
     if (metrics) metrics.convertedRunCount += 1;
+    pathMetrics(run).convertedRunCount += 1;
   }
 
   const totals = emptyMetrics();
@@ -151,5 +168,6 @@ export function buildAiQuality(
     generatedAt: options.generatedAt,
     totals: finalize(totals),
     agents,
+    executionPaths: [...metricsByPath].map(([path, metrics]) => ({ path, ...finalize(metrics) })),
   };
 }

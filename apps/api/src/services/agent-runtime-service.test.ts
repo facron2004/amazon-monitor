@@ -1,6 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import type { DesktopAgentBridgeMessage } from "@amazon-monitor/shared";
+import type {
+  AgentEvidenceRef,
+  AgentRunOutput,
+  AgentToolEnvelope,
+  DesktopAgentBridgeMessage,
+} from "@amazon-monitor/shared";
 import { createStore, initSchema } from "../store.js";
 import {
   configureDesktopAgentStore,
@@ -11,6 +16,136 @@ import {
   AgentRuntimeService,
 } from "./agent-runtime-service.js";
 import { recoverInterruptedAgentRuns } from "./agent-runtime-recovery.js";
+
+const toolEvidenceReference: AgentEvidenceRef = {
+  kind: "get_price_history",
+  id: "get_price_history:12",
+  label: "B000TEST01 price record",
+  observedAt: new Date().toISOString(),
+};
+
+function createRuntimeFixture(title: string) {
+  const database = new DatabaseSync(":memory:");
+  initSchema(database);
+  const store = createStore(database);
+  const user = store.listUsers()[0]!;
+  const session = store.createAgentSession({ orgId: user.orgId, userId: user.id, title });
+  const run = store.createAgentRun({
+    sessionId: session.id,
+    orgId: user.orgId,
+    userId: user.id,
+    taskType: "investigation",
+    input: "Investigate B000TEST01 price history",
+    model: "gpt-5.6-sol",
+    fallbackModel: "gpt-5.6-terra",
+  });
+  const sent: DesktopAgentBridgeMessage[] = [];
+  configureDesktopAgentStore(store);
+  configureDesktopAgentTransport((message) => sent.push(message));
+  const runtime = new AgentRuntimeService(store, {
+    enabled: true,
+    primaryModel: "gpt-5.6-sol",
+    fallbackModel: "gpt-5.6-terra",
+    reasoningEffort: "medium",
+    maxTurns: 10,
+    tracingDisabled: true,
+  });
+  runtime.start(run, { datasets: ["category"], categoryId: 1, marketplace: "US" });
+  return { database, store, user, run };
+}
+
+function priceEvidenceEnvelope(): AgentToolEnvelope {
+  return {
+    data: [{ id: 12, asin: "B000TEST01", price: 19.99 }],
+    evidenceRecords: [{
+      reference: toolEvidenceReference,
+      recordType: "price_history",
+      recordId: "12",
+      marketplace: "US",
+      asin: "B000TEST01",
+      categoryId: 1,
+      categoryName: null,
+      keywordId: null,
+      date: toolEvidenceReference.observedAt!.slice(0, 10),
+      currency: "USD",
+      values: { price: 19.99 },
+    }],
+    evidenceRefs: [toolEvidenceReference],
+    freshness: {
+      status: "fresh",
+      checkedAt: new Date().toISOString(),
+      maxAgeHours: 24,
+      oldestEvidenceAt: toolEvidenceReference.observedAt,
+      staleSources: [],
+      dataGaps: [],
+      warnings: [],
+    },
+    dataGaps: [],
+    warnings: [],
+  };
+}
+
+function reportOutput(reference: AgentEvidenceRef): AgentRunOutput {
+  return {
+    schemaVersion: 2,
+    reportStatus: "complete",
+    summary: "The observed price is 19.99",
+    conclusions: [{
+      kind: "fact",
+      facts: [{ evidenceId: reference.id, field: "price", value: 19.99, currency: "USD" }],
+      text: "The recorded price is 19.99",
+      scope: {
+        marketplace: "US",
+        asin: "B000TEST01",
+        categoryId: 1,
+        categoryName: null,
+        from: toolEvidenceReference.observedAt!.slice(0, 10),
+        to: toolEvidenceReference.observedAt!.slice(0, 10),
+      },
+      evidenceRefs: [reference],
+      snapshotRefs: [reference],
+      confidence: 0.8,
+    }],
+    freshness: {
+      status: "fresh",
+      checkedAt: "2026-11-03T10:05:00.000Z",
+      maxAgeHours: 24,
+      oldestEvidenceAt: toolEvidenceReference.observedAt,
+      staleSources: [],
+      dataGaps: [],
+      warnings: [],
+    },
+    riskNotes: [],
+    recommendedActions: [{
+      type: "create_task",
+      title: "Review the price change",
+      rationale: "Confirm the observed price change before acting.",
+      evidenceRefs: [reference],
+      riskLevel: "L1",
+      requiresApproval: true,
+      payload: {},
+    }],
+  };
+}
+
+async function sendPriceToolEvidence(runId: number, envelope: AgentToolEnvelope): Promise<void> {
+  await receiveDesktopAgentMessage({
+    type: "agent.run.event",
+    runId,
+    eventType: "tool.started",
+    payload: {
+      callKey: "price-call",
+      toolName: "get_price_history",
+      arguments: { asin: "B000TEST01", categoryId: 1, marketplace: "US" },
+    },
+  });
+  await receiveDesktopAgentMessage({
+    type: "agent.run.event",
+    runId,
+    eventType: "tool.completed",
+    payload: { callKey: "price-call", result: envelope },
+  });
+}
 
 describe("AgentRuntimeService terminal events", () => {
   it("enables the desktop runtime only for a configured active connection", async () => {
@@ -119,6 +254,88 @@ describe("AgentRuntimeService terminal events", () => {
       payload: { errorMessage: "model unavailable" },
     });
     database.close();
+  });
+
+  it("downgrades unverifiable reports before creating action proposals", async () => {
+    const { database, store, user, run } = createRuntimeFixture("Reject unsupported report");
+    await sendPriceToolEvidence(run.id, priceEvidenceEnvelope());
+    await receiveDesktopAgentMessage({
+      type: "agent.run.complete",
+      runId: run.id,
+      output: reportOutput({ ...toolEvidenceReference, id: "get_price_history:999" }),
+    });
+
+    const completedRun = store.getAgentRun(run.id, user.orgId);
+    expect(completedRun).toMatchObject({
+      status: "completed",
+      output: {
+        conclusions: [],
+        recommendedActions: [],
+        summary: expect.stringContaining("引用校验未通过"),
+      },
+    });
+    expect(store.listActionProposals({ orgId: user.orgId, runId: run.id })).toEqual([]);
+    expect(store.listAgentRunEvents(run.id).some((event) =>
+      event.type === "report.evidence_validation_failed"
+      && Number(event.payload.issueCount) >= 2,
+    )).toBe(true);
+    database.close();
+  });
+
+  it("uses stored tool references for valid reports before creating proposals", async () => {
+    const { database, store, user, run } = createRuntimeFixture("Accept supported report");
+    await sendPriceToolEvidence(run.id, priceEvidenceEnvelope());
+    await receiveDesktopAgentMessage({
+      type: "agent.run.complete",
+      runId: run.id,
+      output: reportOutput({
+        ...toolEvidenceReference,
+        label: "Model supplied label",
+        observedAt: "2026-11-04T10:00:00.000Z",
+      }),
+    });
+
+    const completedRun = store.getAgentRun(run.id, user.orgId);
+    expect(completedRun).toMatchObject({
+      status: "waiting_approval",
+      output: {
+        conclusions: [{
+          evidenceRefs: [toolEvidenceReference],
+          snapshotRefs: [toolEvidenceReference],
+        }],
+      },
+    });
+    expect(store.listActionProposals({ orgId: user.orgId, runId: run.id })).toEqual([
+      expect.objectContaining({ evidenceRefs: [toolEvidenceReference] }),
+    ]);
+    expect(store.listAgentRunEvents(run.id).some((event) =>
+      event.type === "report.evidence_validation_failed",
+    )).toBe(false);
+    database.close();
+  });
+
+  it.each(["wrong_value", "wrong_marketplace"])("blocks %s from becoming an action proposal or chat summary", async (fault) => {
+    const { database, store, user, run } = createRuntimeFixture("Reject incorrect fact");
+    try {
+      await sendPriceToolEvidence(run.id, priceEvidenceEnvelope());
+      const report = reportOutput(toolEvidenceReference);
+      if (fault === "wrong_value") {
+        report.conclusions[0]!.facts![0]!.value = 9.99;
+        report.conclusions[0]!.text = "Price 9.99";
+      } else {
+        report.conclusions[0]!.scope.marketplace = "UK";
+      }
+      await receiveDesktopAgentMessage({ type: "agent.run.complete", runId: run.id, output: report });
+      expect(store.getAgentRun(run.id, user.orgId)?.output).toMatchObject({
+        reportStatus: "insufficient_evidence", conclusions: [], recommendedActions: [],
+      });
+      expect(store.listActionProposals({ orgId: user.orgId, runId: run.id })).toEqual([]);
+      expect(store.listAgentMessages(run.sessionId).at(-1)?.content).toContain("引用校验未通过");
+      await receiveDesktopAgentMessage({ type: "agent.run.complete", runId: run.id, output: report });
+      expect(store.listActionProposals({ orgId: user.orgId, runId: run.id })).toEqual([]);
+    } finally {
+      database.close();
+    }
   });
 
   it("fails a run when the desktop Agent bridge closes during dispatch", () => {

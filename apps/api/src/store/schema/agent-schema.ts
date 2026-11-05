@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS agent_runs (
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   completed_at TEXT,
+  idempotency_key TEXT,
+  request_fingerprint TEXT,
   FOREIGN KEY (session_id) REFERENCES agent_sessions(id) ON DELETE CASCADE,
   FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE,
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
@@ -38,6 +40,8 @@ CREATE INDEX IF NOT EXISTS idx_agent_runs_session_created
   ON agent_runs(session_id, created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_agent_runs_org_status
   ON agent_runs(org_id, status, updated_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_runs_request_key
+  ON agent_runs(org_id, user_id, session_id, idempotency_key);
 
 CREATE TABLE IF NOT EXISTS agent_messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -101,6 +105,7 @@ CREATE TABLE IF NOT EXISTS action_proposals (
   action_type TEXT NOT NULL,
   title TEXT NOT NULL,
   payload_json TEXT NOT NULL,
+  evidence_refs_json TEXT NOT NULL DEFAULT '[]',
   risk_level TEXT NOT NULL,
   status TEXT NOT NULL,
   version INTEGER NOT NULL DEFAULT 1,

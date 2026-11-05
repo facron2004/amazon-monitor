@@ -34,6 +34,8 @@
     "test:release-gates": "vitest run scripts/verify-signature.test.mjs scripts/verify-signatures.test.mjs scripts/release-evidence.test.mjs scripts/verify-package.test.mjs scripts/release-workflow.test.mjs scripts/ensure-playwright-browser.test.mjs --silent",
     "test:browser": "npm --workspace @amazon-monitor/api run test:browser",
     "agent:eval": "npm run build:shared && npm run build:agent && npm --workspace @amazon-monitor/agent run eval:gold --",
+    "review:eval": "npm run build:shared && npm run build:agent && node --import tsx scripts/evaluate-review-retrieval.ts",
+    "agent:eval:routing": "npm run build:shared && npm run build:agent && node --import tsx scripts/evaluate-agent-routing.ts",
     "build": "npm run build:shared && npm run build:agent && npm --workspace @amazon-monitor/api run build && npm --workspace @amazon-monitor/web run build && npm --workspace @amazon-monitor/desktop run build",
     "build:release": "npm run clean:build && npm run build",
     "verify": "npm run build:release && npm run typecheck:scripts && npm run test:openapi-routes && npm run verify:openapi-routes && npm run verify:web-bundle && npm run test:unit -- --silent && npm run verify:sp-api-fixture-shadow && npm run verify:sp-api-recovery-shadow && npm run test:shadow-evidence && npm run verify:sp-api-shadow-evidence -- scripts/fixtures/sp-api-shadow-evidence.example.json --allow-example && npm run verify:db-backup-drill && npm run test:release-gates && npm run test:browser && npm run audit:production",

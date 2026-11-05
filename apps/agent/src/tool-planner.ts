@@ -22,14 +22,14 @@ export function planAgentToolCalls(
 ): PlannedAgentToolCall[] {
   const taskText = input.split(/评估范围[:：]|类目\s*ID|关键词\s*ID|候选\s*ASIN|站点/iu, 1)[0] ?? input;
   const explicitAsins = [...new Set(
-    [...taskText.matchAll(/\b[A-Z0-9]{10}\b/g)].map(([value]) => value),
+    extractAgentAsins(taskText),
   )];
   const allAsins = [...new Set(
-    [...input.matchAll(/\b[A-Z0-9]{10}\b/g)].map(([value]) => value),
+    extractAgentAsins(input),
   )];
   const fallbackAsin = typeof freshnessInput.asin === "string"
-    && /^[A-Z0-9]{10}$/.test(freshnessInput.asin)
-    ? freshnessInput.asin
+    && /^[A-Z0-9]{10}$/iu.test(freshnessInput.asin)
+    ? freshnessInput.asin.toUpperCase()
     : explicitAsins[0] ?? allAsins[0];
   const categoryId = positiveNumber(freshnessInput.categoryId);
   const keywordId = positiveNumber(freshnessInput.keywordId);
@@ -48,9 +48,9 @@ export function planAgentToolCalls(
   const keywordScope = keywordId === undefined
     ? null
     : withMarketplace({ keywordId }, marketplace);
-  const asinScope = fallbackAsin === undefined
+  const asinScope = fallbackAsin === undefined || categoryId === undefined || marketplace === undefined
     ? null
-    : withMarketplace({ asin: fallbackAsin, categoryId }, marketplace);
+    : { asin: fallbackAsin, categoryId, marketplace };
 
   const isPatrol = taskType === "patrol" || /巡检|patrol|daily check|每日检查/iu.test(taskText);
   const isNewProduct = /新品|突围|breakout|首次进入|top\s*50|top\s*100/iu.test(taskText);
@@ -58,7 +58,8 @@ export function planAgentToolCalls(
   const isPrice = /价格|低价|降价|波动|price/iu.test(taskText);
   const isPromotion = /coupon|优惠券?|促销|deal|promotion/iu.test(taskText);
   const isReview = /评论|review/iu.test(taskText);
-  const isListing = /listing|改动|标题|图片|内容/iu.test(taskText);
+  const isReviewText = /差评|痛点|\bvoc\b|\bq\s*&?\s*a\b|评论.*(?:正文|文本|内容|主题|情感|原因)|review.*(?:text|theme|sentiment|reason|complaint)/iu.test(taskText);
+  const isListing = /listing|改动|标题|图片/iu.test(taskText) || (!isReviewText && /内容/iu.test(taskText));
   const isBrand = /品牌|份额|集中度|brand/iu.test(taskText);
   const isComparison = /比较|对比|compare|三个|两款|matrix|集中度|哪些竞品.*连续|竞品.*排名/iu.test(taskText)
     || explicitAsins.length >= 2;
@@ -91,8 +92,8 @@ export function planAgentToolCalls(
   }
   if (isComparison && allAsins.length >= 2) {
     const comparisonAsins = explicitAsins.length >= 2 ? explicitAsins : allAsins;
-    if (comparisonAsins.length >= 2) {
-      add("compare_asins", withMarketplace({ asins: comparisonAsins }, marketplace));
+    if (comparisonAsins.length >= 2 && categoryId !== undefined && marketplace !== undefined) {
+      add("compare_asins", { asins: comparisonAsins, categoryId, marketplace });
     }
     if (asinScope) add("get_asin_history", asinScope);
   }
@@ -103,7 +104,15 @@ export function planAgentToolCalls(
   if (isKeyword && isTrend && asinScope) add("get_asin_history", asinScope);
   if (isPrice && asinScope) add("get_price_history", asinScope);
   if (isPromotion && asinScope) add("get_promotion_timeline", asinScope);
-  if (isReview && asinScope) add("get_review_growth", asinScope);
+  if (isReview && !isReviewText && asinScope) add("get_review_growth", asinScope);
+  if (isReviewText && marketplace && fallbackAsin) add("search_review_evidence", {
+    query: typeof freshnessInput.reviewQueryEmbedding === "object" && freshnessInput.reviewQueryEmbedding !== null
+      && "query" in freshnessInput.reviewQueryEmbedding && typeof freshnessInput.reviewQueryEmbedding.query === "string"
+      ? freshnessInput.reviewQueryEmbedding.query : taskText.slice(0, 1000),
+    marketplace, asins: allAsins.length ? allAsins : [fallbackAsin],
+    ...(typeof freshnessInput.from === "string" ? { from: freshnessInput.from } : {}),
+    ...(typeof freshnessInput.to === "string" ? { to: freshnessInput.to } : {}),
+  });
   if (isListing && asinScope) {
     add("get_listing_change", asinScope);
     if (isTrend || taskType === "investigation") add("get_asin_history", asinScope);
@@ -128,12 +137,19 @@ export function planAgentToolCalls(
   return planned;
 }
 
+export function extractAgentAsins(input: string): string[] {
+  const explicit = [...input.matchAll(/\bASIN\s*[:：]?\s*([A-Z0-9]{10})\b/giu)].map((match) => match[1]!.toUpperCase());
+  const inferred = (input.match(/\b[A-Z0-9]{10}\b/giu) ?? []).filter((value) => /\d/u.test(value)).map((value) => value.toUpperCase());
+  return [...new Set([...explicit, ...inferred])];
+}
+
 export function formatPlannedAgentEvidence(evidence: PlannedAgentEvidence[]): string {
   if (evidence.length === 0) return "无预取证据；按请求选择最小的专用工具集合。";
   return evidence.map(({ toolName, envelope }) => JSON.stringify({
     tool: toolName,
     data: summarizeValue(envelope.data),
     evidenceRefs: envelope.evidenceRefs.slice(0, 12),
+    evidenceRecords: envelope.evidenceRecords?.slice(0, 12),
     freshness: envelope.freshness,
     dataGaps: envelope.dataGaps,
     warnings: envelope.warnings,
@@ -145,6 +161,8 @@ export function compactAgentToolEnvelope(envelope: AgentToolEnvelope): AgentTool
   return {
     ...envelope,
     data: summarizeValue(envelope.data),
+    evidenceRefs: envelope.evidenceRefs.slice(0, 12),
+    evidenceRecords: envelope.evidenceRecords?.slice(0, 12),
   };
 }
 

@@ -6,6 +6,9 @@
     "types": ["node"]
   },
   "include": [
+    "scripts/evaluate-review-retrieval.ts",
+    "scripts/evaluate-agent-routing.ts",
+    "scripts/fixtures/review-retrieval.ts",
     "scripts/benchmark-effective-metrics.ts",
     "scripts/inspect-sqlite-storage.ts",
     "scripts/sp-api-shadow-evidence-day.ts",
