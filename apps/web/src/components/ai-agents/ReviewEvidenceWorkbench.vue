@@ -1,9 +1,17 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
 import { useReviewDocumentsStore } from "../../stores/reviewDocuments";
+import { useReviewInsightsStore } from "../../stores/reviewInsights";
+import { useWriteAccess } from "../../composables/useWriteAccess";
+import ReviewInsightPanel from "./ReviewInsightPanel.vue";
+import ReviewIndexingPanel from "./ReviewIndexingPanel.vue";
 const store = useReviewDocumentsStore();
+const insights = useReviewInsightsStore();
+const { canWrite } = useWriteAccess("manage_data_sources");
 const { sourceType, sourceReference, authorizationReference, format, importText, marketplace, asin, query, queryVector, from, to,
-  result, importing, searching, error, importResult } = storeToRefs(store);
+  result, importing, searching, error, importResult, indexingNotice, coverage, coverageLoading, coverageError } = storeToRefs(store);
+const datasetNames = { keyword_snapshot: "关键词快照", category_snapshot: "类目快照", review: "评论原文", qa: "问答原文" };
+const freshnessNames = { fresh: "新鲜", stale: "陈旧", unknown: "未知" };
 </script>
 
 <template>
@@ -20,23 +28,56 @@ const { sourceType, sourceReference, authorizationReference, format, importText,
       <textarea v-model="importText" rows="9" aria-label="评论导入内容" placeholder="JSON 文档数组，或包含字段名的 CSV" />
       <button type="button" :disabled="importing || !importText.trim()" @click="store.importDocuments()">{{ importing ? '导入中…' : '导入并更新索引' }}</button>
       <p v-if="importResult" role="status">{{ importResult }}</p>
+      <p v-if="indexingNotice" role="status">{{ indexingNotice }}</p>
     </details>
     <label>站点 <input v-model="marketplace" /></label>
     <label>ASIN <input v-model="asin" maxlength="10" /></label>
     <label>评论起止日期 <input v-model="from" type="date" /><input v-model="to" type="date" /></label>
+    <details>
+      <summary>数据覆盖与新鲜度</summary>
+      <p>按当前站点、ASIN 和来源查询；日期留空时统计最近 30 个 UTC 业务日。</p>
+      <button type="button" :disabled="coverageLoading" @click="store.loadCoverage()">{{ coverageLoading ? '查询中…' : '查询数据覆盖' }}</button>
+      <p v-if="coverageError" role="alert">{{ coverageError }}</p>
+      <template v-if="coverage">
+        <p role="status">评论研究状态：{{ coverage.reviewReadiness }} · {{ coverage.scope.reviewSourceType === 'synthetic' ? 'SYNTHETIC 合成数据' : '授权导入（依据待人工核实）' }}</p>
+        <p>统计区间：{{ coverage.scope.from }} 至 {{ coverage.scope.to }} · 数据检查时间：{{ coverage.checkedAt }}</p>
+        <ul><li v-for="total in coverage.totals" :key="total.dataset">{{ datasetNames[total.dataset] }}：窗口内 {{ total.recordCount }} 条 / 范围内历史 {{ total.totalRecordCount }} 条 · {{ total.status }}</li></ul>
+        <details><summary>覆盖说明与限制</summary><p v-for="gap in coverage.dataGaps" :key="gap">{{ gap }}</p></details>
+        <article v-for="(group, index) in coverage.groups" :key="index">
+          <strong>{{ datasetNames[group.dataset] }} · {{ group.asin }} · {{ group.marketplace }}</strong>
+          <small>来源：{{ group.sourceType === 'synthetic' ? '[合成数据] ' : '' }}{{ group.dataSource }} · {{ group.categoryName ?? '未关联类目' }}</small>
+          <small>索引新鲜度：{{ freshnessNames[group.indexFreshness.status] }} · 最新入库：{{ group.latestImportedAt ?? '未知' }}</small>
+          <small>历史业务日期：{{ group.firstBusinessDate ?? '未知' }} 至 {{ group.lastBusinessDate ?? '未知' }}</small>
+          <small>窗口内 {{ group.recordCount }} 条 · 有记录日期 {{ group.daysWithRecords }}/{{ group.businessCoverage.requestedDays }} 天 · 完整性 unknown · 趋势 unknown</small>
+          <small>重复记录 {{ group.duplicateCount }} · 重复比例 {{ group.duplicateRatio === null ? '未知（空分母）' : `${(group.duplicateRatio * 100).toFixed(1)}%` }} · 缺授权依据 {{ group.authorizationMissingCount }} 条</small>
+        </article>
+        <p v-if="!coverage.totalGroups">当前范围没有归档记录；不能解释为零投诉。</p>
+        <p>分组明细 {{ (coverage.scope.offset ?? 0) + (coverage.groups.length ? 1 : 0) }}–{{ (coverage.scope.offset ?? 0) + coverage.groups.length }} / {{ coverage.totalGroups }}</p>
+        <button type="button" :disabled="coverageLoading || !(coverage.scope.offset ?? 0)" @click="store.loadCoverage((coverage.scope.offset ?? 0) - 25)">上一页</button>
+        <button type="button" :disabled="coverageLoading || (coverage.scope.offset ?? 0) + coverage.groups.length >= coverage.totalGroups" @click="store.loadCoverage((coverage.scope.offset ?? 0) + 25)">下一页</button>
+        <p>采集日志按组织与站点汇总，不受当前 ASIN 过滤。</p>
+        <p v-if="!coverage.collections.length">该运行日期窗口无采集日志，成功率未知。</p>
+        <small v-for="(run, index) in coverage.collections" :key="index">{{ run.taskType }} · {{ run.status }} · {{ run.attemptCount }} 次 · {{ run.recordCount }} 条 · 失败原因 {{ run.failureReason ?? '未记录' }}</small>
+      </template>
+    </details>
+    <ReviewInsightPanel />
+    <ReviewIndexingPanel />
     <label>检索问题 <input v-model="query" /></label>
-    <details><summary>查询向量（可选）</summary><p>提供与文档相同模型、维度的向量后执行混合检索；留空时使用全文检索。</p><textarea v-model="queryVector" rows="3" aria-label="查询向量 JSON" /></details>
+    <details><summary>查询向量（可选）</summary><p>留空时尝试已启用服务的自动向量；不可用则回退全文检索。也可手工提供与导入向量匹配的模型和维度。</p><textarea v-model="queryVector" rows="3" aria-label="查询向量 JSON" /></details>
     <button type="button" :disabled="searching || !query.trim()" @click="store.search()">{{ searching ? '检索中…' : '检索原文' }}</button>
     <p v-if="error" role="alert">{{ error }}</p>
     <template v-if="result">
       <p>检索方式：{{ result.mode }} · {{ result.hits.length }} 条</p>
+      <small v-if="result.embedding">查询向量：{{ result.embedding.origin }}{{ result.embedding.profile ? ` · ${result.embedding.profile.model}` : '' }}</small>
       <button v-if="result.hits.length" type="button" @click="store.research()">用当前问题研究评论</button>
       <p v-for="warning in result.warnings" :key="warning">{{ warning }}</p>
       <article v-for="hit in result.hits" :key="hit.document.id">
         <strong>{{ hit.document.sourceType === 'synthetic' ? '[合成数据] ' : '' }}{{ hit.document.title }}</strong>
         <small>{{ hit.document.asin }} · {{ hit.document.documentType }} · {{ hit.document.reviewedAt }}</small>
         <p>{{ hit.document.content }}</p>
+        <details v-if="hit.matchedChunk"><summary>语义命中的原文片段</summary><blockquote>{{ hit.matchedChunk.text }}</blockquote><small>原文位置 {{ hit.matchedChunk.startOffset }}–{{ hit.matchedChunk.endOffset }}</small></details>
         <small>来源：{{ hit.document.sourceReference }} · 原文 ID {{ hit.document.externalId }}</small>
+        <button v-if="canWrite" type="button" @click="insights.beginManualAnnotation(hit.document)">人工标注此原文</button>
       </article>
     </template>
   </details>

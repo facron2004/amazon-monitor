@@ -26,6 +26,7 @@ import { registerCompetitorRoutes } from "./routes/competitors.js";
 import { registerCategoryRoutes } from "./routes/categories.js";
 import { registerCollectorRoutes } from "./routes/collectors.js";
 import { registerDataSourceRoutes } from "./routes/data-sources.js";
+import { registerDataQualityRoutes } from "./routes/data-quality.js";
 import { getDate, optionalNumber } from "./routes/http-utils.js";
 import { registerInsightEventRoutes } from "./routes/insight-events.js";
 import { registerInsightRoutes } from "./routes/insights.js";
@@ -40,6 +41,7 @@ import { registerProfitRoutes } from "./routes/profit.js";
 import { registerReportRoutes } from "./routes/reports.js";
 import { registerReviewVocRoutes } from "./routes/review-voc.js";
 import { registerReviewDocumentRoutes } from "./routes/review-documents.js";
+import { registerReviewInsightRoutes } from "./routes/review-insights.js";
 import { registerRuleRoutes } from "./routes/rules.js";
 import { registerSopRoutes } from "./routes/sops.js";
 import { registerStoreRoutes } from "./routes/stores.js";
@@ -47,6 +49,8 @@ import { registerTaskRoutes } from "./routes/tasks.js";
 import type { Store } from "./store.js";
 import { AgentRuntimeService } from "./services/agent-runtime-service.js";
 import { AgentActionService } from "./services/agent-action-service.js";
+import { configureReviewEmbeddingProvider } from "./services/review-embedding-service.js";
+import type { ReviewEmbeddingProvider } from "./services/review-embedding-provider.js";
 import {
   getWorkerReadiness,
   isWorkerReady,
@@ -54,6 +58,7 @@ import {
 } from "./readiness.js";
 
 export interface ApiAppOptions {
+  reviewEmbeddingProvider?: ReviewEmbeddingProvider | null;
   collector?: AmazonSearchCollector;
   categoryCollector?: AmazonBestSellerCollector;
   notificationSender?: NotificationSender;
@@ -66,6 +71,7 @@ export interface ApiAppOptions {
 }
 
 export function createApiApp(store: Store, options: ApiAppOptions = {}) {
+  if (options.reviewEmbeddingProvider !== undefined) configureReviewEmbeddingProvider(store, options.reviewEmbeddingProvider);
   const app = express();
   const isProduction = process.env.NODE_ENV === "production";
 
@@ -317,6 +323,8 @@ export function createApiApp(store: Store, options: ApiAppOptions = {}) {
   registerAdsRoutes(app, store);
   registerReviewVocRoutes(app, store);
   registerReviewDocumentRoutes(app, store);
+  registerReviewInsightRoutes(app, store);
+  registerDataQualityRoutes(app, store);
   registerInventoryRoutes(app, store);
   registerProfitRoutes(app, store);
   registerAiRoutes(app, store);

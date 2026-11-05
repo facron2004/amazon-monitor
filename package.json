@@ -35,6 +35,8 @@
     "test:browser": "npm --workspace @amazon-monitor/api run test:browser",
     "agent:eval": "npm run build:shared && npm run build:agent && npm --workspace @amazon-monitor/agent run eval:gold --",
     "review:eval": "npm run build:shared && npm run build:agent && node --import tsx scripts/evaluate-review-retrieval.ts",
+    "review:eval:embedding": "npm run build:shared && node --import tsx scripts/evaluate-review-embeddings.ts",
+    "data:coverage": "node --no-warnings --import tsx scripts/report-data-coverage.ts",
     "agent:eval:routing": "npm run build:shared && npm run build:agent && node --import tsx scripts/evaluate-agent-routing.ts",
     "build": "npm run build:shared && npm run build:agent && npm --workspace @amazon-monitor/api run build && npm --workspace @amazon-monitor/web run build && npm --workspace @amazon-monitor/desktop run build",
     "build:release": "npm run clean:build && npm run build",

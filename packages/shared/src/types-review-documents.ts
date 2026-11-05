@@ -1,3 +1,5 @@
+import type { ReviewEmbeddingSearchInfo, ReviewMatchedChunk } from "./types-review-embedding.js";
+
 export type ReviewDocumentSource = "synthetic" | "authorized_import";
 export type ReviewDocumentKind = "review" | "qa";
 export interface ReviewEmbedding {
@@ -48,12 +50,14 @@ export interface ReviewSearchHit {
   score: number;
   keywordRank: number | null;
   semanticRank: number | null;
+  matchedChunk?: ReviewMatchedChunk;
 }
 export interface ReviewSearchResult {
   hits: ReviewSearchHit[];
   mode: "keyword" | "semantic" | "hybrid";
   warnings: string[];
   candidateTruncated: boolean;
+  embedding?: ReviewEmbeddingSearchInfo;
 }
 export interface ReviewTextEvidence {
   title: string;

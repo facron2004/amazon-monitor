@@ -615,6 +615,112 @@
     }
   },
   "paths": {
+    "/review-documents/index": {
+      "post": {
+        "summary": "Start scoped incremental Review/QA semantic indexing in the background; manage_data_sources required",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["marketplace", "asins"],
+          "properties": {
+            "marketplace": { "type": "string" }, "asins": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "type": "string", "pattern": "^[A-Z0-9]{10}$" } },
+            "sourceType": { "type": "string", "enum": ["synthetic", "authorized_import"], "default": "authorized_import" },
+            "from": { "type": "string", "format": "date" }, "to": { "type": "string", "format": "date" },
+            "documentType": { "type": "string", "enum": ["review", "qa"] }, "maxRating": { "type": "number", "minimum": 1, "maximum": 5 },
+            "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 }, "offset": { "type": "integer", "minimum": 0, "default": 0 }
+          }
+        } } } },
+        "responses": { "202": { "description": "ReviewIndexReceipt: accepted is not indexed; poll index-status. Successful cached vectors are reused; failed requests may be retried explicitly." }, "400": { "description": "Invalid scope" }, "403": { "description": "Data-management permission required" }, "503": { "description": "Automatic embedding disabled or invalid server configuration" } }
+      }
+    },
+    "/review-documents/index-status": {
+      "get": {
+        "summary": "Read current provider/model/version index status with complete scoped totals and paginated documents; credentials are never returned",
+        "parameters": [
+          { "name": "marketplace", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "asins", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Comma-separated ASINs, at most 10" },
+          { "name": "sourceType", "in": "query", "schema": { "type": "string", "enum": ["synthetic", "authorized_import"], "default": "authorized_import" } },
+          { "name": "from", "in": "query", "schema": { "type": "string", "format": "date" } }, { "name": "to", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "documentType", "in": "query", "schema": { "type": "string", "enum": ["review", "qa"] } },
+          { "name": "maxRating", "in": "query", "schema": { "type": "number", "minimum": 1, "maximum": 5 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 25 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } }
+        ],
+        "responses": { "200": { "description": "ReviewEmbeddingIndexStatus. Disabled configuration has null totals, not zero coverage. recentCalls use organization/source/profile scope, not ASIN or business dates; null usage/pricing stays unknown and estimates are not provider invoices." }, "400": { "description": "Invalid scope" }, "401": { "description": "Session required" } }
+      }
+    },
+    "/review-insights/analyze": {
+      "post": {
+        "summary": "Persist rule VOC annotations and compare Review/QA samples in two business-date windows; manage_data_sources required",
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["marketplace", "asins", "from", "to"],
+          "properties": {
+            "marketplace": { "type": "string" },
+            "asins": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "type": "string", "pattern": "^[A-Z0-9]{10}$" } },
+            "sourceType": { "type": "string", "enum": ["synthetic", "authorized_import"], "default": "authorized_import" },
+            "from": { "type": "string", "format": "date" }, "to": { "type": "string", "format": "date" },
+            "maxRating": { "type": "number", "minimum": 1, "maximum": 5, "description": "Review only; QA is never treated as low-star Review" },
+            "comparison": { "type": "object", "additionalProperties": false, "required": ["from", "to"], "properties": {
+              "from": { "type": "string", "format": "date" }, "to": { "type": "string", "format": "date" }
+            }, "description": "Must precede current window. Defaults to preceding equal-length window; each window is at most 366 days." }
+          }
+        } } } },
+        "responses": {
+          "200": { "description": "ReviewInsightResult: separate Review/QA sample denominators, per-issue evidence annotation IDs, source coverage, rule/model status and hypotheses. Population trend remains unknown without coverage proof. Each period processes at most 1000 records with explicit truncation." },
+          "400": { "description": "Invalid scope or window" }, "401": { "description": "Session required" },
+          "403": { "description": "Data-management permission required" }, "409": { "description": "Original text changed during analysis" }
+        }
+      }
+    },
+    "/review-documents/{id}/annotations": {
+      "get": {
+        "summary": "List effective annotations for current content hash, or retain append-only history when requested",
+        "parameters": [{ "$ref": "#/components/parameters/Id" },
+          { "name": "includeHistory", "in": "query", "schema": { "type": "boolean", "default": false } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 100 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } }],
+        "responses": { "200": { "description": "Annotation summaries without duplicate original bodies; archives available by annotation ID" }, "404": { "description": "Document not found in session organization" } }
+      },
+      "post": {
+        "summary": "Append a human annotation version with exact-quote and current-hash validation; reviewer comes from session",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "requestBody": { "required": true, "content": { "application/json": { "schema": {
+          "type": "object", "additionalProperties": false, "required": ["documentContentHash", "issueCode", "polarity", "evidenceQuote"],
+          "properties": {
+            "documentContentHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" }, "taxonomyVersion": { "type": "string", "enum": ["review-voc-v1"] },
+            "issueCode": { "type": "string", "enum": ["water_leak", "noise", "ice_quality", "cleaning", "durability", "shipping", "setup", "other"] },
+            "polarity": { "type": "string", "enum": ["complaint", "praise", "neutral", "unclear"] },
+            "evidenceQuote": { "type": "string", "minLength": 1, "maxLength": 1000 }, "confidence": { "type": "number", "minimum": 0, "maximum": 1, "nullable": true }
+          }
+        } } } },
+        "responses": { "201": { "description": "Human annotation summary, preserving previous versions" }, "400": { "description": "Invalid label or non-original quote" }, "403": { "description": "Data-management permission required" }, "404": { "description": "Document not found in organization" }, "409": { "description": "Stale original-text hash" } }
+      }
+    },
+    "/review-annotations/{id}": {
+      "get": {
+        "summary": "Read an immutable issue annotation and its archived original text from the session organization",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": { "200": { "description": "Annotation plus archivedDocument with original source/date/hash/text, unchanged by later reimports" }, "404": { "description": "Annotation not found in organization" } }
+      }
+    },
+    "/data-quality/coverage": {
+      "get": {
+        "summary": "Read organization-scoped primary snapshot and Review/QA coverage; run-time collector summaries use organization/site scope",
+        "parameters": [
+          { "name": "from", "in": "query", "required": true, "schema": { "type": "string", "format": "date" } },
+          { "name": "to", "in": "query", "required": true, "schema": { "type": "string", "format": "date" }, "description": "Inclusive UTC business dates, at most 366 days" },
+          { "name": "marketplace", "in": "query", "schema": { "type": "string" } },
+          { "name": "asins", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated ASINs, at most 10" },
+          { "name": "categoryId", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "reviewSourceType", "in": "query", "schema": { "type": "string", "enum": ["synthetic", "authorized_import"], "default": "authorized_import" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 50 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } }
+        ],
+        "responses": {
+          "200": { "description": "DataCoverageReport: paginated groups, full-scope totals/totalGroups, collections/jobs, indexFreshness vs businessCoverage, reviewReadiness and dataGaps. No population completeness or complaint rate is inferred. Authorization records are not independent rights verification." },
+          "400": { "description": "Invalid calendar dates, filters or pagination" },
+          "401": { "description": "Session required; organization is derived from session" }
+        }
+      }
+    },
     "/agent/quality": {
       "get": {
         "summary": "Interactive Agent token, cost, proposal-family feedback and task-review metrics for runs created in a UTC window",
@@ -657,12 +763,12 @@
           "documents": { "type": "array", "minItems": 1, "maxItems": 100, "items": { "type": "object", "description": "marketplace, asin, externalId, reviewedAt (calendar date), content required; documentType review/qa, title, rating 1..5 or null, and embedding {model,vector} optional" } },
           "csv": { "type": "string", "maxLength": 800000, "description": "Header names match document JSON fields; optional embedding column contains JSON" }
         } } } } },
-        "responses": { "201": { "description": "Inserted and updated counts; dedup key is org/market/ASIN/kind/source/externalId" }, "400": { "description": "Invalid batch, authorization, calendar date, CSV or nonzero finite vector" }, "403": { "description": "Missing import capability" } }
+        "responses": { "201": { "description": "Inserted and updated counts plus semanticIndexing accepted/not_configured. Accepted means background work started, not indexed. Dedup key is org/market/ASIN/kind/source/externalId." }, "400": { "description": "Invalid batch, authorization, calendar date, CSV or nonzero finite vector" }, "403": { "description": "Missing import capability" } }
       }
     },
     "/review-documents/search": {
       "post": {
-        "summary": "Read-only scoped BM25, cosine top-K or RRF search. Query vectors must use the document model/dimension; missing vectors fall back explicitly",
+        "summary": "Scoped BM25, cosine top-K or RRF search. Without a supplied queryEmbedding, opted-in providers generate/cache query vectors for ready indices; unavailable semantic search falls back with a reason. No business data writes; embedding cache and call logs may be written.",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["marketplace", "asins", "query"], "properties": {
           "marketplace": { "type": "string" }, "asins": { "type": "array", "minItems": 1, "maxItems": 10, "items": { "type": "string", "pattern": "^[A-Z0-9]{10}$" } },
           "sourceType": { "type": "string", "enum": ["synthetic", "authorized_import"], "default": "authorized_import" },
@@ -674,7 +780,7 @@
           "mode": { "type": "string", "enum": ["keyword", "semantic", "hybrid"], "default": "keyword" },
           "queryEmbedding": { "type": "object", "required": ["model", "vector"], "properties": { "model": { "type": "string" }, "vector": { "type": "array", "minItems": 1, "maxItems": 4096, "items": { "type": "number" } } } }
         } } } } },
-        "responses": { "200": { "description": "Ranked documents, actual retrieval mode, warnings and candidateTruncated flag. Semantic scope cap 1000; synthetic source requires explicit selection." }, "400": { "description": "Invalid scope, dates or vector" } }
+        "responses": { "200": { "description": "Ranked original documents, actual retrieval mode, warnings, candidateTruncated, optional matchedChunk exact text/UTF-16 offsets, embedding origin/profile/fallbackReason/callIds. Generated semantic cap is 1000 chunks (legacy supplied vectors: 1000 documents); synthetic source requires explicit selection." }, "400": { "description": "Invalid scope, dates or vector" } }
       }
     },
     "/review-documents/rebuild-index": {

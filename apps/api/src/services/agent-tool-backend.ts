@@ -39,18 +39,21 @@ export class StoreAgentToolBackend implements AgentToolBackend {
         limit: numberValue(input, "limit"), mode: "hybrid", queryEmbedding: embedding,
       });
       context.signal?.throwIfAborted();
-      return buildReviewEvidenceEnvelope(result.hits.map((hit) => hit.document), result, result.warnings);
+      return buildReviewEvidenceEnvelope(result.hits.map((hit) => hit.document), result, result.warnings, undefined,
+        { from: stringValue(input, "from"), to: stringValue(input, "to") });
     }
     if (toolName === "check_data_freshness" && stringArray(input, "datasets").includes("review_text")) {
       const rows = this.store.listReviewDocuments({ orgId: context.orgId, marketplace: stringValue(input, "marketplace"),
         asins: stringValue(input, "asin") ? [stringValue(input, "asin")!] : [], sourceType: context.reviewSourceType ?? "authorized_import",
         from: stringValue(input, "from"), to: stringValue(input, "to"), limit: 200 });
-      const reviews = buildReviewEvidenceEnvelope(rows, { datasets: ["review_text"], recordCount: rows.length }, [], numberValue(input, "maxAgeHours"));
+      const reviews = buildReviewEvidenceEnvelope(rows, { datasets: ["review_text"], recordCount: rows.length }, [], numberValue(input, "maxAgeHours"),
+        { from: stringValue(input, "from"), to: stringValue(input, "to") });
       const otherDatasets = stringArray(input, "datasets").filter((dataset) => dataset !== "review_text");
       if (!otherDatasets.length) return reviews;
       const other = this.checkFreshness(context.orgId, { ...input, datasets: otherDatasets });
       const freshness = mergeAgentFreshness(other.freshness, [{ toolName: "search_review_evidence", envelope: reviews }]);
       return { ...other, data: { datasets: stringArray(input, "datasets"), records: [other.data, reviews.data] }, freshness,
+        indexFreshness: reviews.indexFreshness, businessCoverage: reviews.businessCoverage,
         evidenceRefs: [...other.evidenceRefs, ...reviews.evidenceRefs], evidenceRecords: [...other.evidenceRecords ?? [], ...reviews.evidenceRecords ?? []],
         dataGaps: freshness.dataGaps, warnings: freshness.warnings };
     }

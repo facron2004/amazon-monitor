@@ -21,6 +21,8 @@ import { queueSchemaSql } from "./schema/queue-schema.js";
 import { reportSchemaSql } from "./schema/report-schema.js";
 import { reviewVocSchemaSql } from "./schema/review-voc-schema.js";
 import { reviewDocumentSchemaSql } from "./schema/review-document-schema.js";
+import { reviewIssueSchemaSql } from "./schema/review-issue-schema.js";
+import { reviewEmbeddingSchemaSql } from "./schema/review-embedding-schema.js";
 import { ruleSchemaSql } from "./schema/rule-schema.js";
 import { workerSchemaSql } from "./schema/worker-schema.js";
 import { workflowSchemaSql } from "./schema/workflow-schema.js";
@@ -34,6 +36,8 @@ const schemaSql = [
   notificationSchemaSql,
   identitySchemaSql,
   reviewDocumentSchemaSql,
+  reviewIssueSchemaSql,
+  reviewEmbeddingSchemaSql,
   commerceStoreSchemaSql,
   productSchemaSql,
   inventorySchemaSql,

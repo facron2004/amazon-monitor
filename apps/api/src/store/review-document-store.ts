@@ -20,7 +20,7 @@ function mapReview(row: ReviewRow): CompetitorReviewDocument {
     embedding: row.embedding_model && row.embedding_json ? { model: row.embedding_model, vector: JSON.parse(row.embedding_json) as number[] } : null,
   };
 }
-function scope(filter: ReviewDocumentFilter) {
+export function reviewDocumentScope(filter: ReviewDocumentFilter) {
   const marketplace = filter.marketplace ? normalizeAmazonMarketplaceHost(filter.marketplace).replace(/^www\./u, "") : undefined;
   return buildWhere(
     whereEq("d.org_id", filter.orgId), whereMarketplace("d.marketplace", marketplace), whereEq("d.source_type", filter.sourceType),
@@ -33,7 +33,7 @@ function scope(filter: ReviewDocumentFilter) {
 }
 
 export function createReviewDocumentStore(db: DatabaseSync): Pick<Store,
-  "importReviewDocuments" | "listReviewDocuments" | "searchReviewDocuments" | "getReviewDocument" | "rebuildReviewDocumentIndex"
+  "importReviewDocuments" | "listReviewDocuments" | "searchReviewDocuments" | "getReviewDocument" | "getReviewDocumentByIdentity" | "rebuildReviewDocumentIndex"
 > {
   return {
     importReviewDocuments(orgId, inputs) {
@@ -70,7 +70,7 @@ export function createReviewDocumentStore(db: DatabaseSync): Pick<Store,
       return { inserted, updated };
     },
     listReviewDocuments(filter) {
-      const { sql, params } = scope(filter);
+      const { sql, params } = reviewDocumentScope(filter);
       const rows = db.prepare(`SELECT d.* FROM competitor_review_documents d ${sql} ORDER BY d.reviewed_at DESC, d.id DESC LIMIT ? OFFSET ?`)
         .all(...params, clampLimit(filter.limit ?? 100, 1000), clampOffset(filter.offset)) as unknown as ReviewRow[];
       return rows.map(mapReview);
@@ -78,7 +78,7 @@ export function createReviewDocumentStore(db: DatabaseSync): Pick<Store,
     searchReviewDocuments(filter, query) {
       const tokens = reviewSearchTokens(query).slice(0, 24);
       if (tokens.length === 0) return [];
-      const criteria = scope(filter);
+      const criteria = reviewDocumentScope(filter);
       const { sql, params } = buildWhere({ clause: "competitor_review_fts MATCH ?", param: tokens.map((token) => `"${token.replaceAll('"', '""')}"`).join(" OR ") },
         { clause: criteria.sql.replace(/^WHERE /u, ""), params: criteria.params });
       const rows = db.prepare(`SELECT d.*, bm25(competitor_review_fts, 2.0, 1.0) AS score
@@ -89,6 +89,12 @@ export function createReviewDocumentStore(db: DatabaseSync): Pick<Store,
     },
     getReviewDocument(id, orgId) {
       const row = db.prepare("SELECT * FROM competitor_review_documents WHERE id = ? AND org_id = ?").get(id, orgId) as unknown as ReviewRow | undefined;
+      return row ? mapReview(row) : null;
+    },
+    getReviewDocumentByIdentity(orgId, input) {
+      const row = db.prepare(`SELECT * FROM competitor_review_documents WHERE org_id = ? AND marketplace = ? AND asin = ?
+        AND document_type = ? AND source_type = ? AND external_id = ?`)
+        .get(orgId, input.marketplace, input.asin, input.documentType, input.sourceType, input.externalId) as unknown as ReviewRow | undefined;
       return row ? mapReview(row) : null;
     },
     rebuildReviewDocumentIndex() {

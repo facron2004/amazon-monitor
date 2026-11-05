@@ -1,5 +1,11 @@
 # Amazon Monitor 数据与能力缺口
 
+2026-11-05 PR2 更新：自动 Embedding 和增量 Hybrid 链路已实现，默认 opt-in 关闭；仅用本地 HTTP fixture 和合成数据完成验证，见 [PR2 交付记录](PR2_REVIEW_EMBEDDINGS.md)。业务库 Review/QA 与新增向量表仍为 0 条；没有真实模型召回率、压测、Token/账单或 rerank 收益分母。进程中断后需手工/再次导入重试，模糊失败后不能保证供应商不重复计费；Embedding 费用尚未汇入 Agent 报告总成本。以下历史阶段描述以本条更新为准。
+
+2026-11-05 PR1 更新：规则 VOC、人工标注、版本历史、归档原文及样本时间比较已实现，见 [PR1 交付记录](PR1_REVIEW_INSIGHTS.md)。当前业务库的评论/QA 和标注记录仍为空，没有真实标注质量或模型 E2E 分母。可选模型标签接口未连接真实服务，关键词规则不保证同义表达或复杂情绪识别；缺少抽样覆盖证明时趋势始终 unknown。
+
+2026-11-05 更新：已只读重查业务库并生成 [PR0 基线](REAL_DATA_BASELINE.md)。7/30 天均有 5 次成功采集日志，但只覆盖 11 月 5 日；不能视为完整时段。竞品 Review/QA、授权记录与真实 Agent run 仍缺；139 条历史 SERP 缺少 monitor 归属，覆盖接口排除且未修改数据。新增覆盖报告明确 indexFreshness 与 businessCoverage，空样本/完整性/趋势保留 unknown 或 BLOCKED。下列条目为 11 月 4 日阶段记录。
+
 审查日期：2026-11-04。
 
 ## 已确认

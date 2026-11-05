@@ -22,7 +22,7 @@ export function requiredBusinessCapability(request: BusinessRequest): BusinessCa
 
 export function canModifyBusinessRequest(role: UserRole, request: BusinessRequest): boolean {
   if (request.method === "POST" && request.path === "/api/review-documents/search") return true;
-  if (request.path.startsWith("/api/review-documents")) {
+  if (request.path.startsWith("/api/review-documents") || request.path.startsWith("/api/review-insights")) {
     return hasBusinessCapability(role, "manage_data_sources");
   }
   if (request.method === "POST" && request.path === "/api/collectors/worker-restart") {

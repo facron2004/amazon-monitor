@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { useReviewDocumentsStore } from "./reviewDocuments";
 import { useAgentWorkspaceStore } from "./agentWorkspace";
 import { reviewDocumentsApi } from "../api-review-documents";
-import type { ReviewSearchResult } from "@amazon-monitor/shared";
+import type { DataCoverageReport, ReviewSearchResult } from "@amazon-monitor/shared";
 beforeEach(() => { vi.restoreAllMocks(); setActivePinia(createPinia()); });
 describe("Review evidence workbench", () => {
   it("imports explicit synthetic samples and carries the successful query/vector/scope into Agent research", async () => {
@@ -32,5 +32,30 @@ describe("Review evidence workbench", () => {
     const search = store.search(); store.asin = "B0SYNTH002";
     finish({ hits: [], mode: "keyword", warnings: [], candidateTruncated: false }); await search;
     expect(store.result).toBeNull(); expect(store.searching).toBe(false);
+  });
+  it("queries coverage with the current source, date and ASIN scope and discards late scope responses", async () => {
+    const store = useReviewDocumentsStore();
+    store.from = "2026-10-30"; store.to = "2026-11-05";
+    let finish!: (value: DataCoverageReport) => void;
+    const coverage = vi.spyOn(reviewDocumentsApi, "coverage").mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const result: DataCoverageReport = { checkedAt: "2026-11-05T08:00:00.000Z", scope: { orgId: 1, from: store.from, to: store.to },
+      reviewReadiness: "BLOCKED", collectionScope: "organization_marketplace_run_time", groups: [], totals: [], totalGroups: 0,
+      collections: [], jobs: [], dataGaps: ["No imported evidence"] };
+    const pending = store.loadCoverage(25);
+    expect(coverage.mock.calls[0]?.[0]).toMatchObject({ asins: ["B0SYNTH001"], reviewSourceType: "synthetic", from: "2026-10-30", to: "2026-11-05", limit: 25, offset: 25 });
+    store.sourceType = "authorized_import";
+    finish(result); await pending;
+    expect(store.coverage).toBeNull(); expect(store.coverageLoading).toBe(false);
+    coverage.mockResolvedValue(result);
+    await store.loadCoverage(); expect(store.coverage).toEqual(result);
+    vi.spyOn(reviewDocumentsApi, "import").mockResolvedValue({ inserted: 1, updated: 0 });
+    store.importText = "[]";
+    await store.importDocuments(); expect(store.coverage).toBeNull();
+  });
+  it("shows coverage request failures and clears the loading state", async () => {
+    const store = useReviewDocumentsStore();
+    vi.spyOn(reviewDocumentsApi, "coverage").mockRejectedValue(new Error("Coverage unavailable"));
+    await store.loadCoverage();
+    expect(store.coverageError).toBe("Coverage unavailable"); expect(store.coverageLoading).toBe(false);
   });
 });

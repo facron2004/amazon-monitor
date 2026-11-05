@@ -6,7 +6,9 @@
     "types": ["node"]
   },
   "include": [
+    "scripts/report-data-coverage.ts",
     "scripts/evaluate-review-retrieval.ts",
+    "scripts/evaluate-review-embeddings.ts",
     "scripts/evaluate-agent-routing.ts",
     "scripts/fixtures/review-retrieval.ts",
     "scripts/benchmark-effective-metrics.ts",

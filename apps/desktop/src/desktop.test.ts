@@ -51,6 +51,7 @@ describe("desktop security", () => {
       SMTP_PASS: "smtp-secret",
       DATA_SOURCE_CREDENTIALS_KEY: "credential-secret",
       AGENT_RUN_TIMEOUT_MS: "120000",
+      REVIEW_EMBEDDING_API_KEY: "embedding-inherited-secret",
     };
     const configured = {
       NODE_ENV: "production",
@@ -59,6 +60,8 @@ describe("desktop security", () => {
       SMTP_PASS: "smtp-configured-secret",
       AGENT_RUN_TIMEOUT_MS: "60000",
       AGENT_MODEL_PRICING_JSON: "{}",
+      REVIEW_EMBEDDING_ENABLED: "true",
+      REVIEW_EMBEDDING_API_KEY: "embedding-configured-secret",
     };
 
     const apiEnvironment = buildProcessEnvironment("api", inherited, configured);
@@ -70,6 +73,8 @@ describe("desktop security", () => {
       SMTP_PASS: "smtp-configured-secret",
       AGENT_RUN_TIMEOUT_MS: "60000",
       AGENT_MODEL_PRICING_JSON: "{}",
+      REVIEW_EMBEDDING_ENABLED: "true",
+      REVIEW_EMBEDDING_API_KEY: "embedding-configured-secret",
     });
     expect(apiEnvironment).not.toHaveProperty("OPENAI_API_KEY");
     expect(agentEnvironment).toMatchObject({
@@ -80,6 +85,8 @@ describe("desktop security", () => {
     expect(agentEnvironment).not.toHaveProperty("AGENT_RUN_TIMEOUT_MS");
     expect(agentEnvironment).not.toHaveProperty("AGENT_MODEL_PRICING_JSON");
     expect(agentEnvironment).not.toHaveProperty("DATA_SOURCE_CREDENTIALS_KEY");
+    expect(agentEnvironment).not.toHaveProperty("REVIEW_EMBEDDING_API_KEY");
+    expect(buildProcessEnvironment("crawler", inherited, configured)).not.toHaveProperty("REVIEW_EMBEDDING_API_KEY");
   });
 
   it("pins the dynamically allocated API port for utility restarts", () => {

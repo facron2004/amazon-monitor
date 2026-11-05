@@ -1,5 +1,10 @@
 import type {
+  ReviewEmbeddingProfile, ReviewEmbeddingCacheKey, ReviewEmbeddingCacheClaim, ReviewEmbeddingChunkInput, ReviewEmbeddingCandidate,
+  ReviewEmbeddingCall, ReviewEmbeddingIndexRow, ReviewEmbeddingIndexState,
+  ReviewIssueAnnotation, ReviewIssueAnnotationSummary, ReviewIssueAnnotationFilter, SaveReviewIssueAnnotationsInput,
+  DataCoverageFilter, DataCoverageSnapshot,
   CompetitorReviewDocument, ReviewDocumentInput, ReviewDocumentFilter,
+  ReviewDocumentSource,
   AdDailyMetric,
   AdsMetricListFilter,
   AdsWorkflowSummary,
@@ -732,7 +737,34 @@ export interface ReviewDocumentStore {
   listReviewDocuments(filter: ReviewDocumentFilter): CompetitorReviewDocument[];
   searchReviewDocuments(filter: ReviewDocumentFilter, query: string): Array<{ document: CompetitorReviewDocument; score: number }>;
   getReviewDocument(id: number, orgId: number): CompetitorReviewDocument | null;
+  getReviewDocumentByIdentity(orgId: number, input: Pick<ReviewDocumentInput, "marketplace" | "asin" | "documentType" | "sourceType" | "externalId">): CompetitorReviewDocument | null;
   rebuildReviewDocumentIndex(): void;
+}
+
+export interface ReviewEmbeddingStore {
+  claimReviewEmbeddingCache(key: ReviewEmbeddingCacheKey, token: string, expiresAt: string): ReviewEmbeddingCacheClaim;
+  completeReviewEmbeddingCache(orgId: number, id: number, token: string, vector: number[]): boolean;
+  failReviewEmbeddingCache(orgId: number, id: number, token: string, errorCode: string): void;
+  prepareReviewEmbeddingIndex(orgId: number, documentId: number, contentHash: string, profile: ReviewEmbeddingProfile): { id: number; indexed: boolean };
+  publishReviewEmbeddingIndex(orgId: number, id: number, chunks: ReviewEmbeddingChunkInput[]): boolean;
+  failReviewEmbeddingIndex(orgId: number, id: number, errorCode: string): void;
+  getReviewEmbeddingIndexStatus(filter: ReviewDocumentFilter, profile: ReviewEmbeddingProfile): {
+    documents: ReviewEmbeddingIndexRow[]; totals: Record<ReviewEmbeddingIndexState, number>; totalDocuments: number;
+  };
+  listReviewEmbeddingCandidates(filter: ReviewDocumentFilter, profile: ReviewEmbeddingProfile): ReviewEmbeddingCandidate[];
+  startReviewEmbeddingCall(input: Omit<ReviewEmbeddingCall, "status" | "inputTokens" | "totalTokens" | "estimatedCostUsd" | "errorCode" | "completedAt">): void;
+  finishReviewEmbeddingCall(orgId: number, id: string, input: Pick<ReviewEmbeddingCall, "status" | "inputTokens" | "totalTokens" | "estimatedCostUsd" | "errorCode" | "completedAt">): void;
+  listReviewEmbeddingCalls(filter: { orgId: number; sourceType: ReviewDocumentSource; providerId: string; model: string; dimension: number; limit?: number; offset?: number }): ReviewEmbeddingCall[];
+}
+
+export interface DataCoverageStore {
+  getDataCoverageSnapshot(filter: DataCoverageFilter): DataCoverageSnapshot;
+}
+
+export interface ReviewIssueStore {
+  saveReviewIssueAnnotations(input: SaveReviewIssueAnnotationsInput): ReviewIssueAnnotationSummary[];
+  listReviewIssueAnnotations(filter: ReviewIssueAnnotationFilter): ReviewIssueAnnotationSummary[];
+  getReviewIssueAnnotation(id: number, orgId: number): ReviewIssueAnnotation | null;
 }
 
 export interface AgentStore {
@@ -1240,6 +1272,9 @@ export interface Store
     AiRunStore,
     AgentStore,
     ReviewDocumentStore,
+    DataCoverageStore,
+    ReviewIssueStore,
+    ReviewEmbeddingStore,
     ListingHealthStore,
     AdsStore,
     ReviewVocStore,

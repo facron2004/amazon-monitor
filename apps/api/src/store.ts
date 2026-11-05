@@ -46,6 +46,9 @@ import { createQueueStore } from "./store/queue-store.js";
 import { createReportStore } from "./store/report-store.js";
 import { createReviewVocStore } from "./store/review-voc-store.js";
 import { createReviewDocumentStore } from "./store/review-document-store.js";
+import { createDataCoverageStore } from "./store/data-coverage-store.js";
+import { createReviewIssueStore } from "./store/review-issue-store.js";
+import { createReviewEmbeddingStore } from "./store/review-embedding-store.js";
 import { createRuleStore } from "./store/rule-store.js";
 import { createSopStore } from "./store/sop-store.js";
 import { createTaskStore } from "./store/task-store.js";
@@ -111,6 +114,9 @@ export function createStore(db: DatabaseSync): Store {
     ...createAiRunStore(db),
     ...createAgentStore(db),
     ...createReviewDocumentStore(db),
+    ...createDataCoverageStore(db),
+    ...createReviewIssueStore(db),
+    ...createReviewEmbeddingStore(db),
     agentOs: createAgentOsStore(db),
     agentOsIntelligence: createIntelligenceStore(db),
     agentOsActionExecutions: createActionExecutionStore(db),
@@ -170,6 +176,11 @@ export function createStore(db: DatabaseSync): Store {
           DELETE FROM ai_runs;
           DELETE FROM ad_daily_metrics;
           DELETE FROM own_product_reviews;
+          DELETE FROM review_issue_annotations;
+          DELETE FROM review_embedding_chunks;
+          DELETE FROM review_embedding_indexes;
+          DELETE FROM review_embedding_cache;
+          DELETE FROM review_embedding_calls;
           DELETE FROM competitor_review_documents;
           DELETE FROM product_inventory_settings;
           DELETE FROM product_profit_settings;

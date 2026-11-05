@@ -1,5 +1,7 @@
-import type { ReviewSearchInput, ReviewSearchResult, ReviewSearchHit, CompetitorReviewDocument } from "@amazon-monitor/shared";
+import type { ReviewSearchInput, ReviewSearchResult, ReviewSearchHit, CompetitorReviewDocument, ReviewEmbeddingSearchInfo, ReviewMatchedChunk } from "@amazon-monitor/shared";
 import type { Store } from "../store.js";
+import { generateReviewQueryEmbedding } from "./review-query-embedding.js";
+import { reviewDocumentText, reviewEmbeddingInputHash } from "./review-chunking.js";
 
 export type ReviewReranker = (query: string, documents: CompetitorReviewDocument[]) => Promise<Array<{ id: number; score: number }>>;
 
@@ -9,30 +11,63 @@ export class ReviewRetrievalService {
   async search(input: ReviewSearchInput): Promise<ReviewSearchResult> {
     const limit = Math.min(50, Math.max(1, Math.floor(input.limit ?? 10)));
     const requestedMode = input.mode ?? "keyword";
-    let mode = requestedMode !== "keyword" && !input.queryEmbedding ? "keyword" : requestedMode;
+    let mode = requestedMode;
     const warnings: string[] = [];
-    if (mode !== requestedMode) warnings.push("未提供与查询匹配的 Embedding，仅使用全文检索；未执行语义检索。");
-    const keyword = mode === "semantic" ? [] : this.store.searchReviewDocuments({ ...input, limit: 200 }, input.query);
-    const candidates = mode === "keyword" ? [] : this.store.listReviewDocuments({ ...input, limit: 1000 });
-    const candidateTruncated = candidates.length === 1000;
+    let candidateTruncated = false;
+    let embeddingInfo: ReviewEmbeddingSearchInfo | undefined;
+    let matchingCount = 0;
+    let semantic: Array<{ document: CompetitorReviewDocument; score: number; matchedChunk?: ReviewMatchedChunk }> = [];
+    const authorized = (document: CompetitorReviewDocument) => document.sourceType !== "authorized_import" || Boolean(document.authorizationReference?.trim());
+    if (requestedMode !== "keyword" && input.queryEmbedding) {
+      const candidates = this.store.listReviewDocuments({ ...input, limit: 1000 });
+      candidateTruncated = candidates.length === 1000;
+      const embedding = input.queryEmbedding;
+      const matching = candidates.filter((document) => authorized(document) && document.embedding?.model === embedding.model && document.embedding.vector.length === embedding.vector.length);
+      matchingCount = matching.length;
+      semantic = matching.flatMap((document) => {
+        const score = cosine(document.embedding!.vector, embedding.vector);
+        return score === null || score <= 0 ? [] : [{ document, score }];
+      });
+      embeddingInfo = { origin: "provided", profile: null, fallbackReason: null, callIds: [] };
+    } else if (requestedMode !== "keyword") {
+      const generated = await generateReviewQueryEmbedding(this.store, input);
+      embeddingInfo = generated.info; candidateTruncated = generated.candidateTruncated;
+      if (!generated.vector) {
+        mode = "keyword";
+        warnings.push(`自动查询向量不可用（${generated.info.fallbackReason ?? "unavailable"}），已回退全文检索；未执行语义检索。`);
+      } else {
+        matchingCount = generated.candidates.length;
+        const best = new Map<number, { document: CompetitorReviewDocument; score: number; matchedChunk: ReviewMatchedChunk }>();
+        const documents = new Map<number, CompetitorReviewDocument | null>();
+        for (const candidate of generated.candidates) {
+          if (!documents.has(candidate.documentId)) documents.set(candidate.documentId, this.store.getReviewDocument(candidate.documentId, input.orgId));
+          const document = documents.get(candidate.documentId);
+          if (!document || document.contentHash !== candidate.documentContentHash || !authorized(document)) continue;
+          const text = reviewDocumentText(document).slice(candidate.startOffset, candidate.endOffset);
+          if (reviewEmbeddingInputHash(text) !== candidate.inputHash) continue;
+          const score = cosine(candidate.vector, generated.vector);
+          if (score === null || score <= 0 || score <= (best.get(document.id)?.score ?? 0)) continue;
+          best.set(document.id, { document, score, matchedChunk: { id: candidate.id, indexId: candidate.indexId, chunkIndex: candidate.chunkIndex,
+            startOffset: candidate.startOffset, endOffset: candidate.endOffset, text, offsetBasis: "title_newline_content_utf16", schemaVersion: generated.info.profile!.schemaVersion } });
+        }
+        semantic = [...best.values()];
+      }
+    }
+    semantic = semantic.sort((a, b) => b.score - a.score || a.document.id - b.document.id).slice(0, 200);
     if (candidateTruncated) warnings.push("语义候选达到 1000 条上限，请缩小 ASIN 或日期范围。");
-    const embedding = input.queryEmbedding;
-    const matching = !embedding ? [] : candidates.filter((document) => document.embedding?.model === embedding.model && document.embedding.vector.length === embedding.vector.length);
-    const semantic = !embedding ? [] : matching.flatMap((document) => {
-      const score = cosine(document.embedding!.vector, embedding.vector);
-      return score === null || score <= 0 ? [] : [{ document, score }];
-    }).sort((a, b) => b.score - a.score || a.document.id - b.document.id).slice(0, 200);
     if (mode !== "keyword" && semantic.length === 0) {
-      warnings.push(matching.length === 0 ? "该范围没有模型/维度匹配的向量证据。" : "该范围没有正相关的语义候选。");
+      warnings.push(matchingCount === 0 ? "该范围没有模型/维度匹配的向量证据。" : "该范围没有正相关的语义候选。");
       if (mode === "hybrid") mode = "keyword";
     }
+    const keyword = mode === "semantic" ? [] : this.store.searchReviewDocuments({ ...input, limit: 200 }, input.query).filter((row) => authorized(row.document));
     const merged = new Map<number, ReviewSearchHit>();
     keyword.forEach(({ document }, index) => merged.set(document.id, {
       document, score: 1 / (60 + index + 1), keywordRank: index + 1, semanticRank: null,
     }));
-    semantic.forEach(({ document }, index) => {
+    semantic.forEach(({ document, matchedChunk }, index) => {
       const previous = merged.get(document.id);
-      merged.set(document.id, { document, score: (previous?.score ?? 0) + 1 / (60 + index + 1), keywordRank: previous?.keywordRank ?? null, semanticRank: index + 1 });
+      merged.set(document.id, { document, score: (previous?.score ?? 0) + 1 / (60 + index + 1), keywordRank: previous?.keywordRank ?? null, semanticRank: index + 1,
+        ...(matchedChunk ? { matchedChunk } : {}) });
     });
     let hits = [...merged.values()].sort((a, b) => b.score - a.score || a.document.id - b.document.id);
     if (this.reranker && hits.length > 0) {
@@ -48,7 +83,7 @@ export class ReviewRetrievalService {
         ...hits.filter((hit) => !reranked.has(hit.document.id)),
       ];
     }
-    return { hits: hits.slice(0, limit), mode, warnings, candidateTruncated };
+    return { hits: hits.slice(0, limit), mode, warnings, candidateTruncated, ...(embeddingInfo ? { embedding: embeddingInfo } : {}) };
   }
 }
 

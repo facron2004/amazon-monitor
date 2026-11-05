@@ -11,11 +11,12 @@ export async function prepareReviewWorkflow(store: Store, organizationId: number
   if (!parsed.success) throw Object.assign(new Error(parsed.error.message), { statusCode: 400 });
   const scope = parsed.data;
   const result = await new ReviewRetrievalService(store).search({ ...scope, orgId: organizationId });
-  const envelope = buildReviewEvidenceEnvelope(result.hits.map((hit) => hit.document), result, result.warnings);
+  const envelope = buildReviewEvidenceEnvelope(result.hits.map((hit) => hit.document), result, result.warnings, undefined, scope);
   const ready = envelope.freshness.status === "fresh";
   const evidenceResult: WorkflowNodeResult = {
     ...(ready ? {} : { status: "waiting" as const, message: "缺少可用评论原文，请在评论工作台导入相同站点、ASIN 和来源的数据后恢复。" }),
-    output: { kind: "REVIEW_EVIDENCE", sourceType: scope.sourceType, result },
+    output: { kind: "REVIEW_EVIDENCE", sourceType: scope.sourceType, result,
+      indexFreshness: envelope.indexFreshness!, businessCoverage: envelope.businessCoverage! },
     data: { reviewEvidence: result, reviewSourceType: scope.sourceType },
     evidence: envelope.evidenceRefs.map((reference) => ({ ...reference })),
   };

@@ -1,4 +1,5 @@
 import type { ReviewTextEvidence } from "./types-review-documents.js";
+import type { BusinessCoverage, IndexFreshness } from "./types-data-coverage.js";
 
 export const agentTaskTypes = [
   "query",
@@ -404,6 +405,8 @@ export interface AgentToolEnvelope<T = unknown> {
   freshness: AgentFreshness;
   dataGaps: string[];
   warnings: string[];
+  indexFreshness?: IndexFreshness;
+  businessCoverage?: BusinessCoverage;
 }
 
 export interface CreateAgentSessionInput {

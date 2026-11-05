@@ -2,6 +2,9 @@ export * from "./types.js";
 export * from "./agent-report-verification.js";
 export * from "./agent-metering.js";
 export * from "./types-review-documents.js";
+export * from "./types-data-coverage.js";
+export * from "./types-review-insight.js";
+export * from "./types-review-embedding.js";
 export { buildCompetitorActionInsights } from "./action-insights.js";
 export {
   buildCompetitorDailyKpiSnapshot,

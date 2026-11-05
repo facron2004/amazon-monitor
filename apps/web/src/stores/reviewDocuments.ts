@@ -1,8 +1,9 @@
 import { ref, watch } from "vue";
 import { defineStore } from "pinia";
-import type { ReviewDocumentSource, ReviewSearchResult } from "@amazon-monitor/shared";
+import type { DataCoverageReport, ReviewDocumentSource, ReviewSearchResult } from "@amazon-monitor/shared";
 import { reviewDocumentsApi } from "../api-review-documents";
 import { useAgentWorkspaceStore } from "./agentWorkspace";
+import { useSessionStore } from "./session";
 
 export const useReviewDocumentsStore = defineStore("reviewDocuments", () => {
   const sourceType = ref<ReviewDocumentSource>("synthetic");
@@ -21,11 +22,39 @@ export const useReviewDocumentsStore = defineStore("reviewDocuments", () => {
   const searching = ref(false);
   const error = ref<string | null>(null);
   const importResult = ref<string | null>(null);
+  const indexingNotice = ref<string | null>(null);
+  const corpusRevision = ref(0);
   const lastSearch = ref<Parameters<typeof reviewDocumentsApi.search>[0] | null>(null);
+  const coverage = ref<DataCoverageReport | null>(null);
+  const coverageLoading = ref(false);
+  const coverageError = ref<string | null>(null);
+  let coverageSequence = 0;
   let searchSequence = 0;
   watch([sourceType, marketplace, asin, query, queryVector, from, to], () => {
     searchSequence += 1; result.value = null; lastSearch.value = null; searching.value = false;
   }, { flush: "sync" });
+  function invalidateCoverage(): void {
+    coverageSequence += 1; coverage.value = null; coverageLoading.value = false; coverageError.value = null;
+  }
+  watch([sourceType, marketplace, asin, from, to], invalidateCoverage, { flush: "sync" });
+  const session = useSessionStore();
+  watch([() => session.user?.id, () => session.organization?.id], () => {
+    searchSequence += 1; result.value = null; lastSearch.value = null; searching.value = false;
+    importResult.value = null; indexingNotice.value = null; error.value = null; invalidateCoverage();
+  }, { flush: "sync" });
+
+  async function loadCoverage(offset = 0): Promise<void> {
+    const sequence = ++coverageSequence;
+    coverageLoading.value = true; coverageError.value = null;
+    const end = to.value || new Date().toISOString().slice(0, 10);
+    const start = from.value || new Date(Date.parse(end) - 29 * 86_400_000).toISOString().slice(0, 10);
+    try {
+      const response = await reviewDocumentsApi.coverage({ from: start, to: end, marketplace: marketplace.value,
+        asins: [asin.value.trim().toUpperCase()], reviewSourceType: sourceType.value, limit: 25, offset });
+      if (sequence === coverageSequence) coverage.value = response;
+    } catch (cause) { if (sequence === coverageSequence) coverageError.value = cause instanceof Error ? cause.message : "覆盖查询失败"; }
+    finally { if (sequence === coverageSequence) coverageLoading.value = false; }
+  }
 
   function loadSample(): void {
     sourceType.value = "synthetic"; sourceReference.value = "synthetic-demo-v1"; format.value = "json";
@@ -46,7 +75,11 @@ export const useReviewDocumentsStore = defineStore("reviewDocuments", () => {
         : { ...provenance, format: "csv" as const, csv: importText.value };
       const counts = await reviewDocumentsApi.import(body);
       importResult.value = `新增 ${counts.inserted} 条，更新 ${counts.updated} 条`;
+      indexingNotice.value = counts.semanticIndexing === "accepted" ? "全文索引已更新，语义索引正在后台处理，请查询语义索引状态。"
+        : counts.semanticIndexing === "not_configured" ? "全文索引已更新；自动语义服务未启用。" : null;
+      corpusRevision.value += 1;
       result.value = null; lastSearch.value = null; searchSequence += 1; searching.value = false;
+      invalidateCoverage();
     } catch (cause) { error.value = cause instanceof Error ? cause.message : "导入失败"; }
     finally { importing.value = false; }
   }
@@ -76,5 +109,6 @@ export const useReviewDocumentsStore = defineStore("reviewDocuments", () => {
         ...(input.queryEmbedding ? { reviewQueryEmbedding: { query: input.query, ...input.queryEmbedding } } : {}) } });
   }
   return { sourceType, sourceReference, authorizationReference, format, importText, marketplace, asin, query, queryVector, from, to,
-    result, importing, searching, error, importResult, loadSample, importDocuments, search, research };
+    result, importing, searching, error, importResult, indexingNotice, corpusRevision, coverage, coverageLoading, coverageError,
+    loadSample, importDocuments, search, research, loadCoverage };
 });
