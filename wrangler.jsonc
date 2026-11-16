@@ -1,5 +1,5 @@
 {
-  "name": "amazon-monitor-web",
+  "name": "amazon-monitor",
   "compatibility_date": "2026-11-16",
   "assets": {
     "directory": "./apps/web/dist",
