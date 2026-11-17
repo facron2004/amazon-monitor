@@ -62,7 +62,7 @@ function formatPrice(value: number | null): string {
   <section class="launch-brief">
     <header class="launch-brief__header">
       <div>
-        <p class="eyebrow">Approval-gated artifact</p>
+        <p class="eyebrow">需审批的产出物</p>
         <h3>{{ brief.title }}</h3>
         <span>{{ brief.marketplace }} · 证据日期 {{ brief.evidenceDate }}</span>
       </div>

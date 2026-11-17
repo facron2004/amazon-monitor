@@ -49,10 +49,10 @@ function changeLabel(value: number | null): string {
 </script>
 
 <template>
-  <section class="agent-os-signals panel" aria-label="Agent OS Signal Feed">
+  <section class="agent-os-signals panel" aria-label="Agent OS 信号流">
     <header class="agent-os-signals__header">
       <div>
-        <p class="eyebrow">Signal Feed</p>
+        <p class="eyebrow">信号流</p>
         <h3>排名异动</h3>
         <p>来源于当前组织的真实 Insight Event；每条信号保留来源日期、采集证据和下一步入口。</p>
       </div>

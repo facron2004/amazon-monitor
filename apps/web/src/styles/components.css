@@ -144,7 +144,8 @@
 
 .bsr-board-scroll th:first-child,
 .bsr-board-scroll td:first-child {
-  width: 64px;
+  /* Fits the 66px rank cell plus its horizontal padding. */
+  width: 88px;
 }
 
 .bsr-board-scroll .price-col {
@@ -375,36 +376,56 @@
   max-height: 620px;
 }
 
+/*
+ * Fixed layout needs every column sized: the widths below sum to the
+ * table's minimum width, so the priority/status column keeps room for
+ * the watch select plus its state tag instead of collapsing and
+ * spilling over the action buttons.
+ */
 .competitor-pool-wrap table {
-  min-width: 780px;
+  min-width: 996px;
   table-layout: fixed;
 }
 
 .competitor-pool-wrap th:first-child,
 .competitor-pool-wrap td:first-child {
-  width: 360px;
+  width: 312px;
 }
 
 .competitor-pool-wrap th:nth-child(2),
 .competitor-pool-wrap td:nth-child(2) {
-  width: 92px;
+  width: 88px;
 }
 
 .competitor-pool-wrap th:nth-child(3),
 .competitor-pool-wrap td:nth-child(3) {
-  width: 120px;
+  width: 116px;
 }
 
 .competitor-pool-wrap th:nth-child(4),
 .competitor-pool-wrap td:nth-child(4),
 .competitor-pool-wrap th:nth-child(5),
 .competitor-pool-wrap td:nth-child(5) {
-  width: 100px;
+  width: 96px;
+}
+
+.competitor-pool-wrap th:nth-child(6),
+.competitor-pool-wrap td:nth-child(6) {
+  width: 148px;
 }
 
 .competitor-pool-wrap th:last-child,
 .competitor-pool-wrap td:last-child {
-  width: 132px;
+  width: 140px;
+}
+
+/*
+ * The action column carries three circle icon buttons. Element Plus puts a
+ * 12px margin between sibling buttons, which pushed the last button past the
+ * cell box; a 4px gap keeps the group inside the column.
+ */
+.competitor-pool-wrap .link-col .el-button + .el-button {
+  margin-left: 4px;
 }
 
 .competitor-pool-wrap tbody tr {

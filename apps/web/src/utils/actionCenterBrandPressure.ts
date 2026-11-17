@@ -1,6 +1,7 @@
 import type { InsightEvent } from "@amazon-monitor/shared";
 import { actionableStatuses } from "./actionCenterChartData";
 import type { BrandActionPressureRow } from "./actionCenterChartTypes";
+import { chartPalette } from "./chartTheme";
 
 export function getBrandActionPressureRows(
   events: InsightEvent[],
@@ -149,12 +150,12 @@ export function brandPressureColor(
     row.matrixDropCount > row.matrixSurgeCount ||
     (row.brandTop100ShareChange ?? 0) < 0
   )
-    return "#dc2626";
+    return chartPalette.red;
   if (
     row.matrixSurgeCount > row.matrixDropCount ||
     (row.brandTop100ShareChange ?? 0) > 0
   )
-    return "#0f766e";
-  if (row.matrixDropCount > 0 && row.matrixSurgeCount > 0) return "#f59e0b";
-  return "#2563eb";
+    return chartPalette.greenDeep;
+  if (row.matrixDropCount > 0 && row.matrixSurgeCount > 0) return chartPalette.orange;
+  return chartPalette.blue;
 }

@@ -29,7 +29,7 @@ const confidencePercent = computed(() => {
     <div class="competitor-agent__head">
       <div>
         <span>AI Agent</span>
-        <h3>Competitor analyst</h3>
+        <h3>竞品分析师</h3>
       </div>
       <button class="competitor-agent__run" type="button" :disabled="loading || !canWrite" @click="$emit('analyze')">
         <Sparkles :size="15" />
@@ -59,14 +59,14 @@ const confidencePercent = computed(() => {
       </div>
 
       <div class="competitor-agent__block">
-        <span>Evidence</span>
+        <span>证据</span>
         <ul>
           <li v-for="item in analysis.output.evidence.slice(0, 4)" :key="item">{{ item }}</li>
         </ul>
       </div>
 
       <div class="competitor-agent__block">
-        <span>Approval-gated actions</span>
+        <span>需审批的行动项</span>
         <ol>
           <li v-for="action in analysis.output.recommended_actions" :key="action.action">
             <div>
@@ -80,7 +80,7 @@ const confidencePercent = computed(() => {
     </div>
 
     <p v-else class="competitor-agent__empty">
-      Run the competitor analyst on this signal before changing price, promo, ads, or listing work.
+      在调整价格、促销、广告或 Listing 之前，先对该信号运行竞品分析师。
     </p>
   </section>
 </template>
@@ -118,9 +118,9 @@ const confidencePercent = computed(() => {
 
 .competitor-agent__run {
   align-items: center;
-  background: #0f172a;
-  border: 1px solid #0f172a;
-  border-radius: 8px;
+  background: var(--color-primary);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   color: #ffffff;
   cursor: pointer;
   display: inline-flex;

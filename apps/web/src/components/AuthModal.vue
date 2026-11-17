@@ -51,7 +51,7 @@ const submitLabel = computed(() => {
         </div>
 
         <div class="auth-hero-copy">
-          <p class="auth-kicker">Operation Console</p>
+          <p class="auth-kicker">运营控制台</p>
           <h2>把榜单变化和后续动作放回同一张工作台。</h2>
           <p>登录后继续查看类目榜单、关键词排名、竞品池和行动中心，不需要在多个工具之间切换。</p>
         </div>

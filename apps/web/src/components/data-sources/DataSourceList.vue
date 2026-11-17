@@ -23,11 +23,11 @@ const emit = defineEmits<{
   <section class="panel data-sources-list">
     <div v-if="loading && sources.length === 0" class="empty-state compact-empty">
       <RefreshCw :size="22" class="spinning" />
-      <p>Loading data sources</p>
+      <p>正在加载数据源…</p>
     </div>
     <div v-else-if="sources.length === 0" class="empty-state">
       <Database :size="28" />
-      <p>No data source configured yet. Add one to make freshness ownership explicit.</p>
+      <p>尚未配置数据源。新增一个即可明确数据新鲜度的归属。</p>
     </div>
     <template v-else>
       <article

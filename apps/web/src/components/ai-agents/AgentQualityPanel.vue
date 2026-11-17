@@ -77,7 +77,7 @@ function formatRateWithSample(rate: number | null, sample: number): string {
   <section class="agent-quality" aria-labelledby="agent-quality-title">
     <div class="agent-quality__header">
       <div>
-        <span>QUALITY LOOP</span>
+        <span>质量闭环</span>
         <h2 id="agent-quality-title">建议质量与复盘证据</h2>
         <p>反馈按团队投票统计；转任务率按含建议的运行计算。规则辅助分析与模型 Agent 分别计数。</p>
       </div>

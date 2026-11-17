@@ -140,4 +140,8 @@ function dueLabel(event: InsightEvent): string {
   color: #64748b;
   font-size: 12px;
 }
+.action-text {
+  display: block;
+}
+
 </style>

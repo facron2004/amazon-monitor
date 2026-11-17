@@ -1,4 +1,5 @@
 import type { PeriodInsightReportResponse } from "../api-types";
+import { chartPalette, chartNeutral, chartTooltipChrome } from "./chartTheme";
 
 type EchartsSeriesData = Array<string | number | { name: string; value: number }>;
 
@@ -10,16 +11,16 @@ interface ReportSeries {
 }
 
 const chartTextStyle = {
-  color: "#475569",
+  color: chartNeutral.labelSecondary,
   fontFamily: "Noto Sans SC, Microsoft YaHei, sans-serif"
 };
 
 const tooltip = {
-  backgroundColor: "rgba(255, 255, 255, 0.96)",
-  borderColor: "#dbe4f0",
+  backgroundColor: chartTooltipChrome.background,
+  borderColor: chartNeutral.separator,
   borderWidth: 1,
-  textStyle: { color: "#0f172a" },
-  extraCssText: "box-shadow: 0 18px 36px rgba(15, 23, 42, 0.12); border-radius: 12px;"
+  textStyle: { color: chartNeutral.label },
+  extraCssText: chartTooltipChrome.shadow
 };
 
 export function buildSignalMixChartOption(report: PeriodInsightReportResponse) {
@@ -32,7 +33,7 @@ export function buildSignalMixChartOption(report: PeriodInsightReportResponse) {
       show: true,
       description: `${report.period} signal mix chart for ${report.startDate} to ${report.endDate}.`
     },
-    color: ["#ef4444"],
+    color: [chartPalette.red],
     animationDuration: 420,
     tooltip: { ...tooltip, trigger: "axis", axisPointer: { type: "shadow" } },
     grid: { top: 28, right: 16, bottom: 34, left: 44 },
@@ -40,12 +41,12 @@ export function buildSignalMixChartOption(report: PeriodInsightReportResponse) {
       type: "category",
       data: categories,
       axisTick: { show: false },
-      axisLine: { lineStyle: { color: "#cbd5e1" } },
+      axisLine: { lineStyle: { color: chartNeutral.separator } },
       axisLabel: chartTextStyle
     },
     yAxis: {
       type: "value",
-      splitLine: { lineStyle: { color: "#e2e8f0", type: "dashed" } },
+      splitLine: { lineStyle: { color: chartNeutral.separatorSoft, type: "dashed" } },
       axisLabel: chartTextStyle
     },
     series: [
@@ -63,8 +64,8 @@ export function buildSignalMixChartOption(report: PeriodInsightReportResponse) {
             x2: 0,
             y2: 1,
             colorStops: [
-              { offset: 0, color: "#fb7185" },
-              { offset: 1, color: "#ef4444" }
+              { offset: 0, color: chartPalette.redLight },
+              { offset: 1, color: chartPalette.red }
             ]
           }
         }
@@ -84,7 +85,7 @@ export function buildReviewLoopChartOption(report: PeriodInsightReportResponse) 
       show: true,
       description: `${report.period} review loop chart with ${due} due, ${reviewed} reviewed, and ${overdue} overdue.`
     },
-    color: ["#2563eb", "#14b8a6"],
+    color: [chartPalette.blue, chartPalette.teal],
     animationDuration: 420,
     tooltip: { ...tooltip, trigger: "item" },
     legend: {
@@ -97,8 +98,8 @@ export function buildReviewLoopChartOption(report: PeriodInsightReportResponse) 
       subtext: `待复盘 / ${overdue} 逾期`,
       left: "center",
       top: "36%",
-      textStyle: { color: "#0f172a", fontSize: 26, fontWeight: 800 },
-      subtextStyle: { color: "#64748b", fontSize: 12 }
+      textStyle: { color: chartNeutral.label, fontSize: 26, fontWeight: 800 },
+      subtextStyle: { color: chartNeutral.labelSecondary, fontSize: 12 }
     },
     series: [
       {
@@ -127,7 +128,7 @@ export function buildBrandPressureChartOption(report: PeriodInsightReportRespons
       show: true,
       description: `${report.period} brand pressure chart for top brands by event count.`
     },
-    color: ["#3b82f6", "#f97316"],
+    color: [chartPalette.blueLight, chartPalette.orange],
     animationDuration: 420,
     tooltip: { ...tooltip, trigger: "axis", axisPointer: { type: "shadow" } },
     legend: {
@@ -139,14 +140,14 @@ export function buildBrandPressureChartOption(report: PeriodInsightReportRespons
     grid: { top: 42, right: 24, bottom: 20, left: 92 },
     xAxis: {
       type: "value",
-      splitLine: { lineStyle: { color: "#e2e8f0", type: "dashed" } },
+      splitLine: { lineStyle: { color: chartNeutral.separatorSoft, type: "dashed" } },
       axisLabel: chartTextStyle
     },
     yAxis: {
       type: "category",
       data: brandNames,
       axisTick: { show: false },
-      axisLine: { lineStyle: { color: "#cbd5e1" } },
+      axisLine: { lineStyle: { color: chartNeutral.separator } },
       axisLabel: {
         ...chartTextStyle,
         overflow: "truncate",

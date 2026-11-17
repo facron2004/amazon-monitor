@@ -91,7 +91,7 @@ onBeforeUnmount(disposeChart);
     <header>
       <Activity :size="16" />
       <div>
-        <h3>ASIN price timeline</h3>
+        <h3>ASIN 价格走势</h3>
         <small v-if="summary">{{ summary.pointCount }} price points / {{ summary.promoDayCount }} promo days</small>
       </div>
       <ElTag v-if="summary" :type="summary.tone" effect="light" round>
@@ -103,15 +103,15 @@ onBeforeUnmount(disposeChart);
     <ElEmpty v-else-if="!summary" description="No price history evidence yet" :image-size="56" />
     <template v-else>
       <div class="timeline-kpis">
-        <ElStatistic title="List price" :value="summary.latestCurrentPrice ?? 0" prefix="$" :precision="2" />
-        <ElStatistic title="Effective price" :value="summary.latestEffectivePrice ?? 0" prefix="$" :precision="2" />
-        <ElStatistic title="Price movement" :value="priceDeltaValue" prefix="$" :precision="2" />
-        <ElStatistic title="Reviews" :value="summary.latestReviewCount ?? 0" />
-        <ElStatistic title="Review delta" :value="summary.reviewDelta ?? 0" />
-        <ElStatistic title="Lowest effective" :value="summary.lowestEffectivePrice ?? 0" prefix="$" :precision="2" />
+        <ElStatistic title="标价" :value="summary.latestCurrentPrice ?? 0" prefix="$" :precision="2" />
+        <ElStatistic title="成交价" :value="summary.latestEffectivePrice ?? 0" prefix="$" :precision="2" />
+        <ElStatistic title="价格变化" :value="priceDeltaValue" prefix="$" :precision="2" />
+        <ElStatistic title="Review 数" :value="summary.latestReviewCount ?? 0" />
+        <ElStatistic title="Review 增量" :value="summary.reviewDelta ?? 0" />
+        <ElStatistic title="最低成交价" :value="summary.lowestEffectivePrice ?? 0" prefix="$" :precision="2" />
       </div>
 
-      <div ref="chartEl" class="price-chart" aria-label="price and review timeline chart"></div>
+      <div ref="chartEl" class="price-chart" aria-label="价格与 Review 走势图"></div>
 
       <div class="timeline-rows">
         <article v-for="row in recentRows" :key="`${row.date}-${row.effectivePrice ?? 'na'}`">

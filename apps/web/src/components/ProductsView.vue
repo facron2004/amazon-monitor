@@ -67,7 +67,7 @@ function openMetricDialog(
   <section class="view products-view">
     <header class="products-toolbar panel">
       <div>
-        <p class="eyebrow">Owned SKU Center</p>
+        <p class="eyebrow">自营 SKU 中心</p>
         <h2>自营 SKU 经营中心</h2>
       </div>
       <div class="products-toolbar__actions">

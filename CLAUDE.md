@@ -16,6 +16,7 @@ npm run collect          # CLI 采集全部
 npm run collect:keyword  # CLI 仅关键词采集
 npm run collect:category # CLI 仅类目采集
 npm run worker           # 启动 worker 处理队列任务
+npm run audit:web-visual # 前端视觉审计（表格溢出 + 按钮文字对比度，只读库快照）
 ```
 
 ## 技术约束

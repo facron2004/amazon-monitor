@@ -61,7 +61,7 @@ const projectedProfitByMarketplace = computed(() => {
   return totals;
 });
 const projectedProfitLabel = computed(() => {
-  if (!canViewProfitDetails.value) return "Restricted";
+  if (!canViewProfitDetails.value) return "受限";
   const entries = [...projectedProfitByMarketplace.value.entries()];
   if (entries.length === 0) return "-";
   if (entries.length > 1) return `${entries.length} 个站点`;
@@ -99,7 +99,7 @@ function openSettingDialog(plan?: ProductProfitPlan | null): void {
 async function submitSetting(): Promise<void> {
   if (!canManageProfit.value) return;
   if (settingForm.productId <= 0) {
-    ElMessage.warning("Select a SKU before saving profit settings.");
+    ElMessage.warning("请先选择 SKU 再保存利润设置。");
     return;
   }
   try {
@@ -117,7 +117,7 @@ async function submitSetting(): Promise<void> {
       syncStatus: "manual"
     }, props.date);
     settingDialogOpen.value = false;
-    ElMessage.success("Profit settings saved.");
+    ElMessage.success("利润设置已保存。");
   } catch (err) {
     ElMessage.error((err as Error).message);
   }
@@ -146,10 +146,10 @@ function levelType(value: ProfitPlanLevel): "success" | "warning" | "danger" | "
 }
 
 function levelLabel(value: ProfitPlanLevel): string {
-  if (value === "risk") return "Risk";
-  if (value === "watch") return "Watch";
-  if (value === "data_gap") return "Data gap";
-  return "Healthy";
+  if (value === "risk") return "风险";
+  if (value === "watch") return "关注";
+  if (value === "data_gap") return "数据缺口";
+  return "健康";
 }
 
 function formatMoney(value: number | null | undefined, marketplace = selectedPlan.value?.marketplace ?? "US"): string {
@@ -177,43 +177,43 @@ function cleanNumber(value: number | string | null): number | null {
     </p>
     <header class="profit-toolbar panel">
       <div>
-        <p class="eyebrow">Profit Safety Line</p>
-        <h2>Profit planning</h2>
+        <p class="eyebrow">价格安全线</p>
+        <h2>利润规划</h2>
       </div>
       <div class="profit-toolbar__actions">
-        <ElInput v-model="query" clearable placeholder="Search SKU / ASIN / title" style="width: 260px" @keyup.enter="store.fetchPlans(props.date)" />
-        <ElSelect v-model="level" clearable placeholder="Level" style="width: 150px" @change="store.fetchPlans(props.date)">
-          <ElOption label="Risk" value="risk" />
-          <ElOption label="Watch" value="watch" />
-          <ElOption label="Data gap" value="data_gap" />
-          <ElOption label="Healthy" value="healthy" />
+        <ElInput v-model="query" clearable placeholder="搜索 SKU / ASIN / 标题" style="width: 260px" @keyup.enter="store.fetchPlans(props.date)" />
+        <ElSelect v-model="level" clearable placeholder="状态" style="width: 150px" @change="store.fetchPlans(props.date)">
+          <ElOption label="风险" value="risk" />
+          <ElOption label="关注" value="watch" />
+          <ElOption label="数据缺口" value="data_gap" />
+          <ElOption label="健康" value="healthy" />
         </ElSelect>
         <ElButton :loading="loading" @click="store.fetchPlans(props.date)">
           <template #icon><RefreshCw :size="14" /></template>
-          Refresh
+          刷新
         </ElButton>
         <ElButton v-if="canManageProfit" type="primary" :disabled="!selectedPlan" @click="openSettingDialog()">
           <template #icon><Settings :size="14" /></template>
-          Settings
+          设置
         </ElButton>
       </div>
     </header>
 
     <div class="metrics profit-metrics">
       <article class="metric">
-        <span>Planned SKUs</span>
+        <span>已规划 SKU</span>
         <strong>{{ plans.length }}</strong>
       </article>
       <article class="metric hot">
-        <span>Margin risk</span>
+        <span>毛利风险</span>
         <strong>{{ riskCount }}</strong>
       </article>
       <article class="metric">
-        <span>Watch / data gaps</span>
+        <span>关注 / 数据缺口</span>
         <strong>{{ watchCount }} / {{ dataGapCount }}</strong>
       </article>
       <article class="metric review-metric">
-        <span>Current profit</span>
+        <span>当前利润</span>
         <strong>{{ projectedProfitLabel }}</strong>
       </article>
     </div>
@@ -224,19 +224,19 @@ function cleanNumber(value: number | string | null): number | null {
       <section class="panel profit-list-panel">
         <div class="panel-head">
           <div>
-            <h2>Price guardrails</h2>
-            <span>Evidence date {{ props.date }}</span>
+            <h2>价格安全线</h2>
+            <span>数据日期 {{ props.date }}</span>
           </div>
         </div>
 
         <div v-if="loading && plans.length === 0" class="empty-state compact-empty">
           <RefreshCw :size="22" class="spinning" />
-          <p>Loading profit plans</p>
+          <p>正在加载利润计划…</p>
         </div>
 
         <div v-else-if="plans.length === 0" class="empty-state">
           <BadgeDollarSign :size="28" />
-          <p>No profit plans match the current filters.</p>
+          <p>当前筛选条件下没有匹配的利润计划。</p>
         </div>
 
         <div v-else class="table-wrap compact-scroll profit-table-wrap">
@@ -244,12 +244,12 @@ function cleanNumber(value: number | string | null): number | null {
             <thead>
               <tr>
                 <th>SKU</th>
-                <th>Price</th>
-                <th>Current margin</th>
-                <th>Minimum safe</th>
-                <th>Target line</th>
-                <th>Level</th>
-                <th>Top issue</th>
+                <th>价格</th>
+                <th>当前毛利率</th>
+                <th>安全底价</th>
+                <th>目标价</th>
+                <th>状态</th>
+                <th>首要问题</th>
               </tr>
             </thead>
             <tbody>
@@ -261,23 +261,23 @@ function cleanNumber(value: number | string | null): number | null {
               >
                 <td class="profit-product-cell">
                   <strong>{{ plan.sku }}</strong>
-                  <span>{{ plan.asin }} · {{ plan.marketplace }} · {{ plan.brand || "Unknown brand" }}</span>
+                  <span>{{ plan.asin }} · {{ plan.marketplace }} · {{ plan.brand || "未知品牌" }}</span>
                   <small>{{ plan.productTitle }}</small>
                 </td>
                 <td>
                   <strong>{{ formatMoney(plan.averageSellingPrice, plan.marketplace) }}</strong>
-                  <small>{{ plan.unitsSold ?? "-" }} units</small>
+                  <small>{{ plan.unitsSold ?? "-" }} 件</small>
                 </td>
                 <td>
                   <strong>{{ formatPercent(currentScenario(plan)?.marginRate) }}</strong>
-                  <small v-if="canViewProfitDetails">{{ formatMoney(currentScenario(plan)?.profitPerUnit, plan.marketplace) }} / unit</small>
-                  <small v-else>Cost details restricted</small>
+                  <small v-if="canViewProfitDetails">{{ formatMoney(currentScenario(plan)?.profitPerUnit, plan.marketplace) }} / 件</small>
+                  <small v-else>成本明细受限</small>
                 </td>
                 <td><strong>{{ formatMoney(plan.minimumSafePrice, plan.marketplace) }}</strong></td>
                 <td><strong>{{ formatMoney(plan.targetMarginPrice, plan.marketplace) }}</strong></td>
                 <td><ElTag :type="levelType(plan.level)" size="small">{{ levelLabel(plan.level) }}</ElTag></td>
                 <td>
-                  <strong>{{ plan.issues[0]?.label ?? "No blocking issue" }}</strong>
+                  <strong>{{ plan.issues[0]?.label ?? "无阻塞问题" }}</strong>
                   <small>{{ plan.issues[0]?.priority ?? "P2" }}</small>
                 </td>
               </tr>
@@ -289,25 +289,25 @@ function cleanNumber(value: number | string | null): number | null {
       <aside class="panel profit-detail-panel">
         <div v-if="!selectedPlan" class="empty-state">
           <ShieldCheck :size="28" />
-          <p>Select a SKU to review price safety lines.</p>
+          <p>选择一个 SKU 查看价格安全线。</p>
         </div>
         <template v-else>
           <div class="panel-head">
             <div>
               <h2>{{ selectedPlan.sku }}</h2>
-              <span>{{ selectedPlan.asin }} · {{ selectedPlan.date ?? "No metric date" }}</span>
+              <span>{{ selectedPlan.asin }} · {{ selectedPlan.date ?? "无指标日期" }}</span>
             </div>
             <ElButton v-if="canManageProfit" size="small" @click="openSettingDialog(selectedPlan)">
               <template #icon><Settings :size="12" /></template>
-              Settings
+              设置
             </ElButton>
           </div>
 
           <section class="profit-detail-grid">
-            <div><span>Average price</span><strong>{{ formatMoney(selectedPlan.averageSellingPrice) }}</strong></div>
-            <div v-if="canViewProfitDetails"><span>Ad cost / unit</span><strong>{{ formatMoney(selectedPlan.adCostPerUnit) }}</strong></div>
-            <div><span>Minimum safe</span><strong>{{ formatMoney(selectedPlan.minimumSafePrice) }}</strong></div>
-            <div><span>Target margin line</span><strong>{{ formatMoney(selectedPlan.targetMarginPrice) }}</strong></div>
+            <div><span>平均售价</span><strong>{{ formatMoney(selectedPlan.averageSellingPrice) }}</strong></div>
+            <div v-if="canViewProfitDetails"><span>广告花费 / 件</span><strong>{{ formatMoney(selectedPlan.adCostPerUnit) }}</strong></div>
+            <div><span>安全底价</span><strong>{{ formatMoney(selectedPlan.minimumSafePrice) }}</strong></div>
+            <div><span>目标毛利价</span><strong>{{ formatMoney(selectedPlan.targetMarginPrice) }}</strong></div>
           </section>
 
           <ProfitActionPanel
@@ -319,34 +319,34 @@ function cleanNumber(value: number | string | null): number | null {
           />
 
           <section class="profit-section">
-            <h3>Scenarios</h3>
+            <h3>情景测算</h3>
             <div class="profit-scenario-grid">
               <article v-for="scenario in selectedPlan.scenarios" :key="scenario.kind">
                 <span>{{ scenario.label }}</span>
                 <strong>{{ formatMoney(scenario.price) }}</strong>
                 <small>
                   {{ formatPercent(scenario.marginRate) }}
-                  <template v-if="canViewProfitDetails"> · {{ formatMoney(scenario.profitPerUnit) }}/unit</template>
+                  <template v-if="canViewProfitDetails"> · {{ formatMoney(scenario.profitPerUnit) }}/件</template>
                 </small>
               </article>
             </div>
           </section>
 
           <section v-if="canViewProfitDetails" class="profit-section">
-            <h3>Cost assumptions</h3>
+            <h3>成本假设</h3>
             <div class="profit-costs">
-              <span>Purchase cost</span><strong>{{ formatMoney(selectedPlan.setting?.purchaseCost) }}</strong>
-              <span>Inbound freight</span><strong>{{ formatMoney(selectedPlan.setting?.inboundFreight) }}</strong>
-              <span>FBA fee</span><strong>{{ formatMoney(selectedPlan.setting?.fbaFee) }}</strong>
-              <span>Referral fee</span><strong>{{ formatPercent(selectedPlan.setting?.referralFeeRate) }}</strong>
-              <span>Return loss</span><strong>{{ formatPercent(selectedPlan.setting?.returnLossRate) }}</strong>
-              <span>Minimum margin</span><strong>{{ formatPercent(selectedPlan.minimumMarginRate) }}</strong>
+              <span>采购成本</span><strong>{{ formatMoney(selectedPlan.setting?.purchaseCost) }}</strong>
+              <span>入库运费</span><strong>{{ formatMoney(selectedPlan.setting?.inboundFreight) }}</strong>
+              <span>FBA 费用</span><strong>{{ formatMoney(selectedPlan.setting?.fbaFee) }}</strong>
+              <span>销售佣金</span><strong>{{ formatPercent(selectedPlan.setting?.referralFeeRate) }}</strong>
+              <span>退货损耗</span><strong>{{ formatPercent(selectedPlan.setting?.returnLossRate) }}</strong>
+              <span>最低毛利率</span><strong>{{ formatPercent(selectedPlan.minimumMarginRate) }}</strong>
             </div>
           </section>
 
           <section class="profit-section">
-            <h3>Signals</h3>
-            <div v-if="selectedPlan.issues.length === 0" class="profit-ok">Current price and standard promotion scenarios stay inside configured guardrails.</div>
+            <h3>风险信号</h3>
+            <div v-if="selectedPlan.issues.length === 0" class="profit-ok">当前售价与常规促销情景都在设定的安全线内。</div>
             <article v-for="issue in selectedPlan.issues" :key="issue.type" class="profit-issue">
               <ElTag :type="issue.priority === 'P0' ? 'danger' : 'warning'" size="small">{{ issue.priority }}</ElTag>
               <div>
@@ -360,23 +360,23 @@ function cleanNumber(value: number | string | null): number | null {
       </aside>
     </div>
 
-    <ElDialog v-if="canManageProfit" v-model="settingDialogOpen" title="Profit settings" width="680px">
+    <ElDialog v-if="canManageProfit" v-model="settingDialogOpen" title="利润设置" width="680px">
       <div class="profit-setting-form">
-        <ElInput v-model.number="settingForm.purchaseCost" placeholder="Purchase cost" />
-        <ElInput v-model.number="settingForm.inboundFreight" placeholder="Inbound freight" />
-        <ElInput v-model.number="settingForm.fbaFee" placeholder="FBA fee" />
-        <ElInput v-model.number="settingForm.storageFee" placeholder="Storage fee" />
-        <ElInput v-model.number="settingForm.referralFeeRate" placeholder="Referral fee rate, e.g. 0.15" />
-        <ElInput v-model.number="settingForm.returnLossRate" placeholder="Return loss rate, e.g. 0.03" />
-        <ElInput v-model.number="settingForm.targetMarginRate" placeholder="Target margin rate, e.g. 0.30" />
-        <ElInput v-model.number="settingForm.minimumMarginRate" placeholder="Minimum margin rate, e.g. 0.20" />
-        <ElInput v-model.number="settingForm.dealFee" class="wide" placeholder="Deal fee" />
+        <ElInput v-model.number="settingForm.purchaseCost" placeholder="采购成本" />
+        <ElInput v-model.number="settingForm.inboundFreight" placeholder="入库运费" />
+        <ElInput v-model.number="settingForm.fbaFee" placeholder="FBA 费用" />
+        <ElInput v-model.number="settingForm.storageFee" placeholder="仓储费" />
+        <ElInput v-model.number="settingForm.referralFeeRate" placeholder="销售佣金率，例如 0.15" />
+        <ElInput v-model.number="settingForm.returnLossRate" placeholder="退货损耗率，例如 0.03" />
+        <ElInput v-model.number="settingForm.targetMarginRate" placeholder="目标毛利率，例如 0.30" />
+        <ElInput v-model.number="settingForm.minimumMarginRate" placeholder="最低毛利率，例如 0.20" />
+        <ElInput v-model.number="settingForm.dealFee" class="wide" placeholder="活动折扣费" />
       </div>
       <template #footer>
-        <ElButton @click="settingDialogOpen = false">Cancel</ElButton>
+        <ElButton @click="settingDialogOpen = false">取消</ElButton>
         <ElButton type="primary" :loading="saving" @click="submitSetting">
           <template #icon><Save :size="14" /></template>
-          Save settings
+          保存设置
         </ElButton>
       </template>
     </ElDialog>

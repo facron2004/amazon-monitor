@@ -220,7 +220,7 @@ onUnmounted(() => {
   <section v-if="desktop" class="desktop-agent-settings panel">
     <header class="settings-header">
       <div>
-        <p class="eyebrow">Model connections</p>
+        <p class="eyebrow">模型连接</p>
         <strong>模型接入与切换</strong>
         <small>密钥由 Windows DPAPI 加密；OAuth Token 由官方 Codex 运行时管理。</small>
       </div>
@@ -305,7 +305,7 @@ onUnmounted(() => {
         <ElInput v-model="form.name" placeholder="例如：生产模型" />
       </label>
       <label v-if="form.provider === 'openai-compatible'" class="form-field form-field-wide">
-        <span>Base URL</span>
+        <span>接口地址</span>
         <ElInput
           v-model="form.baseUrl"
           placeholder="例如 https://api.deepseek.com/v1"

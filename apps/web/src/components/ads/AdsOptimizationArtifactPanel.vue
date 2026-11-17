@@ -24,7 +24,7 @@ function percent(value: number | null): string {
   <section class="ads-artifact">
     <header class="ads-artifact__header">
       <div>
-        <p class="eyebrow">Approval-gated optimization</p>
+        <p class="eyebrow">需审批的优化方案</p>
         <h3>广告优化行动包</h3>
         <span>证据日期 {{ artifact.evidenceDate }}</span>
       </div>
@@ -42,9 +42,9 @@ function percent(value: number | null): string {
       <article v-for="item in artifact.wasteCandidates" :key="`${item.campaign}:${item.target}`">
         <strong>{{ item.campaign }} · {{ item.target }}</strong>
         <div class="ads-artifact__metrics">
-          <span>Spend <b>{{ item.spend ?? "-" }}</b></span>
-          <span>Sales <b>{{ item.sales ?? "-" }}</b></span>
-          <span>Clicks <b>{{ item.clicks ?? "-" }}</b></span>
+          <span>花费 <b>{{ item.spend ?? "-" }}</b></span>
+          <span>销售额 <b>{{ item.sales ?? "-" }}</b></span>
+          <span>点击量 <b>{{ item.clicks ?? "-" }}</b></span>
         </div>
         <p>{{ item.reason }}</p>
         <small>{{ item.evidence.join(" · ") }}</small>

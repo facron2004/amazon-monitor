@@ -14,6 +14,7 @@ const rate = (value: number | null) => value === null ? "暂无样本" : `${valu
       <h4>本次运行</h4>
       <p>模型尝试 {{ activeRun.metering.modelAttemptCount }} 次 · 工具调用 {{ activeRun.metering.toolCallCount }} 次</p>
       <p>输入 {{ activeRun.metering.inputTokens ?? '未报告' }} / 输出 {{ activeRun.metering.outputTokens ?? '未报告' }} Token</p>
+      <p v-if="(activeRun.metering.embeddingCallCount ?? 0) > 0">语义检索 Embedding：{{ activeRun.metering.embeddingCallCount }} 次调用 · {{ activeRun.metering.embeddingInputTokens ?? '未报告' }} Token · {{ activeRun.metering.embeddingEstimatedCostUsd === null || activeRun.metering.embeddingEstimatedCostUsd === undefined ? '未计价' : `$${activeRun.metering.embeddingEstimatedCostUsd.toFixed(6)}` }}</p>
       <p v-if="!activeRun.metering.usageComplete">用量尚未完整报告</p>
       <p>估算费用：{{ activeRun.metering.estimatedCostUsd === null ? '未计价' : `$${activeRun.metering.estimatedCostUsd.toFixed(6)}` }}（非账单）</p>
       <p>端到端耗时：{{ activeRun.metering.e2eDurationMs === null ? '运行中或未记录' : `${(activeRun.metering.e2eDurationMs / 1000).toFixed(1)} 秒` }}</p>
@@ -30,6 +31,7 @@ const rate = (value: number | null) => value === null ? "暂无样本" : `${valu
     <p v-else-if="qualityError">{{ qualityError }} <ElButton text @click="store.refreshQuality()">重试</ElButton></p>
     <template v-else-if="quality">
       <p>{{ quality.runCount }} 次运行 · {{ quality.modelRunCount }} 次含模型调用</p>
+      <p v-if="(quality.embeddingCallCount ?? 0) > 0">语义检索 Embedding：{{ quality.embeddingCallCount }} 次调用 · {{ quality.embeddingInputTokens ?? '未报告' }} Token</p>
       <p>E2E P50 / P95：{{ quality.e2eP50Ms === null ? '暂无样本' : `${(quality.e2eP50Ms / 1000).toFixed(1)}s / ${(quality.e2eP95Ms! / 1000).toFixed(1)}s` }}</p>
       <p>采纳率 {{ rate(quality.adoptionRate) }} · 修改率 {{ rate(quality.modificationRate) }} · 驳回率 {{ rate(quality.rejectionRate) }}</p>
       <p>{{ quality.proposalCount }} 个原始提案，{{ quality.decidedProposalCount }} 个已有决策；修改版本合并计数。</p>

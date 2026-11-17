@@ -11,6 +11,7 @@ import {
   formatCompactAxisValue,
   type ActionCenterSeries,
 } from "./actionCenterChartTheme";
+import { chartPalette, chartNeutral } from "./chartTheme";
 
 export function buildAttributionDriverChartOption(events: InsightEvent[]) {
   const data = getAttributionDriverData(events).reverse();
@@ -21,13 +22,13 @@ export function buildAttributionDriverChartOption(events: InsightEvent[]) {
       description: "Action Center 归因驱动分布图。",
     },
     animationDuration: 420,
-    color: ["#7c3aed"],
+    color: [chartPalette.purple],
     tooltip: { ...tooltip, trigger: "axis", axisPointer: { type: "shadow" } },
     grid: { top: 18, right: 16, bottom: 18, left: 116 },
     xAxis: {
       type: "value",
       minInterval: 1,
-      splitLine: { lineStyle: { color: "#e2e8f0", type: "dashed" } },
+      splitLine: { lineStyle: { color: chartNeutral.separatorSoft, type: "dashed" } },
       axisLabel: {
         ...chartTextStyle,
         formatter: formatCompactAxisValue,
@@ -37,7 +38,7 @@ export function buildAttributionDriverChartOption(events: InsightEvent[]) {
       type: "category",
       data: data.map((item) => item.name),
       axisTick: { show: false },
-      axisLine: { lineStyle: { color: "#cbd5e1" } },
+      axisLine: { lineStyle: { color: chartNeutral.separator } },
       axisLabel: {
         ...chartTextStyle,
         overflow: "truncate",
@@ -82,13 +83,13 @@ export function buildScoreCompositionChartOption(events: InsightEvent[]) {
       subtext: "总分",
       left: 10,
       top: 0,
-      textStyle: { color: "#0f172a", fontSize: 20, fontWeight: 800 },
-      subtextStyle: { color: "#64748b", fontSize: 12 },
+      textStyle: { color: chartNeutral.label, fontSize: 20, fontWeight: 800 },
+      subtextStyle: { color: chartNeutral.labelSecondary, fontSize: 12 },
     },
     xAxis: {
       type: "value",
       minInterval: 1,
-      splitLine: { lineStyle: { color: "#e2e8f0", type: "dashed" } },
+      splitLine: { lineStyle: { color: chartNeutral.separatorSoft, type: "dashed" } },
       axisLabel: {
         ...chartTextStyle,
         formatter: formatCompactAxisValue,
@@ -98,7 +99,7 @@ export function buildScoreCompositionChartOption(events: InsightEvent[]) {
       type: "category",
       data: ["评分构成"],
       axisTick: { show: false },
-      axisLine: { lineStyle: { color: "#cbd5e1" } },
+      axisLine: { lineStyle: { color: chartNeutral.separator } },
       axisLabel: chartTextStyle,
     },
     series: rows.map((row) => ({
@@ -127,14 +128,14 @@ export function buildEvidenceMovementChartOption(events: InsightEvent[]) {
     xAxis: {
       type: "value",
       minInterval: 1,
-      splitLine: { lineStyle: { color: "#e2e8f0", type: "dashed" } },
+      splitLine: { lineStyle: { color: chartNeutral.separatorSoft, type: "dashed" } },
       axisLabel: chartTextStyle,
     },
     yAxis: {
       type: "category",
       data: rows.map((row) => row.label),
       axisTick: { show: false },
-      axisLine: { lineStyle: { color: "#cbd5e1" } },
+      axisLine: { lineStyle: { color: chartNeutral.separator } },
       axisLabel: chartTextStyle,
     },
     series: [
@@ -162,20 +163,20 @@ export function buildStrategyFocusChartOption(events: InsightEvent[]) {
       description: "Action Center 策略标签聚焦图。",
     },
     animationDuration: 420,
-    color: ["#14b8a6"],
+    color: [chartPalette.teal],
     tooltip: { ...tooltip, trigger: "axis", axisPointer: { type: "shadow" } },
     grid: { top: 18, right: 16, bottom: 18, left: 116 },
     xAxis: {
       type: "value",
       minInterval: 1,
-      splitLine: { lineStyle: { color: "#e2e8f0", type: "dashed" } },
+      splitLine: { lineStyle: { color: chartNeutral.separatorSoft, type: "dashed" } },
       axisLabel: chartTextStyle,
     },
     yAxis: {
       type: "category",
       data: data.map((item) => item.name),
       axisTick: { show: false },
-      axisLine: { lineStyle: { color: "#cbd5e1" } },
+      axisLine: { lineStyle: { color: chartNeutral.separator } },
       axisLabel: {
         ...chartTextStyle,
         overflow: "truncate",

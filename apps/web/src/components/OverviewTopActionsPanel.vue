@@ -100,7 +100,7 @@ function feedbackLoadingKey(actionIndex: number): string | null {
       />
       <div class="brief-main">
         <div class="brief-kicker">
-          <span>Daily Operator Agent</span>
+          <span>每日运营 Agent</span>
           <strong>{{ briefConfidence }}%</strong>
         </div>
         <h3>{{ dailyBrief.output.summary }}</h3>

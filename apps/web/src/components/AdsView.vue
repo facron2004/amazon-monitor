@@ -75,7 +75,7 @@ function openMetricDialog(item?: AdsWorkflowItem): void {
 
 async function submitMetric(): Promise<void> {
   if (!metricForm.campaignId.trim() || !metricForm.campaignName.trim()) {
-    ElMessage.warning("Campaign ID and name are required.");
+    ElMessage.warning("请填写广告活动 ID 和名称。");
     return;
   }
   try {
@@ -101,7 +101,7 @@ async function submitMetric(): Promise<void> {
       dataSource: "manual"
     }, props.date);
     metricDialogOpen.value = false;
-    ElMessage.success("Ads metric saved.");
+    ElMessage.success("广告指标已保存。");
   } catch (err) {
     ElMessage.error((err as Error).message);
   }
@@ -110,7 +110,7 @@ async function submitMetric(): Promise<void> {
 async function analyzeAds(): Promise<void> {
   try {
     await store.analyze(props.date);
-    ElMessage.success("Ads analysis generated.");
+    ElMessage.success("广告分析已生成。");
   } catch (err) {
     ElMessage.error((err as Error).message);
   }
@@ -121,6 +121,13 @@ function levelType(value: AdsWorkflowLevel): "success" | "warning" | "danger" | 
   if (value === "risk") return "danger";
   if (value === "scale") return "info";
   return "warning";
+}
+
+function levelLabel(value: AdsWorkflowLevel): string {
+  if (value === "risk") return "风险";
+  if (value === "scale") return "放量";
+  if (value === "watch") return "关注";
+  return "健康";
 }
 
 function formatMoney(value: number | null | undefined): string {
@@ -158,24 +165,24 @@ function emptyToNull(value: string): string | null {
   <section class="view ads-view">
     <header class="ads-toolbar panel">
       <div>
-        <p class="eyebrow">Ads Workflow</p>
+        <p class="eyebrow">广告工作流</p>
         <h2>Amazon Ads 诊断</h2>
       </div>
       <div class="ads-toolbar__actions">
-        <ElInput v-model="query" clearable placeholder="Search campaign / SKU / target" style="width: 260px" @keyup.enter="store.fetchSummary(props.date)" />
-        <ElSelect v-model="level" clearable placeholder="Level" style="width: 140px" @change="store.fetchSummary(props.date)">
-          <ElOption label="Risk" value="risk" />
-          <ElOption label="Scale" value="scale" />
-          <ElOption label="Watch" value="watch" />
-          <ElOption label="Healthy" value="healthy" />
+        <ElInput v-model="query" clearable placeholder="搜索广告活动 / SKU / 投放词" style="width: 260px" @keyup.enter="store.fetchSummary(props.date)" />
+        <ElSelect v-model="level" clearable placeholder="状态" style="width: 140px" @change="store.fetchSummary(props.date)">
+          <ElOption label="风险" value="risk" />
+          <ElOption label="放量" value="scale" />
+          <ElOption label="关注" value="watch" />
+          <ElOption label="健康" value="healthy" />
         </ElSelect>
         <ElButton :loading="loading" @click="store.fetchSummary(props.date)">
           <template #icon><RefreshCw :size="14" /></template>
-          Refresh
+          刷新
         </ElButton>
         <ElButton v-if="canManageAds" type="primary" @click="openMetricDialog()">
           <template #icon><Plus :size="14" /></template>
-          Metric
+          指标
         </ElButton>
       </div>
     </header>
@@ -186,19 +193,19 @@ function emptyToNull(value: string): string | null {
 
     <div class="metrics ads-metrics">
       <article class="metric">
-        <span>Spend</span>
+        <span>花费</span>
         <strong>{{ formatMoney(summary?.totalSpend) }}</strong>
       </article>
       <article class="metric">
-        <span>Sales</span>
+        <span>销售额</span>
         <strong>{{ formatMoney(summary?.totalSales) }}</strong>
       </article>
       <article class="metric hot">
-        <span>Avg ACOS</span>
+        <span>平均 ACOS</span>
         <strong>{{ formatPercent(summary?.averageAcos) }}</strong>
       </article>
       <article class="metric review-metric">
-        <span>Risk / Scale</span>
+        <span>风险 / 放量</span>
         <strong>{{ summary?.riskCount ?? 0 }} / {{ summary?.scaleCount ?? 0 }}</strong>
       </article>
     </div>
@@ -209,31 +216,31 @@ function emptyToNull(value: string): string | null {
       <section class="panel ads-list-panel">
         <div class="panel-head">
           <div>
-            <h2>Campaign targets</h2>
-            <span>Evidence date {{ props.date }}</span>
+            <h2>广告活动目标</h2>
+            <span>数据日期 {{ props.date }}</span>
           </div>
         </div>
 
         <div v-if="loading && items.length === 0" class="empty-state compact-empty">
           <RefreshCw :size="22" class="spinning" />
-          <p>Loading Ads metrics</p>
+          <p>正在加载广告指标…</p>
         </div>
 
         <div v-else-if="items.length === 0" class="empty-state">
           <Megaphone :size="28" />
-          <p>No Ads metrics for this date.</p>
+          <p>当日没有广告指标。</p>
         </div>
 
         <div v-else :class="['table-wrap', 'compact-scroll', 'ads-table-wrap', { 'ads-table-wrap--summary': !canViewDetails }]">
           <table>
             <thead>
               <tr>
-                <th>Campaign</th>
-                <th v-if="canViewDetails">Spend</th>
-                <th v-if="canViewDetails">Sales</th>
+                <th>广告活动</th>
+                <th v-if="canViewDetails">花费</th>
+                <th v-if="canViewDetails">销售额</th>
                 <th>ACOS</th>
-                <th>Level</th>
-                <th>Top signal</th>
+                <th>状态</th>
+                <th>首要信号</th>
               </tr>
             </thead>
             <tbody>
@@ -244,16 +251,16 @@ function emptyToNull(value: string): string | null {
                 @click="selectItem(item)"
               >
                 <td class="ads-campaign-cell">
-                  <strong>{{ canViewDetails ? item.metric.campaignName : `Campaign signal #${item.metric.id}` }}</strong>
-                  <span>{{ item.metric.targetText || item.metric.searchTerm || item.metric.adGroupName || "Campaign total" }}</span>
-                  <small>{{ item.productSku || item.productAsin || "Unlinked SKU" }}</small>
+                  <strong>{{ canViewDetails ? item.metric.campaignName : `广告信号 #${item.metric.id}` }}</strong>
+                  <span>{{ item.metric.targetText || item.metric.searchTerm || item.metric.adGroupName || "广告活动合计" }}</span>
+                  <small>{{ item.productSku || item.productAsin || "未关联 SKU" }}</small>
                 </td>
                 <td v-if="canViewDetails">{{ formatMoney(item.metric.spend) }}</td>
                 <td v-if="canViewDetails">{{ formatMoney(item.metric.sales) }}</td>
                 <td><strong>{{ formatPercent(item.metric.acos) }}</strong></td>
-                <td><ElTag :type="levelType(item.level)" size="small">{{ item.level }}</ElTag></td>
+                <td><ElTag :type="levelType(item.level)" size="small">{{ levelLabel(item.level) }}</ElTag></td>
                 <td>
-                  <strong>{{ item.insights[0]?.label ?? "Stable" }}</strong>
+                  <strong>{{ item.insights[0]?.label ?? "平稳" }}</strong>
                   <small>{{ item.insights[0]?.priority ?? "P2" }}</small>
                 </td>
               </tr>
@@ -265,36 +272,36 @@ function emptyToNull(value: string): string | null {
       <aside class="panel ads-detail-panel">
         <div v-if="!selectedItem" class="empty-state">
           <BarChart3 :size="28" />
-          <p>Select a campaign target.</p>
+          <p>选择一个广告活动目标。</p>
         </div>
         <template v-else>
           <div class="panel-head">
             <div>
-              <h2>{{ canViewDetails ? selectedItem.metric.campaignName : `Campaign signal #${selectedItem.metric.id}` }}</h2>
+              <h2>{{ canViewDetails ? selectedItem.metric.campaignName : `广告信号 #${selectedItem.metric.id}` }}</h2>
               <span>{{ selectedItem.metric.targetText || selectedItem.metric.searchTerm || selectedItem.metric.campaignId }}</span>
             </div>
             <div v-if="canManageAds" class="ads-detail-actions">
               <ElButton size="small" @click="openMetricDialog(selectedItem)">
                 <template #icon><Plus :size="12" /></template>
-                Metric
+                指标
               </ElButton>
               <ElButton size="small" type="primary" :loading="analyzing" @click="analyzeAds">
                 <template #icon><Sparkles :size="12" /></template>
-                Analyze
+                分析
               </ElButton>
             </div>
           </div>
 
           <section v-if="canViewDetails" class="ads-detail-grid">
-            <div><span>Spend</span><strong>{{ formatMoney(selectedItem.metric.spend) }}</strong></div>
-            <div><span>Sales</span><strong>{{ formatMoney(selectedItem.metric.sales) }}</strong></div>
-            <div><span>Orders</span><strong>{{ selectedItem.metric.orders ?? "-" }}</strong></div>
-            <div><span>Budget use</span><strong>{{ formatPercent(selectedItem.metric.budgetUsageRate) }}</strong></div>
+            <div><span>花费</span><strong>{{ formatMoney(selectedItem.metric.spend) }}</strong></div>
+            <div><span>销售额</span><strong>{{ formatMoney(selectedItem.metric.sales) }}</strong></div>
+            <div><span>订单量</span><strong>{{ selectedItem.metric.orders ?? "-" }}</strong></div>
+            <div><span>预算使用率</span><strong>{{ formatPercent(selectedItem.metric.budgetUsageRate) }}</strong></div>
           </section>
 
           <section class="ads-section">
-            <h3>Signals</h3>
-            <div v-if="selectedItem.insights.length === 0" class="ads-ok">No blocking Ads signal from current evidence.</div>
+            <h3>风险信号</h3>
+            <div v-if="selectedItem.insights.length === 0" class="ads-ok">当前证据下没有阻塞性广告信号。</div>
             <article v-for="insight in selectedItem.insights" :key="insight.type" class="ads-insight">
               <ElTag :type="insight.priority === 'P0' ? 'danger' : 'warning'" size="small">{{ insight.priority }}</ElTag>
               <div>
@@ -306,7 +313,7 @@ function emptyToNull(value: string): string | null {
           </section>
 
           <section v-if="aiAnalysis" class="ads-section agent-output">
-            <h3>Ads Analyst Agent</h3>
+            <h3>广告分析 Agent</h3>
             <AgentDataFreshness
               v-if="aiAnalysis.output.dataFreshness"
               :freshness="aiAnalysis.output.dataFreshness"
@@ -341,29 +348,29 @@ function emptyToNull(value: string): string | null {
       </aside>
     </div>
 
-    <ElDialog v-if="canManageAds" v-model="metricDialogOpen" title="Ads metric" width="720px">
+    <ElDialog v-if="canManageAds" v-model="metricDialogOpen" title="广告指标" width="720px">
       <div class="ads-metric-form">
-        <ElInput v-model="metricForm.date" placeholder="Date" />
-        <ElInput v-model.number="metricForm.productId" placeholder="Product ID" />
-        <ElInput v-model="metricForm.campaignId" placeholder="Campaign ID" />
-        <ElInput v-model="metricForm.campaignName" placeholder="Campaign name" />
-        <ElInput v-model="metricForm.adGroupName" placeholder="Ad group" />
-        <ElInput v-model="metricForm.matchType" placeholder="Match type" />
-        <ElInput v-model="metricForm.targetText" placeholder="Target / keyword" />
-        <ElInput v-model="metricForm.searchTerm" placeholder="Search term" />
-        <ElInput v-model.number="metricForm.impressions" placeholder="Impressions" />
-        <ElInput v-model.number="metricForm.clicks" placeholder="Clicks" />
-        <ElInput v-model.number="metricForm.spend" placeholder="Spend" />
-        <ElInput v-model.number="metricForm.sales" placeholder="Sales" />
-        <ElInput v-model.number="metricForm.orders" placeholder="Orders" />
-        <ElInput v-model.number="metricForm.unitsSold" placeholder="Units sold" />
+        <ElInput v-model="metricForm.date" placeholder="日期" />
+        <ElInput v-model.number="metricForm.productId" placeholder="商品 ID" />
+        <ElInput v-model="metricForm.campaignId" placeholder="广告活动 ID" />
+        <ElInput v-model="metricForm.campaignName" placeholder="广告活动名称" />
+        <ElInput v-model="metricForm.adGroupName" placeholder="广告组" />
+        <ElInput v-model="metricForm.matchType" placeholder="匹配类型" />
+        <ElInput v-model="metricForm.targetText" placeholder="投放词 / 关键词" />
+        <ElInput v-model="metricForm.searchTerm" placeholder="搜索词" />
+        <ElInput v-model.number="metricForm.impressions" placeholder="曝光量" />
+        <ElInput v-model.number="metricForm.clicks" placeholder="点击量" />
+        <ElInput v-model.number="metricForm.spend" placeholder="花费" />
+        <ElInput v-model.number="metricForm.sales" placeholder="销售额" />
+        <ElInput v-model.number="metricForm.orders" placeholder="订单量" />
+        <ElInput v-model.number="metricForm.unitsSold" placeholder="销量" />
         <ElInput v-model.number="metricForm.acos" placeholder="ACOS %" />
-        <ElInput v-model.number="metricForm.budgetUsageRate" placeholder="Budget use %" />
-        <ElInput v-model.number="metricForm.budget" class="wide" placeholder="Daily budget" />
+        <ElInput v-model.number="metricForm.budgetUsageRate" placeholder="预算使用率 %" />
+        <ElInput v-model.number="metricForm.budget" class="wide" placeholder="日预算" />
       </div>
       <template #footer>
-        <ElButton @click="metricDialogOpen = false">Cancel</ElButton>
-        <ElButton type="primary" :loading="saving" @click="submitMetric">Save metric</ElButton>
+        <ElButton @click="metricDialogOpen = false">取消</ElButton>
+        <ElButton type="primary" :loading="saving" @click="submitMetric">保存指标</ElButton>
       </template>
     </ElDialog>
   </section>

@@ -50,7 +50,7 @@ function showFailures(): void {
   <section class="view collectors-view">
     <header class="panel collectors-toolbar">
       <div class="collectors-heading">
-        <p class="eyebrow">Collection Control</p>
+        <p class="eyebrow">采集控制</p>
         <h2>采集中心</h2>
         <span>统一查看 Worker、队列、新鲜度和失败证据，并按运营范围发起数据更新。</span>
       </div>

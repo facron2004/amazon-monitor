@@ -448,105 +448,11 @@ body {
   line-height: 1.65;
 }
 
-.topbar-stat-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.topbar-stat-icon,
-.metric-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  border-radius: 14px;
-  border: 1px solid rgba(148, 163, 184, 0.22);
-}
-
-.topbar-stat-icon {
-  background: rgba(14, 165, 233, 0.14);
-  color: #bae6fd;
-}
-
 .metric-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-}
-
-.metric-label {
-  display: block;
-  color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-}
-
-.metric-note {
-  display: block;
-  margin-top: 8px;
-  color: var(--text-muted);
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-
-.metric strong {
-  margin-top: 8px;
-}
-
-.metric-icon {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(241, 245, 249, 0.88));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
-}
-
-.metric--brand::after {
-  background: linear-gradient(180deg, #2563eb, #38bdf8);
-}
-
-.metric--brand .metric-icon {
-  color: #1d4ed8;
-  border-color: rgba(37, 99, 235, 0.14);
-}
-
-.metric--signal::after {
-  background: linear-gradient(180deg, #0f766e, #2dd4bf);
-}
-
-.metric--signal .metric-icon {
-  color: #0f766e;
-  border-color: rgba(15, 118, 110, 0.12);
-}
-
-.metric--review::after {
-  background: linear-gradient(180deg, #475569, #94a3b8);
-}
-
-.metric--review .metric-icon {
-  color: #0369a1;
-  border-color: rgba(14, 165, 233, 0.12);
-}
-
-.metric--alert::after {
-  background: linear-gradient(180deg, #e11d48, #fb7185);
-}
-
-.metric--alert .metric-icon {
-  color: #be123c;
-  border-color: rgba(225, 29, 72, 0.14);
-}
-
-.metric--alert strong {
-  color: var(--color-danger);
-}
-
-.metric--review strong {
-  color: var(--color-info-text);
 }
 
 .compact-scroll tbody tr:nth-child(even):not(.selected):not(:hover) {
@@ -570,13 +476,6 @@ body {
 
   .metric-head {
     gap: 12px;
-  }
-
-  .metric-icon,
-  .topbar-stat-icon {
-    width: 36px;
-    height: 36px;
-    border-radius: 12px;
   }
 
   .sidebar-note {

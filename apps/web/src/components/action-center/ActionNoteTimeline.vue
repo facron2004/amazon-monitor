@@ -44,7 +44,7 @@ function formatTime(value: string): string {
   <section class="note-timeline">
     <div class="section-head">
       <div>
-        <span>Notes</span>
+        <span>备注</span>
         <h3>备注时间线</h3>
       </div>
       <small>{{ timelineNotes.length }} 条</small>

@@ -1,4 +1,5 @@
 import type { BsrRankHistory } from "@amazon-monitor/shared";
+import { chartPalette } from "./chartTheme";
 
 export interface BsrTrendPoint {
   date: string;
@@ -51,7 +52,7 @@ export function getBsrTrendSummary(rows: BsrRankHistory[]): BsrTrendSummary | nu
 export function buildBsrTrendChartOption(rows: BsrRankHistory[]): unknown {
   const points = getBsrTrendPoints(rows).slice(-30);
   return {
-    color: ["#2563eb", "#f97316"],
+    color: [chartPalette.blue, chartPalette.orange],
     tooltip: {
       trigger: "axis"
     },

@@ -23,7 +23,7 @@ function formatDate(value: string | null): string {
   <section class="linked-tasks">
     <div class="linked-tasks__head">
       <div>
-        <span>Tasks</span>
+        <span>任务</span>
         <h3>关联任务</h3>
       </div>
       <ElTag effect="plain" round>{{ tasks.length }} 个</ElTag>

@@ -65,6 +65,13 @@ async function save(): Promise<void> {
   }
 }
 
+function authStatusLabel(status: string): string {
+  if (status === "connected") return "已连接";
+  if (status === "attention") return "需关注";
+  if (status === "expired") return "已过期";
+  return "未连接";
+}
+
 function authType(status: CommerceStoreAuthStatus): "success" | "warning" | "danger" | "info" {
   if (status === "connected") return "success";
   if (status === "expired") return "danger";
@@ -77,7 +84,7 @@ function authType(status: CommerceStoreAuthStatus): "success" | "warning" | "dan
   <section class="store-accounts" aria-label="店铺账号">
     <header class="store-accounts__head">
       <div>
-        <p class="eyebrow">Store Accounts</p>
+        <p class="eyebrow">店铺账号</p>
         <h2>Amazon 店铺</h2>
         <span>SKU 与 Seller 账号的组织级归属边界。</span>
       </div>
@@ -97,8 +104,8 @@ function authType(status: CommerceStoreAuthStatus): "success" | "warning" | "dan
       <button v-for="item in stores" :key="item.id" type="button" class="store-account" @click="canWrite && openEdit(item)">
         <StoreIcon :size="18" />
         <span><strong>{{ item.name }}</strong><small>{{ item.marketplace }} · {{ item.sellerId }}</small></span>
-        <ElTag size="small" :type="authType(item.authStatus)">{{ item.authStatus }}</ElTag>
-        <ElTag v-if="item.status === 'paused'" size="small" type="info">paused</ElTag>
+        <ElTag size="small" :type="authType(item.authStatus)">{{ authStatusLabel(item.authStatus) }}</ElTag>
+        <ElTag v-if="item.status === 'paused'" size="small" type="info">已暂停</ElTag>
       </button>
     </div>
 
@@ -107,8 +114,8 @@ function authType(status: CommerceStoreAuthStatus): "success" | "warning" | "dan
         <label><span>店铺名称</span><ElInput v-model="form.name" placeholder="US Main Store" /></label>
         <label><span>站点</span><ElSelect v-model="form.marketplace"><ElOption v-for="item in ['US', 'UK', 'DE', 'JP']" :key="item" :label="item" :value="item" /></ElSelect></label>
         <label><span>Seller ID</span><ElInput v-model="form.sellerId" placeholder="A1EXAMPLESELLER" /></label>
-        <label><span>授权状态</span><ElSelect v-model="form.authStatus"><ElOption v-for="item in ['not_connected', 'connected', 'attention', 'expired']" :key="item" :label="item" :value="item" /></ElSelect></label>
-        <label><span>运营状态</span><ElSelect v-model="form.status"><ElOption label="active" value="active" /><ElOption label="paused" value="paused" /></ElSelect></label>
+        <label><span>授权状态</span><ElSelect v-model="form.authStatus"><ElOption v-for="item in ['not_connected', 'connected', 'attention', 'expired']" :key="item" :label="authStatusLabel(item)" :value="item" /></ElSelect></label>
+        <label><span>运营状态</span><ElSelect v-model="form.status"><ElOption label="启用" value="active" /><ElOption label="已暂停" value="paused" /></ElSelect></label>
       </div>
       <template #footer><ElButton @click="dialogOpen = false">取消</ElButton><ElButton type="primary" :loading="saving" @click="save">保存</ElButton></template>
     </ElDialog>
@@ -120,7 +127,7 @@ function authType(status: CommerceStoreAuthStatus): "success" | "warning" | "dan
 .store-accounts__head, .store-accounts__actions, .store-account, .store-accounts__empty { align-items: center; display: flex; }
 .store-accounts__head { justify-content: space-between; gap: 20px; margin-bottom: 14px; }
 .store-accounts__head h2 { font-size: 18px; margin: 2px 0 3px; }
-.store-accounts__head span, .store-accounts__actions { color: #667085; font-size: 12px; }
+.store-accounts__head > div:first-child > span, .store-accounts__actions { color: #667085; font-size: 12px; }
 .store-accounts__actions { gap: 9px; }
 .store-accounts__grid { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .store-account { background: #fff; border: 1px solid #e4e7ec; border-radius: 6px; color: #344054; gap: 10px; min-width: 0; padding: 12px; text-align: left; }

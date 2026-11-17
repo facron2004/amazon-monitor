@@ -84,7 +84,7 @@ function openSettingDialog(plan?: InventoryReplenishmentPlan | null): void {
 
 async function submitSetting(): Promise<void> {
   if (settingForm.productId <= 0) {
-    ElMessage.warning("Select a SKU before saving inventory settings.");
+    ElMessage.warning("请先选择 SKU 再保存库存设置。");
     return;
   }
   try {
@@ -105,7 +105,7 @@ async function submitSetting(): Promise<void> {
       syncStatus: "manual"
     }, props.date);
     settingDialogOpen.value = false;
-    ElMessage.success("Inventory settings saved.");
+    ElMessage.success("库存设置已保存。");
   } catch (err) {
     ElMessage.error((err as Error).message);
   }
@@ -130,10 +130,10 @@ function levelType(value: InventoryPlanLevel): "success" | "warning" | "danger" 
 }
 
 function levelLabel(value: InventoryPlanLevel): string {
-  if (value === "critical") return "Critical";
-  if (value === "overstock") return "Overstock";
-  if (value === "watch") return "Watch";
-  return "Healthy";
+  if (value === "critical") return "紧急";
+  if (value === "overstock") return "积压";
+  if (value === "watch") return "关注";
+  return "健康";
 }
 
 function formatNumber(value: number | null | undefined, digits = 0): string {
@@ -162,43 +162,43 @@ function emptyToNull(value: string): string | null {
   <section class="view inventory-view">
     <header class="inventory-toolbar panel">
       <div>
-        <p class="eyebrow">Inventory Replenishment</p>
-        <h2>Inventory planning</h2>
+        <p class="eyebrow">库存补货</p>
+        <h2>库存规划</h2>
       </div>
       <div class="inventory-toolbar__actions">
-        <ElInput v-model="query" clearable placeholder="Search SKU / ASIN / title" style="width: 260px" @keyup.enter="store.fetchPlans(props.date)" />
-        <ElSelect v-model="level" clearable placeholder="Level" style="width: 150px" @change="store.fetchPlans(props.date)">
-          <ElOption label="Critical" value="critical" />
-          <ElOption label="Watch" value="watch" />
-          <ElOption label="Overstock" value="overstock" />
-          <ElOption label="Healthy" value="healthy" />
+        <ElInput v-model="query" clearable placeholder="搜索 SKU / ASIN / 标题" style="width: 260px" @keyup.enter="store.fetchPlans(props.date)" />
+        <ElSelect v-model="level" clearable placeholder="状态" style="width: 150px" @change="store.fetchPlans(props.date)">
+          <ElOption label="紧急" value="critical" />
+          <ElOption label="关注" value="watch" />
+          <ElOption label="积压" value="overstock" />
+          <ElOption label="健康" value="healthy" />
         </ElSelect>
         <ElButton :loading="loading" @click="store.fetchPlans(props.date)">
           <template #icon><RefreshCw :size="14" /></template>
-          Refresh
+          刷新
         </ElButton>
         <ElButton type="primary" :disabled="!selectedPlan" @click="openSettingDialog()">
           <template #icon><Settings :size="14" /></template>
-          Settings
+          设置
         </ElButton>
       </div>
     </header>
 
     <div class="metrics inventory-metrics">
       <article class="metric">
-        <span>Planned SKUs</span>
+        <span>已规划 SKU</span>
         <strong>{{ plans.length }}</strong>
       </article>
       <article class="metric hot">
-        <span>Critical stockout</span>
+        <span>断货风险</span>
         <strong>{{ criticalCount }}</strong>
       </article>
       <article class="metric">
-        <span>Reorder watch</span>
+        <span>补货关注</span>
         <strong>{{ watchCount }}</strong>
       </article>
       <article class="metric review-metric">
-        <span>Recommended units</span>
+        <span>建议补货量</span>
         <strong>{{ formatNumber(recommendedUnits) }}</strong>
       </article>
     </div>
@@ -209,19 +209,19 @@ function emptyToNull(value: string): string | null {
       <section class="panel inventory-list-panel">
         <div class="panel-head">
           <div>
-            <h2>Replenishment queue</h2>
-            <span>Evidence date {{ props.date }} · overstock {{ overstockCount }}</span>
+            <h2>补货队列</h2>
+            <span>数据日期 {{ props.date }} · 积压 {{ overstockCount }}</span>
           </div>
         </div>
 
         <div v-if="loading && plans.length === 0" class="empty-state compact-empty">
           <RefreshCw :size="22" class="spinning" />
-          <p>Loading inventory plans</p>
+          <p>正在加载库存计划…</p>
         </div>
 
         <div v-else-if="plans.length === 0" class="empty-state">
           <Warehouse :size="28" />
-          <p>No inventory plans match the current filters.</p>
+          <p>当前筛选条件下没有匹配的库存计划。</p>
         </div>
 
         <div v-else class="table-wrap compact-scroll inventory-table-wrap">
@@ -229,12 +229,12 @@ function emptyToNull(value: string): string | null {
             <thead>
               <tr>
                 <th>SKU</th>
-                 <th>Supply position</th>
-                <th>Velocity</th>
-                <th>Reorder by</th>
-                <th>Order qty</th>
-                <th>Level</th>
-                <th>Top issue</th>
+                 <th>库存水位</th>
+                <th>动销速度</th>
+                <th>补货日期</th>
+                <th>建议订量</th>
+                <th>状态</th>
+                <th>首要问题</th>
               </tr>
             </thead>
             <tbody>
@@ -246,7 +246,7 @@ function emptyToNull(value: string): string | null {
               >
                 <td class="inventory-product-cell">
                   <strong>{{ plan.sku }}</strong>
-                  <span>{{ plan.asin }} · {{ plan.marketplace }} · {{ plan.brand || "Unknown brand" }}</span>
+                  <span>{{ plan.asin }} · {{ plan.marketplace }} · {{ plan.brand || "未知品牌" }}</span>
                   <small>{{ plan.productTitle }}</small>
                 </td>
                 <td>
@@ -259,12 +259,12 @@ function emptyToNull(value: string): string | null {
                 </td>
                 <td>
                   <strong>{{ plan.reorderByDate ?? "-" }}</strong>
-                  <small>stockout {{ plan.stockoutDate ?? "-" }}</small>
+                  <small>预计断货 {{ plan.stockoutDate ?? "-" }}</small>
                 </td>
                 <td><strong>{{ formatNumber(plan.recommendedOrderQuantity) }}</strong></td>
                 <td><ElTag :type="levelType(plan.level)" size="small">{{ levelLabel(plan.level) }}</ElTag></td>
                 <td>
-                  <strong>{{ plan.issues[0]?.label ?? "No blocking issue" }}</strong>
+                  <strong>{{ plan.issues[0]?.label ?? "无阻塞问题" }}</strong>
                   <small>{{ plan.issues[0]?.priority ?? "P2" }}</small>
                 </td>
               </tr>
@@ -276,30 +276,30 @@ function emptyToNull(value: string): string | null {
       <aside class="panel inventory-detail-panel">
         <div v-if="!selectedPlan" class="empty-state">
           <PackageCheck :size="28" />
-          <p>Select a SKU to review replenishment thresholds.</p>
+          <p>选择一个 SKU 查看补货阈值。</p>
         </div>
         <template v-else>
           <div class="panel-head">
             <div>
               <h2>{{ selectedPlan.sku }}</h2>
-              <span>{{ selectedPlan.asin }} · {{ selectedPlan.date ?? "No metric date" }}</span>
+              <span>{{ selectedPlan.asin }} · {{ selectedPlan.date ?? "无指标日期" }}</span>
             </div>
             <ElButton size="small" @click="openSettingDialog(selectedPlan)">
               <template #icon><Settings :size="12" /></template>
-              Settings
+              设置
             </ElButton>
           </div>
 
            <section class="inventory-detail-grid inventory-supply-grid">
-             <div><span>Inventory days</span><strong>{{ formatDays(selectedPlan.inventoryDays) }}</strong></div>
-             <div><span>FBA available</span><strong>{{ formatNumber(selectedPlan.inventoryAvailable) }}</strong></div>
-             <div><span>In transit</span><strong>{{ formatNumber(selectedPlan.inTransitUnits) }}</strong></div>
-             <div><span>Local warehouse</span><strong>{{ formatNumber(selectedPlan.localWarehouseUnits) }}</strong></div>
-             <div class="inventory-detail-grid__emphasis"><span>Supply position</span><strong>{{ formatNumber(selectedPlan.supplyPositionUnits) }}</strong></div>
-             <div><span>7d daily velocity</span><strong>{{ formatNumber(selectedPlan.salesVelocity7d, 1) }}</strong></div>
-             <div><span>30d daily velocity</span><strong>{{ formatNumber(selectedPlan.salesVelocity30d, 1) }}</strong></div>
-             <div><span>Recommended qty</span><strong>{{ formatNumber(selectedPlan.recommendedOrderQuantity) }}</strong></div>
-             <div><span>Expected arrival</span><strong>{{ selectedPlan.expectedArrivalDate ?? "-" }}</strong></div>
+             <div><span>库存天数</span><strong>{{ formatDays(selectedPlan.inventoryDays) }}</strong></div>
+             <div><span>FBA 可售</span><strong>{{ formatNumber(selectedPlan.inventoryAvailable) }}</strong></div>
+             <div><span>在途库存</span><strong>{{ formatNumber(selectedPlan.inTransitUnits) }}</strong></div>
+             <div><span>本地仓库存</span><strong>{{ formatNumber(selectedPlan.localWarehouseUnits) }}</strong></div>
+             <div class="inventory-detail-grid__emphasis"><span>库存水位</span><strong>{{ formatNumber(selectedPlan.supplyPositionUnits) }}</strong></div>
+             <div><span>近 7 天日均动销</span><strong>{{ formatNumber(selectedPlan.salesVelocity7d, 1) }}</strong></div>
+             <div><span>近 30 天日均动销</span><strong>{{ formatNumber(selectedPlan.salesVelocity30d, 1) }}</strong></div>
+             <div><span>建议订量</span><strong>{{ formatNumber(selectedPlan.recommendedOrderQuantity) }}</strong></div>
+             <div><span>预计到货</span><strong>{{ selectedPlan.expectedArrivalDate ?? "-" }}</strong></div>
           </section>
 
           <section v-if="selectedPlanHasAction" class="inventory-section inventory-action">
@@ -335,21 +335,21 @@ function emptyToNull(value: string): string | null {
           </section>
 
           <section class="inventory-section">
-            <h3>Thresholds</h3>
+            <h3>阈值设置</h3>
             <div class="inventory-thresholds">
-               <span>Total lead time</span><strong>{{ selectedPlan.leadTimeDays }} days</strong>
-               <span>Production</span><strong>{{ formatDays(selectedPlan.productionLeadTimeDays) }}</strong>
-               <span>Inbound</span><strong>{{ formatDays(selectedPlan.inboundLeadTimeDays) }}</strong>
-              <span>Safety stock</span><strong>{{ selectedPlan.safetyStockDays }} days</strong>
-              <span>Target stock</span><strong>{{ selectedPlan.targetStockDays }} days</strong>
-              <span>Reorder point</span><strong>{{ formatNumber(selectedPlan.reorderPointUnits) }} units</strong>
-              <span>Supplier</span><strong>{{ selectedPlan.setting?.supplierName ?? "-" }}</strong>
+               <span>总前置期</span><strong>{{ selectedPlan.leadTimeDays }} 天</strong>
+               <span>生产</span><strong>{{ formatDays(selectedPlan.productionLeadTimeDays) }}</strong>
+               <span>入仓</span><strong>{{ formatDays(selectedPlan.inboundLeadTimeDays) }}</strong>
+              <span>安全库存</span><strong>{{ selectedPlan.safetyStockDays }} 天</strong>
+              <span>目标库存</span><strong>{{ selectedPlan.targetStockDays }} 天</strong>
+              <span>补货点</span><strong>{{ formatNumber(selectedPlan.reorderPointUnits) }} 件</strong>
+              <span>供应商</span><strong>{{ selectedPlan.setting?.supplierName ?? "-" }}</strong>
             </div>
           </section>
 
           <section class="inventory-section">
-            <h3>Signals</h3>
-            <div v-if="selectedPlan.issues.length === 0" class="inventory-ok">Inventory is outside reorder and overstock thresholds.</div>
+            <h3>风险信号</h3>
+            <div v-if="selectedPlan.issues.length === 0" class="inventory-ok">当前库存处于补货点与积压阈值之间。</div>
             <article v-for="issue in selectedPlan.issues" :key="issue.type" class="inventory-issue">
               <ElTag :type="issue.priority === 'P0' ? 'danger' : 'warning'" size="small">{{ issue.priority }}</ElTag>
               <div>
@@ -361,12 +361,12 @@ function emptyToNull(value: string): string | null {
           </section>
 
           <section class="inventory-section">
-            <h3>Evidence</h3>
+            <h3>数据证据</h3>
             <div class="inventory-evidence">
               <AlertTriangle :size="16" />
               <div>
                 <strong>{{ selectedPlan.freshness.syncStatus }}</strong>
-                <p>{{ selectedPlan.freshness.dataSource }} · {{ selectedPlan.freshness.lastSyncedAt ?? "not synced" }}</p>
+                <p>{{ selectedPlan.freshness.dataSource }} · {{ selectedPlan.freshness.lastSyncedAt ?? "未同步" }}</p>
               </div>
             </div>
           </section>
@@ -374,26 +374,26 @@ function emptyToNull(value: string): string | null {
       </aside>
     </div>
 
-    <ElDialog v-model="settingDialogOpen" title="Inventory settings" width="640px">
+    <ElDialog v-model="settingDialogOpen" title="库存设置" width="640px">
       <div class="inventory-setting-form">
-         <ElInput v-model.number="settingForm.leadTimeDays" placeholder="Lead time days" />
-         <ElInput v-model.number="settingForm.productionLeadTimeDays" placeholder="Production lead time days" />
-         <ElInput v-model.number="settingForm.inboundLeadTimeDays" placeholder="Inbound lead time days" />
-        <ElInput v-model.number="settingForm.safetyStockDays" placeholder="Safety stock days" />
-        <ElInput v-model.number="settingForm.targetStockDays" placeholder="Target stock days" />
-        <ElInput v-model.number="settingForm.reorderPointUnits" placeholder="Reorder point units" />
-        <ElInput v-model.number="settingForm.minOrderQuantity" placeholder="Minimum order quantity" />
-         <ElInput v-model.number="settingForm.packSize" placeholder="Pack size" />
-         <ElInput v-model.number="settingForm.inTransitUnits" placeholder="In-transit units" />
-         <ElInput v-model.number="settingForm.localWarehouseUnits" placeholder="Local warehouse units" />
-         <ElInput v-model="settingForm.expectedArrivalDate" type="date" placeholder="Expected arrival date" />
-         <ElInput v-model="settingForm.supplierName" class="wide" placeholder="Supplier name" />
+         <ElInput v-model.number="settingForm.leadTimeDays" placeholder="前置期天数" />
+         <ElInput v-model.number="settingForm.productionLeadTimeDays" placeholder="生产前置期天数" />
+         <ElInput v-model.number="settingForm.inboundLeadTimeDays" placeholder="入仓前置期天数" />
+        <ElInput v-model.number="settingForm.safetyStockDays" placeholder="安全库存天数" />
+        <ElInput v-model.number="settingForm.targetStockDays" placeholder="目标库存天数" />
+        <ElInput v-model.number="settingForm.reorderPointUnits" placeholder="补货点数量" />
+        <ElInput v-model.number="settingForm.minOrderQuantity" placeholder="最小起订量" />
+         <ElInput v-model.number="settingForm.packSize" placeholder="装箱数" />
+         <ElInput v-model.number="settingForm.inTransitUnits" placeholder="在途数量" />
+         <ElInput v-model.number="settingForm.localWarehouseUnits" placeholder="本地仓数量" />
+         <ElInput v-model="settingForm.expectedArrivalDate" type="date" placeholder="预计到货日期" />
+         <ElInput v-model="settingForm.supplierName" class="wide" placeholder="供应商名称" />
       </div>
       <template #footer>
-        <ElButton @click="settingDialogOpen = false">Cancel</ElButton>
+        <ElButton @click="settingDialogOpen = false">取消</ElButton>
         <ElButton type="primary" :loading="saving" @click="submitSetting">
           <template #icon><Save :size="14" /></template>
-          Save settings
+          保存设置
         </ElButton>
       </template>
     </ElDialog>

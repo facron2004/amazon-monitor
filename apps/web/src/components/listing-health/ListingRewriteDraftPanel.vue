@@ -22,7 +22,7 @@ async function copyDraft(): Promise<void> {
   <section class="listing-rewrite">
     <header class="listing-rewrite__header">
       <div>
-        <p class="eyebrow">Approval-gated draft</p>
+        <p class="eyebrow">需审批的草案</p>
         <h3>Listing 改写草案</h3>
       </div>
       <div class="listing-rewrite__actions">

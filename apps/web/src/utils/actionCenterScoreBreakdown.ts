@@ -3,6 +3,7 @@ import {
   type ActionScoreDriverFilter,
   type InsightEvent
 } from "@amazon-monitor/shared";
+import { chartPalette } from "./chartTheme";
 
 export { isActionScoreDriverMatch };
 export type { ActionScoreDriverFilter };
@@ -32,11 +33,11 @@ export interface ActionScoreCompositionRow {
 }
 
 export const actionScoreAxes: Array<Omit<ActionScoreBreakdownRow, "value" | "percent">> = [
-  { key: "rankingScore", label: "排名动能", max: 35, color: "#2563eb" },
-  { key: "productScore", label: "商品机会", max: 25, color: "#0f766e" },
-  { key: "promoScore", label: "活动/价格", max: 20, color: "#f97316" },
-  { key: "brandScore", label: "品牌矩阵", max: 15, color: "#7c3aed" },
-  { key: "riskScore", label: "核心风险", max: 15, color: "#dc2626" }
+  { key: "rankingScore", label: "排名动能", max: 35, color: chartPalette.blue },
+  { key: "productScore", label: "商品机会", max: 25, color: chartPalette.greenDeep },
+  { key: "promoScore", label: "活动/价格", max: 20, color: chartPalette.orange },
+  { key: "brandScore", label: "品牌矩阵", max: 15, color: chartPalette.purple },
+  { key: "riskScore", label: "核心风险", max: 15, color: chartPalette.red }
 ];
 
 export const actionScoreDriverLabels: Record<ActionScoreDriverFilter, string> = Object.fromEntries(

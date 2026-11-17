@@ -30,6 +30,7 @@ const share = (value: number | null) => value === null ? "未知（空分母）"
     <p v-if="saveMessage" role="status">{{ saveMessage }}</p>
     <template v-if="result">
       <p role="status">VOC 分析：{{ result.analysisStatus }} · {{ result.sourceType === 'synthetic' ? 'SYNTHETIC 合成数据' : '授权导入样本' }}</p>
+      <button type="button" @click="store.investigateWithAgent()">交由 Agent 结合 VOC 调查</button>
       <p>方法：{{ result.labeling.method }} · 模型状态：{{ result.labeling.modelStatus }} · 核对时间：{{ result.generatedAt }}</p>
       <p>本期 {{ result.periods.current.from }} 至 {{ result.periods.current.to }}：Review {{ result.periods.current.review.eligibleDocumentCount }} 条 / QA {{ result.periods.current.qa.eligibleDocumentCount }} 条独立原文。</p>
       <p>比较期 {{ result.periods.previous.from }} 至 {{ result.periods.previous.to }}：Review {{ result.periods.previous.review.eligibleDocumentCount }} 条 / QA {{ result.periods.previous.qa.eligibleDocumentCount }} 条独立原文。</p>

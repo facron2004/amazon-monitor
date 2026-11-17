@@ -102,7 +102,7 @@ function checkType(status: string | undefined): "success" | "warning" | "danger"
   <section class="agent-os-intelligence panel" aria-label="Agent OS 智能闭环">
     <header class="agent-os-intelligence__header">
       <div>
-        <p class="eyebrow"><GitBranch :size="14" /> Intelligence Loop</p>
+        <p class="eyebrow"><GitBranch :size="14" /> 智能闭环</p>
         <h3>机会 → 决策 → 实验</h3>
         <p>以下内容全部来自 Agent OS Intelligence API；没有数据时保持空态。</p>
       </div>
@@ -179,7 +179,7 @@ function checkType(status: string | undefined): "success" | "warning" | "danger"
 
     <section class="agent-os-quality">
       <header>
-        <div><p class="eyebrow"><Database :size="13" /> Evidence Gate</p><h4>数据质量</h4></div>
+        <div><p class="eyebrow"><Database :size="13" /> 证据闸门</p><h4>数据质量</h4></div>
         <ElTag v-if="qualityReport" size="small" effect="light" :type="qualityType(qualityReport.status)">
           {{ qualityLabel(qualityReport.status) }}
         </ElTag>

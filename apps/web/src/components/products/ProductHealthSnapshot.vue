@@ -190,7 +190,7 @@ function stateLabel(state: string): string {
       <div v-if="operations.competitors.length" class="table-wrap compact-scroll product-competitor-table">
         <table>
           <thead>
-            <tr><th>竞品</th><th>价格</th><th>排名</th><th>Review</th><th>活动</th></tr>
+            <tr><th>竞品</th><th>价格</th><th>排名</th><th>Review 数</th><th>活动</th></tr>
           </thead>
           <tbody>
             <tr v-for="item in operations.competitors" :key="item.id">

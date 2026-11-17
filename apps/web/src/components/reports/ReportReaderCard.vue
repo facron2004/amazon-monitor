@@ -39,7 +39,7 @@ const emit = defineEmits<{
           @click="emit('requestReportWriter')"
         >
           <Sparkles :size="15" />
-          <span>Report Writer</span>
+          <span>AI 生成报告</span>
         </ElButton>
         <ElButton type="primary" :disabled="aiDisabled" @click="emit('requestAiSummary')">
           <RefreshCw :size="15" />

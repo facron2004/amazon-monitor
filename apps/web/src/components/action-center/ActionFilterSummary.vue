@@ -47,21 +47,21 @@ function clearAll(): void {
     <div class="filter-summary-title">
       <SlidersHorizontal :size="16" />
       <div>
-        <strong>Action scope</strong>
+        <strong>行动范围</strong>
         <ElTag :type="summary.scopeTone" effect="light" round>{{ summary.scopeLabel }}</ElTag>
       </div>
     </div>
 
     <div class="filter-summary-metrics">
-      <ElStatistic title="Visible events" :value="summary.visibleCount" />
-      <ElStatistic title="ASIN cases" :value="summary.asinCaseCount" />
+      <ElStatistic title="可见事件" :value="summary.visibleCount" />
+      <ElStatistic title="ASIN 案例" :value="summary.asinCaseCount" />
       <div class="filter-depth">
-        <span>Active filters</span>
+        <span>当前筛选</span>
         <strong>{{ summary.activeFilterCount }}</strong>
         <ElProgress :percentage="summary.filterDepthPercent" :show-text="false" />
       </div>
       <div class="filter-depth">
-        <span>Events / case</span>
+        <span>事件 / 案例</span>
         <strong>{{ summary.eventsPerCase }}</strong>
         <small>{{ summary.asinCaseCount ? "Grouped pressure" : "No matching cases" }}</small>
       </div>
@@ -80,7 +80,7 @@ function clearAll(): void {
       </ElTag>
       <ElButton link type="primary" @click="clearAll">
         <FilterX :size="14" />
-        <span>Clear all</span>
+        <span>清除全部</span>
       </ElButton>
     </div>
   </section>

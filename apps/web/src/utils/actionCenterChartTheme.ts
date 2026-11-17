@@ -1,17 +1,17 @@
 import type { ActionCenterSeries } from "./actionCenterChartTypes";
+import { chartNeutral, chartTooltipChrome } from "./chartTheme";
 
 export const chartTextStyle = {
-  color: "#475569",
+  color: chartNeutral.labelSecondary,
   fontFamily: "Noto Sans SC, Microsoft YaHei, sans-serif",
 };
 
 export const actionChartTooltip = {
-  backgroundColor: "rgba(255, 255, 255, 0.96)",
-  borderColor: "#dbe4f0",
+  backgroundColor: chartTooltipChrome.background,
+  borderColor: chartNeutral.separator,
   borderWidth: 1,
-  textStyle: { color: "#0f172a" },
-  extraCssText:
-    "box-shadow: 0 18px 36px rgba(15, 23, 42, 0.12); border-radius: 12px;",
+  textStyle: { color: chartNeutral.label },
+  extraCssText: chartTooltipChrome.shadow,
 };
 
 export function formatCompactAxisValue(value: number | string): string {

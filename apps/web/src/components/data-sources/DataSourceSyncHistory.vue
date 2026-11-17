@@ -43,17 +43,17 @@ watch(() => props.sourceId, (id) => void store.fetchSyncRuns(id), { immediate: t
   <section class="data-source-section data-source-runs">
     <div class="data-source-runs__head">
       <div>
-        <h3>Sync history</h3>
-        <p>Recent ingestion outcomes and row-level impact.</p>
+        <h3>同步历史</h3>
+        <p>近期入库结果与行级影响。</p>
       </div>
-      <ElButton circle text title="Refresh sync history" :loading="runsLoading" @click="store.fetchSyncRuns(sourceId)">
+      <ElButton circle text title="刷新同步历史" :loading="runsLoading" @click="store.fetchSyncRuns(sourceId)">
         <RefreshCw :size="14" />
       </ElButton>
     </div>
 
     <p v-if="runsError" class="data-source-runs__error">{{ runsError }}</p>
     <p v-else-if="!runsLoading && !runs.length" class="data-source-runs__empty">
-      No sync runs yet. Use an import action above to create the first record.
+      暂无同步记录。使用上方的导入操作创建首条记录。
     </p>
     <div v-else class="data-source-runs__list">
       <article v-for="run in runs" :key="run.id" class="data-source-run">
@@ -77,7 +77,7 @@ watch(() => props.sourceId, (id) => void store.fetchSyncRuns(id), { immediate: t
           <span v-if="run.errorCode">[{{ run.errorCode }}] </span>{{ run.errorSummary }}
         </p>
         <p v-if="run.status === 'failed' || run.status === 'partial'" class="data-source-run__retry">
-          Use the matching import action above to retry.
+          使用上方对应的导入操作重试。
         </p>
       </article>
     </div>

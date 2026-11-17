@@ -138,7 +138,7 @@ function changeLabel(type: CategorySnapshotDiffType): string {
             <th>排名</th>
             <th>价格</th>
             <th>Coupon / Deal</th>
-            <th>Reviews</th>
+            <th>Review 数</th>
           </tr>
         </thead>
         <tbody>

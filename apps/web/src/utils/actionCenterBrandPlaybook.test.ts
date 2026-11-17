@@ -115,12 +115,12 @@ describe("action center brand playbook tactics", () => {
 
   it("builds an activity mix from existing brand evidence", () => {
     expect(getBrandPlaybookActivityMix(makeProfile())).toEqual([
-      { key: "rankSurge", label: "排名上升", value: 5, percent: 28, color: "#2563eb" },
-      { key: "priceDrop", label: "价格下探", value: 4, percent: 22, color: "#f97316" },
-      { key: "coupon", label: "Coupon", value: 3, percent: 17, color: "#7c3aed" },
-      { key: "brandMatrix", label: "品牌矩阵", value: 3, percent: 17, color: "#db2777" },
-      { key: "deal", label: "Deal", value: 2, percent: 11, color: "#0f766e" },
-      { key: "reviewGrowth", label: "Review 增长", value: 1, percent: 5, color: "#64748b" }
+      { key: "rankSurge", label: "排名上升", value: 5, percent: 28, color: "#0071e3" },
+      { key: "priceDrop", label: "价格下探", value: 4, percent: 22, color: "#ff9f0a" },
+      { key: "coupon", label: "Coupon", value: 3, percent: 17, color: "#af52de" },
+      { key: "brandMatrix", label: "品牌矩阵", value: 3, percent: 17, color: "#ff2d55" },
+      { key: "deal", label: "Deal", value: 2, percent: 11, color: "#248a3c" },
+      { key: "reviewGrowth", label: "Review 增长", value: 1, percent: 5, color: "#6e6e73" }
     ]);
   });
 

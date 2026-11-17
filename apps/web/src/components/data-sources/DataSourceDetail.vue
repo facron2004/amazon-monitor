@@ -27,7 +27,7 @@ const emit = defineEmits<{
   <aside class="panel data-source-detail">
     <div v-if="!source" class="empty-state">
       <Database :size="28" />
-      <p>Select a data source to review its sync contract.</p>
+      <p>选择一个数据源查看其同步约定。</p>
     </div>
     <template v-else>
       <div class="panel-head">
@@ -37,31 +37,31 @@ const emit = defineEmits<{
         </div>
         <ElButton size="small" type="primary" :disabled="!canEdit" @click="emit('edit', source)">
           <template #icon><Save :size="12" /></template>
-          Edit
+          编辑
         </ElButton>
       </div>
 
       <section class="data-source-detail-grid">
         <div>
-          <span>Status</span>
+          <span>状态</span>
           <strong>{{ dataSourceStatusLabels[source.status] }}</strong>
         </div>
         <div>
-          <span>Sync</span>
+          <span>同步</span>
           <ElTag size="small" :type="dataSourceSyncType(source.syncStatus)">{{ source.syncStatus }}</ElTag>
         </div>
         <div>
-          <span>Marketplace</span>
+          <span>站点</span>
           <strong>{{ source.marketplace || "Global" }}</strong>
         </div>
         <div>
-          <span>Owner</span>
+          <span>负责人</span>
           <strong>{{ source.ownerId ?? "Unassigned" }}</strong>
         </div>
       </section>
 
       <section class="data-source-section">
-        <h3>Freshness</h3>
+        <h3>数据新鲜度</h3>
         <ul>
           <li>Last synced: {{ dataSourceTimeText(source.lastSyncedAt) }}</li>
           <li>Last success: {{ dataSourceTimeText(source.lastSuccessAt) }}</li>
@@ -75,7 +75,7 @@ const emit = defineEmits<{
       </section>
 
       <section class="data-source-section">
-        <h3>Operating note</h3>
+        <h3>运维说明</h3>
         <p>{{ source.notes || "No note yet." }}</p>
       </section>
 
@@ -103,7 +103,7 @@ const emit = defineEmits<{
       />
 
       <section class="data-source-section">
-        <h3>Approval boundary</h3>
+        <h3>审批边界</h3>
         <p>
           CSV imports update product facts, daily metrics, and Ads performance evidence. Pricing,
           budget, Listing, and inventory write actions remain task-based and approval-gated.

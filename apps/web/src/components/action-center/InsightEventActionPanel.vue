@@ -110,7 +110,7 @@ function updateWatchLevel(value: unknown): void {
   <section class="action-panel">
     <div class="action-panel-head">
       <div>
-        <span>Action loop</span>
+        <span>行动闭环</span>
         <h3>跟进与复盘</h3>
       </div>
       <ElButton size="small" plain :disabled="!canWrite" @click="emit('watch', event.id)">
@@ -135,7 +135,7 @@ function updateWatchLevel(value: unknown): void {
         <span>负责人</span>
         <ElInput
           :model-value="assigneeDraft"
-          placeholder="Owner name"
+          placeholder="负责人"
           maxlength="120"
           clearable
           :disabled="!canWrite"

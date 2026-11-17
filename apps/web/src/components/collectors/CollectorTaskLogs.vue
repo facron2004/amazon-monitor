@@ -12,7 +12,7 @@ const { logs, logsTotal, logsLimit, logsCurrentPage, loading, logsLoading } = st
   <section class="panel collector-table-panel">
     <header class="collector-section-head">
       <div>
-        <p class="eyebrow">Execution</p>
+        <p class="eyebrow">执行明细</p>
         <h3>执行明细</h3>
       </div>
       <span>第 {{ logsCurrentPage }} 页 · 共 {{ logsTotal }} 条执行明细</span>

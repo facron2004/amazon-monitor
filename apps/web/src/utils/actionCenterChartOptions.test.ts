@@ -607,7 +607,7 @@ describe("action center chart options", () => {
         matrixSurgeCount: 0,
         matrixDropCount: 1,
         brandTop100ShareChange: -0.1,
-        itemStyle: { color: "#dc2626" }
+        itemStyle: { color: "#ff3b30" }
       },
       {
         name: "Acme",
@@ -615,7 +615,7 @@ describe("action center chart options", () => {
         matrixSurgeCount: 1,
         matrixDropCount: 1,
         brandTop100ShareChange: -0.4,
-        itemStyle: { color: "#dc2626" }
+        itemStyle: { color: "#ff3b30" }
       }
     ]);
   });

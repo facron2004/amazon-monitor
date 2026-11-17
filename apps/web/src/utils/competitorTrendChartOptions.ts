@@ -1,5 +1,6 @@
 import type { ProductActivityCalendar, ProductActivityCalendarDay } from "@amazon-monitor/shared";
 import { bestDayPrice } from "./formatters-product";
+import { chartPalette, chartNeutral, chartSurface, chartTooltipChrome } from "./chartTheme";
 
 function firstValue(values: Array<number | null | undefined>): number | null {
   return values.find((value): value is number => value !== null && value !== undefined) ?? null;
@@ -26,11 +27,11 @@ export function buildCompetitorTrendChartOption(calendar: ProductActivityCalenda
   const days = [...calendar.days].sort((left, right) => left.date.localeCompare(right.date));
   const dates = days.map((day) => day.date);
   const axisLabel = {
-    color: "#64748b",
+    color: chartNeutral.labelSecondary,
     fontFamily: "Inter, Noto Sans SC, sans-serif",
     fontSize: 11
   };
-  const splitLine = { lineStyle: { color: "#e8edf3", type: "dashed" } };
+  const splitLine = { lineStyle: { color: chartNeutral.separatorSoft, type: "dashed" } };
 
   return {
     aria: {
@@ -38,14 +39,14 @@ export function buildCompetitorTrendChartOption(calendar: ProductActivityCalenda
       description: `${calendar.asin} 近 ${days.length} 天价格、Review、类目排名与 BSR 趋势`
     },
     animationDuration: 360,
-    color: ["#0071e3", "#14b8a6", "#f59e0b", "#e11d48"],
+    color: [chartPalette.blue, chartPalette.teal, chartPalette.orange, chartPalette.pink],
     tooltip: {
       trigger: "axis",
-      backgroundColor: "rgba(255, 255, 255, 0.98)",
-      borderColor: "#dbe3ec",
+      backgroundColor: chartSurface.translucentStrong,
+      borderColor: chartNeutral.separator,
       borderWidth: 1,
-      textStyle: { color: "#1d1d1f" },
-      extraCssText: "box-shadow: 0 12px 30px rgba(15, 23, 42, 0.12); border-radius: 8px;"
+      textStyle: { color: chartNeutral.label },
+      extraCssText: chartTooltipChrome.shadow
     },
     legend: [
       {
@@ -79,7 +80,7 @@ export function buildCompetitorTrendChartOption(calendar: ProductActivityCalenda
         boundaryGap: false,
         axisLabel: { show: false },
         axisTick: { show: false },
-        axisLine: { lineStyle: { color: "#d7dee8" } }
+        axisLine: { lineStyle: { color: chartNeutral.separator } }
       },
       {
         type: "category",
@@ -88,7 +89,7 @@ export function buildCompetitorTrendChartOption(calendar: ProductActivityCalenda
         boundaryGap: false,
         axisLabel: { ...axisLabel, formatter: (value: string) => value.slice(5) },
         axisTick: { show: false },
-        axisLine: { lineStyle: { color: "#d7dee8" } }
+        axisLine: { lineStyle: { color: chartNeutral.separator } }
       }
     ],
     yAxis: [

@@ -132,18 +132,18 @@ async function filePayload(file: File): Promise<DataSourceImportPayload> {
 <template>
   <section class="data-source-section data-source-import">
     <div class="data-source-import-title">
-      <h3>File imports</h3>
-      <p>Route source reports into the matching operations workflow.</p>
+      <h3>文件导入</h3>
+      <p>把源站报表接入对应的运营工作流。</p>
     </div>
 
     <article class="data-source-import-option">
       <div>
-        <strong>Product operations</strong>
-        <p>Owned SKU identity, sales, traffic, inventory, and daily health metrics.</p>
-        <span>CSV/XLSX required: sku, asin, title, date<span v-if="!source.marketplace">, marketplace</span></span>
+        <strong>商品运营</strong>
+        <p>自营 SKU 身份、销售、流量、库存与每日健康指标。</p>
+        <span>CSV/XLSX 必填字段：sku、asin、title、date<span v-if="!source.marketplace">, marketplace</span></span>
         <div class="data-source-import-policy">
           <ElCheckbox v-model="allowSpApiOverride" :disabled="!canRun || importingKind !== null">
-            Allow SP-API sales override
+            允许 SP-API 销售数据覆盖
           </ElCheckbox>
           <ElInput
             v-if="allowSpApiOverride"
@@ -151,14 +151,14 @@ async function filePayload(file: File): Promise<DataSourceImportPayload> {
             size="small"
             maxlength="500"
             show-word-limit
-            placeholder="Required audit reason"
+            placeholder="必填的审计原因"
             :disabled="!canRun || importingKind !== null"
           />
           <ElCheckbox v-if="allowSpApiOverride" v-model="restoreOnSpApiSuccess" :disabled="!canRun || importingKind !== null">
-            Restore fields after a newer SP-API fact
+            在更新鲜的 SP-API 事实之后恢复字段
           </ElCheckbox>
           <small v-if="allowSpApiOverride" class="data-source-import-policy-help">
-            Keeps the file override until a newer successful SP-API fact is available.
+            在出现更新的成功 SP-API 事实前保留文件覆盖。
           </small>
         </div>
       </div>
@@ -169,7 +169,7 @@ async function filePayload(file: File): Promise<DataSourceImportPayload> {
         @click="chooseFile('products')"
       >
         <template #icon><Upload :size="14" /></template>
-        Import products
+        导入商品
       </ElButton>
       <input
         ref="productInput"
@@ -182,9 +182,9 @@ async function filePayload(file: File): Promise<DataSourceImportPayload> {
 
     <article class="data-source-import-option">
       <div>
-        <strong>Inventory & purchasing</strong>
-        <p>Production and inbound lead times, in-transit stock, local stock, MOQ, and expected arrival.</p>
-        <span>CSV/XLSX required: sku<span v-if="!source.marketplace">, marketplace</span>, plus at least one planning field.</span>
+        <strong>库存与采购</strong>
+        <p>生产与入仓前置期、在途库存、本地库存、MOQ 与预计到货。</p>
+        <span>CSV/XLSX 必填字段：sku<span v-if="!source.marketplace">, marketplace</span>，并至少包含一个规划字段。</span>
       </div>
       <ElButton
         :loading="importingKind === 'inventory'"
@@ -192,7 +192,7 @@ async function filePayload(file: File): Promise<DataSourceImportPayload> {
         @click="chooseFile('inventory')"
       >
         <template #icon><Warehouse :size="14" /></template>
-        Import inventory
+        导入库存
       </ElButton>
       <input
         ref="inventoryInput"
@@ -205,9 +205,9 @@ async function filePayload(file: File): Promise<DataSourceImportPayload> {
 
     <article class="data-source-import-option">
       <div>
-        <strong>Cost assumptions</strong>
-        <p>Purchase, inbound, FBA, storage, return-loss, Deal fee, and margin guardrails.</p>
-        <span>CSV/XLSX required: sku<span v-if="!source.marketplace">, marketplace</span>, plus at least one cost field.</span>
+        <strong>成本假设</strong>
+        <p>采购、入仓、FBA、仓储、退货损耗、Deal 费与毛利安全线。</p>
+        <span>CSV/XLSX 必填字段：sku<span v-if="!source.marketplace">, marketplace</span>，并至少包含一个成本字段。</span>
       </div>
       <ElButton
         :loading="importingKind === 'costs'"
@@ -215,7 +215,7 @@ async function filePayload(file: File): Promise<DataSourceImportPayload> {
         @click="chooseFile('costs')"
       >
         <template #icon><CircleDollarSign :size="14" /></template>
-        Import costs
+        导入成本
       </ElButton>
       <input
         ref="costInput"
@@ -228,9 +228,9 @@ async function filePayload(file: File): Promise<DataSourceImportPayload> {
 
     <article class="data-source-import-option">
       <div>
-        <strong>Ads performance</strong>
-        <p>Campaign, targeting, traffic, spend, sales, conversion, and efficiency metrics.</p>
-        <span>CSV/XLSX required: date, campaignId, campaignName. Optional: sku, marketplace.</span>
+        <strong>广告表现</strong>
+        <p>广告活动、投放、流量、花费、销售、转化与效率指标。</p>
+        <span>CSV/XLSX 必填：date、campaignId、campaignName。可选：sku、marketplace。</span>
       </div>
       <ElButton
         :loading="importingKind === 'ads'"
@@ -238,7 +238,7 @@ async function filePayload(file: File): Promise<DataSourceImportPayload> {
         @click="chooseFile('ads')"
       >
         <template #icon><FileSpreadsheet :size="14" /></template>
-        Import Ads
+        导入广告
       </ElButton>
       <input
         ref="adsInput"
@@ -250,11 +250,11 @@ async function filePayload(file: File): Promise<DataSourceImportPayload> {
     </article>
 
     <div v-if="result" class="data-source-import-result">
-      <div><span>Rows</span><strong>{{ result.totalRows }}</strong></div>
-      <div><span>Imported</span><strong>{{ result.importedRows }}</strong></div>
-      <div><span>Created</span><strong>{{ result.createdRows }}</strong></div>
-      <div><span>Updated</span><strong>{{ result.updatedRows }}</strong></div>
-      <div><span>Failed</span><strong>{{ result.failedRows }}</strong></div>
+      <div><span>行数</span><strong>{{ result.totalRows }}</strong></div>
+      <div><span>已导入</span><strong>{{ result.importedRows }}</strong></div>
+      <div><span>新建</span><strong>{{ result.createdRows }}</strong></div>
+      <div><span>更新</span><strong>{{ result.updatedRows }}</strong></div>
+      <div><span>失败</span><strong>{{ result.failedRows }}</strong></div>
     </div>
     <ul v-if="result?.errors.length" class="data-source-import-errors">
       <li v-for="item in result.errors" :key="`${item.row}-${item.message}`">

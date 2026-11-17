@@ -162,11 +162,11 @@ function marketplaceCode(value: string): string | null {
         </div>
       </div>
       <div class="sp-api-panel__form">
-        <label><span>Region</span><ElSelect v-model="form.region" :disabled="!canManageDataSources"><ElOption label="North America" value="NA" /><ElOption label="Europe" value="EU" /><ElOption label="Far East" value="FE" /></ElSelect></label>
-        <label><span>Commerce stores</span><ElSelect v-model="form.commerceStoreIds" multiple collapse-tags :disabled="!canManageDataSources"><ElOption v-for="item in stores" :key="item.id" :label="`${item.name} · ${item.marketplace}`" :value="item.id" /></ElSelect></label>
-        <label><span>LWA client ID</span><ElInput v-model="form.lwaClientId" autocomplete="off" :disabled="!canManageDataSources" /></label>
-        <label><span>LWA client secret</span><ElInput v-model="form.lwaClientSecret" type="password" show-password autocomplete="new-password" :disabled="!canManageDataSources" /></label>
-        <label class="sp-api-panel__wide"><span>LWA refresh token</span><ElInput v-model="form.lwaRefreshToken" type="password" show-password autocomplete="new-password" :disabled="!canManageDataSources" /></label>
+        <label><span>区域</span><ElSelect v-model="form.region" :disabled="!canManageDataSources"><ElOption label="North America" value="NA" /><ElOption label="Europe" value="EU" /><ElOption label="Far East" value="FE" /></ElSelect></label>
+        <label><span>商城店铺</span><ElSelect v-model="form.commerceStoreIds" multiple collapse-tags :disabled="!canManageDataSources"><ElOption v-for="item in stores" :key="item.id" :label="`${item.name} · ${item.marketplace}`" :value="item.id" /></ElSelect></label>
+        <label><span>LWA 客户端 ID</span><ElInput v-model="form.lwaClientId" autocomplete="off" :disabled="!canManageDataSources" /></label>
+        <label><span>LWA 客户端密钥</span><ElInput v-model="form.lwaClientSecret" type="password" show-password autocomplete="new-password" :disabled="!canManageDataSources" /></label>
+        <label class="sp-api-panel__wide"><span>LWA 刷新令牌</span><ElInput v-model="form.lwaRefreshToken" type="password" show-password autocomplete="new-password" :disabled="!canManageDataSources" /></label>
       </div>
       <div class="sp-api-panel__actions">
         <ElButton type="primary" :disabled="!connectorEnabled || !canManageDataSources || !form.commerceStoreIds.length || !form.lwaClientId || !form.lwaClientSecret || !form.lwaRefreshToken" :loading="spApiSaving" @click="saveCredentials"><ShieldCheck :size="14" />保存凭据</ElButton>

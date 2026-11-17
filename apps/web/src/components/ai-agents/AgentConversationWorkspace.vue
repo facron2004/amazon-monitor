@@ -60,9 +60,11 @@ async function submit(): Promise<void> {
   if (!text) return;
   const normalizedAsin = asin.value.trim().toUpperCase();
   const reviewText = /差评|痛点|\bvoc\b|\bq\s*&?\s*a\b|评论.*(?:正文|文本|内容|主题|情感|原因)|review.*(?:text|theme|sentiment|reason|complaint)/iu.test(text);
-  const datasets = reviewText ? ["review_text"] as const : normalizedAsin
-    ? ["keyword", "price", "promotion", "review", "listing"] as const
-    : ["category"] as const;
+  const datasets = reviewText
+    ? (normalizedAsin && categoryId.value ? ["review_text", "category", "keyword", "price", "promotion", "review", "listing"] as const : ["review_text"] as const)
+    : normalizedAsin
+      ? ["keyword", "price", "promotion", "review", "listing"] as const
+      : ["category"] as const;
   await store.startRun({
     input: text,
     ...(taskType.value !== "auto" ? { taskType: taskType.value } : {}),
@@ -142,7 +144,7 @@ onMounted(() => {
     <aside class="agent-cockpit__rail panel">
       <div class="agent-cockpit__rail-head">
         <div>
-          <p class="eyebrow">Sessions</p>
+          <p class="eyebrow">会话</p>
           <h3>运营对话</h3>
         </div>
         <ElButton circle :icon="Plus" aria-label="新建会话" @click="store.createSession()" />
@@ -244,7 +246,7 @@ onMounted(() => {
           </ElSelect>
           <ElInput v-model.number="categoryId" type="number" placeholder="类目 ID（ASIN 趋势和对比必填）" />
           <ElInput v-model="asin" maxlength="10" placeholder="ASIN（可选）" />
-          <ElInput v-model="marketplace" placeholder="Marketplace" />
+          <ElInput v-model="marketplace" placeholder="站点" />
           <ElSelect v-model="reviewSourceType" aria-label="评论数据来源">
             <ElOption label="已授权评论" value="authorized_import" />
             <ElOption label="合成评论（开发）" value="synthetic" />
@@ -261,7 +263,7 @@ onMounted(() => {
     <aside class="agent-cockpit__evidence panel">
       <header>
         <div>
-          <p class="eyebrow">Run Ledger</p>
+          <p class="eyebrow">运行台账</p>
           <h3>步骤与审批</h3>
         </div>
         <div class="agent-ledger-actions">

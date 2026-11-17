@@ -2,6 +2,7 @@ import { ref, watch } from "vue";
 import { defineStore } from "pinia";
 import type { ReviewInsightResult, ReviewIssueAnnotation, ReviewIssueCode, ReviewIssuePolarity } from "@amazon-monitor/shared";
 import { reviewInsightsApi } from "../api-review-insights";
+import { useAgentWorkspaceStore } from "./agentWorkspace";
 import { useReviewDocumentsStore } from "./reviewDocuments";
 import { useSessionStore } from "./session";
 
@@ -80,6 +81,24 @@ export const useReviewInsightsStore = defineStore("reviewInsights", () => {
     finally { saving.value = false; }
   }
 
+  async function investigateWithAgent(): Promise<void> {
+    const current = result.value;
+    if (!current) return;
+    const workspace = useAgentWorkspaceStore();
+    await workspace.startRun({
+      input: `结合 VOC 问题标签与评论证据调查 ${current.sourceScope.marketplace} ASIN ${current.sourceScope.asins.join("、")}（区间 ${current.periods.current.from} 至 ${current.periods.current.to}），区分已核验事实与跨源假设。`,
+      taskType: "investigation",
+      freshness: {
+        datasets: ["review_text"],
+        asin: current.sourceScope.asins[0],
+        marketplace: current.sourceScope.marketplace,
+        reviewSourceType: current.sourceType,
+        from: current.periods.current.from,
+        to: current.periods.current.to,
+      },
+    });
+  }
+
   return { result, analyzing, error, comparisonFrom, comparisonTo, maxRating, selectedAnnotation, evidenceLoading,
-    manualDocument, manualIssue, manualPolarity, manualQuote, saving, saveMessage, analyze, loadAnnotation, beginManualAnnotation, saveAnnotation };
+    manualDocument, manualIssue, manualPolarity, manualQuote, saving, saveMessage, analyze, loadAnnotation, beginManualAnnotation, saveAnnotation, investigateWithAgent };
 });

@@ -45,28 +45,30 @@ const emit = defineEmits<{
   justify-content: space-between;
 }
 
-.action-center-head span {
-  color: #64748b;
+.action-center-head > div:first-child span {
+  color: var(--text-secondary);
   display: block;
   font-size: 12px;
 }
 
 .action-center-head h2 {
-  color: #0f172a;
+  color: var(--text-primary);
   font-size: 26px;
+  font-weight: 680;
+  letter-spacing: -0.026em;
   line-height: 1.2;
   margin: 3px 0 0;
 }
 
 .action-center-head p {
-  color: #64748b;
+  color: var(--text-secondary);
   margin: 6px 0 0;
 }
 
 button {
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
-  border-radius: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
   cursor: pointer;
   font: inherit;
   padding: 8px 10px;
@@ -79,10 +81,18 @@ button:disabled {
 
 .primary {
   align-items: center;
-  background: #0f172a;
+  background: var(--color-primary);
+  border-color: transparent;
   color: #ffffff;
   display: inline-flex;
   gap: 8px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 113, 227, 0.2);
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--color-primary-hover);
+  border-color: transparent;
+  color: #ffffff;
 }
 
 .secondary {

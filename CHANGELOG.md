@@ -16,6 +16,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-11-17
+
+### Added
+
+- **Apple 风格设计体系**：新增 `styles/apple-theme.css` 全局皮肤层（毛玻璃侧栏与顶栏、18px 圆角卡片、发丝线分隔、聚焦环与 reduced-motion 适配），`styles/base.css` 重建为令牌单一真源（中性灰阶、Apple 蓝、连续圆角 6–28px、Apple 缓动）。
+- **图表配色单一真源**：新增 `utils/chartTheme.ts`，15 个图表工具模块统一走 `chartPalette` / `chartNeutral` / `chartSurface` / `chartGradient` / `chartTooltipChrome`，清除 157 处硬编码色值与 Tailwind 系渐变阴影，橙色与 CSS 令牌对齐为 `#ff9f0a`。
+- **设计系统契约测试**：新增 `styles/appleTheme.test.ts` 与 `utils/chartTheme.test.ts`，锁定令牌值、样式层加载顺序、按钮文字可读性规则、残留类名与图表配色纪律。
+- **前端视觉审计工具**：`npm run audit:web-visual` 对库快照起 API、遍历 22 个视图，审计表格单元格溢出与按钮文字对比度（低于 2.5 报警），有发现即退出码 1；`--only <viewKey>` 可单视图复审。
+
+### Changed
+
+- **界面中文化**：利润、库存、Listing 健康、广告工作流、评论 VOC、数据源、规则中心等整屏视图，以及运营行动中心、Agent 运行、采集中心、类目看板等子面板完成汉化；ASIN / BSR / ACOS / Deal / VOC / SOP 与 Agent OS 概念词按领域惯例保留英文。
+- **Apple 视觉规范落地**：全局圆角统一为 10 / 14 / 18px 三档，表格、表单、徽章、滚动条、选中态与聚焦环按 Apple 规范重调，Element Plus 组件变量同步覆盖。
+- **死代码清理**：删除 `hero-chip`、`topbar-stat*`、`metric-icon`、`metric--*`、`topbar-date` 等 20 余条无组件引用的样式规则。
+
+### Fixed
+
+- **表格布局**：竞品池表格 fixed 布局补齐 7 列显式宽度并设 `min-width: 996px`，BSR 看板首列扩至 88px，操作列按钮间距压到 4px 并扩至 140px，修复列塌陷、文字溢出与圆形图标按钮越界 12px。
+- **主色被覆盖**：`--color-primary` 曾被后置 `:root` 覆盖为 `#0866d9`，皮肤层重声明整套 legacy 令牌后恢复 `#0071e3`。
+- **按钮文字可读性**：修复容器样式污染按钮文字（面板头、数据源工具栏、店铺账号区）与 Element Plus 禁用态主按钮浅蓝底白字；行动中心「生成洞察」按钮恢复蓝底白字。
+- **长文本与窄屏**：报告视图「下一步」列改为块级省略，窄屏工具栏改为堆叠布局，修复移动端标题逐字竖排。
+
 ## [1.2.0] - 2026-08-26
 
 ### Added

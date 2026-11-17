@@ -86,11 +86,11 @@ onBeforeUnmount(disposeChart);
     <ElEmpty v-else-if="!summary" description="暂无 BSR 历史趋势" :image-size="56" />
     <template v-else>
       <div class="bsr-kpis">
-        <ElStatistic title="Current BSR" :value="summary.currentRank" prefix="#" />
-        <ElStatistic title="Previous BSR" :value="summary.previousRank ?? 0" :prefix="summary.previousRank ? '#' : ''" />
-        <ElStatistic title="Movement" :value="rankDeltaValue" suffix=" places" />
+        <ElStatistic title="当前 BSR" :value="summary.currentRank" prefix="#" />
+        <ElStatistic title="上一期 BSR" :value="summary.previousRank ?? 0" :prefix="summary.previousRank ? '#' : ''" />
+        <ElStatistic title="变化" :value="rankDeltaValue" suffix=" places" />
       </div>
-      <div ref="chartEl" class="bsr-chart" aria-label="historical BSR trend chart"></div>
+      <div ref="chartEl" class="bsr-chart" aria-label="历史 BSR 趋势图"></div>
       <p class="trend-note">
         排名轴已倒置：折线向上代表 BSR 改善；橙色虚线同步展示价格位置，便于复盘价格、Coupon、Deal 与排名变化。
       </p>

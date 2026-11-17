@@ -28,7 +28,7 @@ defineEmits<{
   <aside class="panel agent-detail-panel">
     <div v-if="!run" class="empty-state">
       <Bot :size="28" />
-      <p>No Agent run selected.</p>
+      <p>未选择 Agent 运行记录。</p>
     </div>
     <template v-else>
       <div class="panel-head">
@@ -41,19 +41,19 @@ defineEmits<{
 
       <section class="agent-detail-grid">
         <div>
-          <span>Run id</span>
+          <span>运行 ID</span>
           <strong>#{{ run.id }}</strong>
         </div>
         <div>
-          <span>Created</span>
+          <span>创建时间</span>
           <strong>{{ formatAgentRunTime(run.createdAt) }}</strong>
         </div>
         <div>
-          <span>Confidence</span>
+          <span>置信度</span>
           <strong>{{ run.output ? `${Math.round(run.output.confidence * 100)}%` : "-" }}</strong>
         </div>
         <div>
-          <span>Actions</span>
+          <span>行动项</span>
           <strong>{{ run.output?.recommended_actions.length ?? 0 }}</strong>
         </div>
       </section>
@@ -70,12 +70,12 @@ defineEmits<{
         />
 
         <section class="agent-output-section">
-          <h3><CheckCircle2 :size="15" /> Summary</h3>
+          <h3><CheckCircle2 :size="15" /> 摘要</h3>
           <p>{{ run.output.summary }}</p>
         </section>
 
         <section class="agent-output-section">
-          <h3><Clock3 :size="15" /> Evidence</h3>
+          <h3><Clock3 :size="15" /> 证据</h3>
           <ul>
             <li v-for="item in run.output.evidence" :key="item">{{ item }}</li>
           </ul>
@@ -122,7 +122,7 @@ defineEmits<{
         </section>
 
         <section class="agent-output-section">
-          <h3><ShieldCheck :size="15" /> Approval-gated actions</h3>
+          <h3><ShieldCheck :size="15" /> 需审批的行动项</h3>
           <div v-if="run.output.recommended_actions.length" class="agent-actions">
             <article v-for="(action, actionIndex) in run.output.recommended_actions" :key="`${action.priority}:${action.action}`">
               <ElTag size="small" :type="priorityTypes[action.priority]">{{ action.priority }}</ElTag>
@@ -164,11 +164,11 @@ defineEmits<{
               </div>
             </article>
           </div>
-          <p v-else class="agent-muted">No recommended action.</p>
+          <p v-else class="agent-muted">暂无建议行动。</p>
         </section>
 
         <details class="agent-context">
-          <summary>Input context</summary>
+          <summary>输入上下文</summary>
           <pre>{{ run.inputContextJson }}</pre>
         </details>
       </template>

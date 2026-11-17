@@ -2,28 +2,29 @@ import type {
   NotificationErrorType,
   NotificationTrendPoint
 } from "../composables/useNotificationStats.js";
+import { chartPalette, chartNeutral, chartGradient, chartSurface, chartTooltipChrome } from "./chartTheme";
 
 const chartTextStyle = {
-  color: "#475569",
+  color: chartNeutral.labelSecondary,
   fontFamily: "Noto Sans SC, Microsoft YaHei, sans-serif"
 };
 
 const tooltip = {
-  backgroundColor: "rgba(255, 255, 255, 0.96)",
-  borderColor: "#dbe4f0",
+  backgroundColor: chartTooltipChrome.background,
+  borderColor: chartNeutral.separator,
   borderWidth: 1,
-  textStyle: { color: "#0f172a" },
-  extraCssText: "box-shadow: 0 18px 36px rgba(15, 23, 42, 0.12); border-radius: 12px;"
+  textStyle: { color: chartNeutral.label },
+  extraCssText: chartTooltipChrome.shadow
 };
 
-const axisLine = { lineStyle: { color: "#cbd5e1" } };
-const splitLine = { lineStyle: { color: "#e2e8f0", type: "dashed" as const } };
+const axisLine = { lineStyle: { color: chartNeutral.separator } };
+const splitLine = { lineStyle: { color: chartNeutral.separatorSoft, type: "dashed" as const } };
 
 export function buildNotificationTrendOption(trend: NotificationTrendPoint[]) {
   return {
     aria: { show: true, description: "近 7 天邮件发送趋势，含成功与失败两条曲线。" },
     animationDuration: 420,
-    color: ["#10b981", "#ef4444"],
+    color: [chartPalette.green, chartPalette.red],
     tooltip: { ...tooltip, trigger: "axis" as const, axisPointer: { type: "shadow" } },
     legend: {
       data: ["成功", "失败"],
@@ -62,8 +63,8 @@ export function buildNotificationTrendOption(trend: NotificationTrendPoint[]) {
             type: "linear" as const,
             x: 0, y: 0, x2: 0, y2: 1,
             colorStops: [
-              { offset: 0, color: "rgba(16,185,129,0.22)" },
-              { offset: 1, color: "rgba(16,185,129,0.02)" }
+              { offset: 0, color: chartGradient.green[0] },
+              { offset: 1, color: chartGradient.green[1] }
             ]
           }
         }
@@ -86,7 +87,7 @@ export function buildNotificationChannelOption(channelMix: { email: number; feis
   return {
     aria: { show: true, description: `通道占比：邮箱 ${channelMix.email}，飞书 ${channelMix.feishu}。` },
     animationDuration: 420,
-    color: ["#3b82f6", "#14b8a6"],
+    color: [chartPalette.blueLight, chartPalette.teal],
     tooltip: {
       ...tooltip,
       trigger: "item" as const,
@@ -106,14 +107,14 @@ export function buildNotificationChannelOption(channelMix: { email: number; feis
         radius: ["48%", "72%"],
         center: ["50%", "44%"],
         avoidLabelOverlap: true,
-        itemStyle: { borderColor: "#fff", borderWidth: 2 },
+        itemStyle: { borderColor: chartSurface.white, borderWidth: 2 },
         label: {
           show: true,
           position: "center" as const,
           formatter: () => `{a|${total}}\n{b|累计}`,
           rich: {
-            a: { fontSize: 22, fontWeight: 700, color: "#0f172a", lineHeight: 26 },
-            b: { fontSize: 11, color: "#94a3b8" }
+            a: { fontSize: 22, fontWeight: 700, color: chartNeutral.label, lineHeight: 26 },
+            b: { fontSize: 11, color: chartNeutral.labelTertiary }
           }
         },
         labelLine: { show: false },
@@ -128,7 +129,7 @@ export function buildNotificationChannelOption(channelMix: { email: number; feis
 
 export function buildNotificationErrorTypeOption(errorTypes: NotificationErrorType[]) {
   const hasData = errorTypes.length > 0;
-  const palette = ["#ef4444", "#f59e0b", "#f97316", "#8b5cf6", "#06b6d4", "#64748b"];
+  const palette = [chartPalette.red, chartPalette.orange, chartPalette.orange, chartPalette.purpleLight, chartPalette.cyan, chartNeutral.labelSecondary];
   return {
     aria: { show: true, description: "失败邮件按错误类型分布。" },
     animationDuration: 420,
@@ -153,7 +154,7 @@ export function buildNotificationErrorTypeOption(errorTypes: NotificationErrorTy
         type: "bar" as const,
         data: hasData
           ? errorTypes.map((e) => e.count)
-          : [{ value: 0, itemStyle: { color: "#e2e8f0" } }],
+          : [{ value: 0, itemStyle: { color: chartNeutral.separatorSoft } }],
         barWidth: 14,
         itemStyle: {
           borderRadius: [0, 6, 6, 0],
@@ -162,16 +163,16 @@ export function buildNotificationErrorTypeOption(errorTypes: NotificationErrorTy
                 type: "linear" as const,
                 x: 0, y: 0, x2: 1, y2: 0,
                 colorStops: [
-                  { offset: 0, color: "#fb7185" },
-                  { offset: 1, color: "#ef4444" }
+                  { offset: 0, color: chartPalette.redLight },
+                  { offset: 1, color: chartPalette.red }
                 ]
               }
-            : "#e2e8f0"
+            : chartNeutral.separatorSoft
         },
         label: {
           show: true,
           position: "right" as const,
-          color: "#475569",
+          color: chartNeutral.labelSecondary,
           fontSize: 11,
           formatter: (p: { value: number }) => (p.value > 0 ? `${p.value}` : "")
         }
@@ -187,7 +188,7 @@ export function buildNotificationScheduleStatusOption(scheduleStatus: {
   return {
     aria: { show: true, description: `排期状态：启用 ${scheduleStatus.enabled}，停用 ${scheduleStatus.disabled}。` },
     animationDuration: 420,
-    color: ["#10b981", "#cbd5e1"],
+    color: [chartPalette.green, chartNeutral.separator],
     tooltip: {
       ...tooltip,
       trigger: "item" as const,
@@ -206,14 +207,14 @@ export function buildNotificationScheduleStatusOption(scheduleStatus: {
         type: "pie" as const,
         radius: ["48%", "72%"],
         center: ["50%", "44%"],
-        itemStyle: { borderColor: "#fff", borderWidth: 2 },
+        itemStyle: { borderColor: chartSurface.white, borderWidth: 2 },
         label: {
           show: true,
           position: "center" as const,
           formatter: () => `{a|${scheduleStatus.enabled}}\n{b|启用中}`,
           rich: {
-            a: { fontSize: 22, fontWeight: 700, color: "#0f172a", lineHeight: 26 },
-            b: { fontSize: 11, color: "#94a3b8" }
+            a: { fontSize: 22, fontWeight: 700, color: chartNeutral.label, lineHeight: 26 },
+            b: { fontSize: 11, color: chartNeutral.labelTertiary }
           }
         },
         labelLine: { show: false },

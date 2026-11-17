@@ -19,9 +19,9 @@ const summary = computed(() => buildReviewCheckpointSummary(props.event, props.c
       <div>
         <span>
           <GitBranch :size="15" />
-          Review checkpoint
+          复盘检查点
         </span>
-        <h3>Action loop status</h3>
+        <h3>行动闭环状态</h3>
       </div>
       <ElTag :type="summary.tone" effect="light" round>{{ summary.label }}</ElTag>
     </header>

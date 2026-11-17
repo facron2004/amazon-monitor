@@ -28,7 +28,7 @@ function tagType(tone: ActionImpactSnapshotTone): ActionImpactSnapshotTone {
   <section class="drawer-section impact-snapshot-section">
     <header>
       <div>
-        <span>Impact snapshot</span>
+        <span>影响快照</span>
         <h3>{{ headline }}</h3>
       </div>
     </header>

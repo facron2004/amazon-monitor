@@ -1,4 +1,5 @@
 import type { ProductPriceHistory } from "@amazon-monitor/shared";
+import { chartPalette } from "./chartTheme";
 
 export interface ProductPriceTimelinePoint {
   date: string;
@@ -71,16 +72,16 @@ export function buildProductPriceTimelineChartOption(rows: ProductPriceHistory[]
       coord: [dateLabels[index], point.effectivePrice],
       value: point.promoLabel,
       symbolSize: 44,
-      itemStyle: { color: "#f59e0b" },
+      itemStyle: { color: chartPalette.orange },
       label: {
-        color: "#78350f",
+        color: chartPalette.amberDeep,
         formatter: "Promo",
         fontSize: 10
       }
     }));
 
   return {
-    color: ["#2563eb", "#14b8a6", "#f59e0b"],
+    color: [chartPalette.blue, chartPalette.teal, chartPalette.orange],
     tooltip: {
       trigger: "axis"
     },

@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from "pinia";
 import type { ReviewInsightResult, ReviewIssueAnnotation, ReviewIssueAnnotationSummary } from "@amazon-monitor/shared";
 import { useReviewDocumentsStore } from "./reviewDocuments";
 import { useReviewInsightsStore } from "./reviewInsights";
+import { useAgentWorkspaceStore } from "./agentWorkspace";
 import { reviewInsightsApi } from "../api-review-insights";
 import { reviewDocumentsApi } from "../api-review-documents";
 import { useSessionStore } from "./session";
@@ -79,5 +80,26 @@ describe("VOC evidence workbench state", () => {
     await store.analyze(); await store.loadAnnotation(1);
     useSessionStore().organization = { id: 2, name: "Other", plan: "standard", status: "active", createdAt: "2026-11-05", updatedAt: "2026-11-05" };
     expect(store.result).toBeNull(); expect(store.selectedAnnotation).toBeNull();
+  });
+
+  it("dispatches VOC scope to the Agent workspace for cross-domain investigation", async () => {
+    const store = useReviewInsightsStore();
+    vi.spyOn(reviewInsightsApi, "analyze").mockResolvedValue(report);
+    await store.analyze();
+    const workspace = useAgentWorkspaceStore();
+    const startRun = vi.spyOn(workspace, "startRun").mockResolvedValue();
+    await store.investigateWithAgent();
+    expect(startRun).toHaveBeenCalledWith({
+      input: expect.stringContaining("B0SYNTH001"),
+      taskType: "investigation",
+      freshness: {
+        datasets: ["review_text"],
+        asin: "B0SYNTH001",
+        marketplace: "amazon.com",
+        reviewSourceType: "synthetic",
+        from: "2026-10-30",
+        to: "2026-11-05",
+      },
+    });
   });
 });

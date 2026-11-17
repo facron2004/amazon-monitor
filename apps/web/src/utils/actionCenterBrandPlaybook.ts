@@ -1,4 +1,5 @@
 import type { BrandPlaybookProfile } from "@amazon-monitor/shared";
+import { chartPalette, chartNeutral } from "./chartTheme";
 
 export type BrandPlaybookTacticKey = "priceBand" | "coupon" | "activity" | "launch" | "surgeCycle";
 export type BrandPlaybookTacticTone = "success" | "warning" | "danger" | "info";
@@ -27,15 +28,15 @@ const activityMixSpecs: Array<{
   color: string;
   value: (profile: BrandPlaybookProfile) => number;
 }> = [
-  { key: "rankSurge", label: "排名上升", color: "#2563eb", value: (profile) => profile.activityFrequency.rankSurgeCount },
-  { key: "priceDrop", label: "价格下探", color: "#f97316", value: (profile) => profile.activityFrequency.priceDropCount },
-  { key: "coupon", label: "Coupon", color: "#7c3aed", value: (profile) => profile.activityFrequency.couponEventCount },
-  { key: "deal", label: "Deal", color: "#0f766e", value: (profile) => profile.activityFrequency.dealEventCount },
-  { key: "reviewGrowth", label: "Review 增长", color: "#64748b", value: (profile) => profile.activityFrequency.reviewGrowthCount },
+  { key: "rankSurge", label: "排名上升", color: chartPalette.blue, value: (profile) => profile.activityFrequency.rankSurgeCount },
+  { key: "priceDrop", label: "价格下探", color: chartPalette.orange, value: (profile) => profile.activityFrequency.priceDropCount },
+  { key: "coupon", label: "Coupon", color: chartPalette.purple, value: (profile) => profile.activityFrequency.couponEventCount },
+  { key: "deal", label: "Deal", color: chartPalette.greenDeep, value: (profile) => profile.activityFrequency.dealEventCount },
+  { key: "reviewGrowth", label: "Review 增长", color: chartNeutral.labelSecondary, value: (profile) => profile.activityFrequency.reviewGrowthCount },
   {
     key: "brandMatrix",
     label: "品牌矩阵",
-    color: "#db2777",
+    color: chartPalette.pink,
     value: (profile) => profile.activityFrequency.brandMatrixPushCount + profile.activityFrequency.brandMatrixDropCount
   }
 ];

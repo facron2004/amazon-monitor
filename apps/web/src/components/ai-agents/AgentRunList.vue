@@ -24,14 +24,14 @@ const emit = defineEmits<{
   <section class="panel agent-list-panel">
     <div class="panel-head">
       <div>
-        <h2>Recent runs</h2>
+        <h2>最近运行</h2>
         <span>{{ latestRunTime ? `Latest ${formatAgentRunTime(latestRunTime)}` : "No run history" }}</span>
       </div>
     </div>
 
     <div v-if="loading && runs.length === 0" class="empty-state compact-empty">
       <RefreshCw :size="22" class="spinning" />
-      <p>Loading Agent runs</p>
+      <p>正在加载 Agent 运行记录…</p>
     </div>
     <ElEmpty v-else-if="runs.length === 0" description="No runs match current filters." :image-size="76" />
 

@@ -20,7 +20,7 @@ async function copyArtifact(): Promise<void> {
   <section class="voc-artifact">
     <header class="voc-artifact__header">
       <div>
-        <p class="eyebrow">Evidence-bound action pack</p>
+        <p class="eyebrow">基于证据的行动包</p>
         <h3>Review VOC 行动包</h3>
       </div>
       <div class="voc-artifact__actions">

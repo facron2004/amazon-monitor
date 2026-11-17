@@ -427,37 +427,6 @@
   letter-spacing: 0;
 }
 
-.topbar-copy {
-  max-width: 72ch;
-  color: #515154;
-  font-size: 13.5px;
-  line-height: 1.55;
-}
-
-.hero-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 30px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: #f2f2f7;
-  border: 1px solid rgba(0, 0, 0, 0.08);
-  color: #515154;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.hero-chip-quiet {
-  color: #6e6e73;
-}
-
-.hero-chip.is-live {
-  background: #eefaf2;
-  border-color: rgba(22, 163, 74, 0.18);
-  color: #166534;
-}
-
 .topbar-pulse {
   display: grid;
   gap: 6px;
@@ -1026,21 +995,6 @@ td {
   margin-top: 4px;
 }
 
-.metric-note {
-  display: none;
-}
-
-.metric-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-}
-
-.metric-icon svg {
-  width: 14px;
-  height: 14px;
-}
-
 .panel {
   padding: 20px;
   min-height: auto;
@@ -1188,11 +1142,6 @@ td {
     grid-template-columns: 1fr;
   }
 
-  .topbar-date,
-  .topbar-status {
-    justify-self: start;
-  }
-
 }
 
 @media (max-width: 720px) {
@@ -1206,11 +1155,6 @@ td {
     min-height: 0;
     padding: 12px;
     border-radius: 8px;
-  }
-
-  .topbar-date,
-  .topbar-status {
-    min-height: 32px;
   }
 
   .view {

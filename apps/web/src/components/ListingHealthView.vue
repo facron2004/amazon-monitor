@@ -51,9 +51,9 @@ function levelType(level: ListingHealthLevel): "success" | "warning" | "danger" 
 }
 
 function levelLabel(level: ListingHealthLevel): string {
-  if (level === "healthy") return "Healthy";
-  if (level === "watch") return "Watch";
-  return "Risk";
+  if (level === "healthy") return "健康";
+  if (level === "watch") return "关注";
+  return "风险";
 }
 
 function selectItem(item: ProductListingHealthItem): void {
@@ -74,7 +74,7 @@ function openSnapshotDialog(item: ProductListingHealthItem): void {
 
 async function submitSnapshot(): Promise<void> {
   if (!snapshotForm.title.trim()) {
-    ElMessage.warning("Title is required.");
+    ElMessage.warning("请填写标题。");
     return;
   }
   try {
@@ -90,7 +90,7 @@ async function submitSnapshot(): Promise<void> {
       dataSource: "manual"
     }, props.date);
     snapshotDialogOpen.value = false;
-    ElMessage.success("Listing snapshot saved.");
+    ElMessage.success("Listing 快照已保存。");
   } catch (err) {
     ElMessage.error((err as Error).message);
   }
@@ -99,7 +99,7 @@ async function submitSnapshot(): Promise<void> {
 async function analyzeListing(): Promise<void> {
   try {
     await store.analyzeSelectedListing(props.date);
-    ElMessage.success("Listing analysis generated.");
+    ElMessage.success("Listing 分析已生成。");
   } catch (err) {
     ElMessage.error((err as Error).message);
   }
@@ -117,33 +117,33 @@ function splitList(value: string): string[] {
   <section class="view listing-health-view">
     <header class="listing-toolbar panel">
       <div>
-        <p class="eyebrow">Listing Health</p>
+        <p class="eyebrow">Listing 健康</p>
         <h2>Listing 健康巡检</h2>
       </div>
       <div class="listing-toolbar__actions">
-        <ElInput v-model="query" clearable placeholder="Search SKU / ASIN / title" style="width: 260px" @keyup.enter="store.fetchItems(props.date)" />
+        <ElInput v-model="query" clearable placeholder="搜索 SKU / ASIN / 标题" style="width: 260px" @keyup.enter="store.fetchItems(props.date)" />
         <ElButton :loading="loading" @click="store.fetchItems(props.date)">
           <template #icon><RefreshCw :size="14" /></template>
-          Refresh
+          刷新
         </ElButton>
       </div>
     </header>
 
     <div class="metrics listing-metrics">
       <article class="metric">
-        <span>Inspected SKUs</span>
+        <span>已巡检 SKU</span>
         <strong>{{ items.length }}</strong>
       </article>
       <article class="metric hot">
-        <span>Risk score &lt; 70</span>
+        <span>风险分 &lt; 70</span>
         <strong>{{ riskCount }}</strong>
       </article>
       <article class="metric">
-        <span>Watch list</span>
+        <span>关注清单</span>
         <strong>{{ watchCount }}</strong>
       </article>
       <article class="metric review-metric">
-        <span>Average score</span>
+        <span>平均分</span>
         <strong>{{ averageScore }}</strong>
       </article>
     </div>
@@ -154,19 +154,19 @@ function splitList(value: string): string[] {
       <section class="panel listing-list-panel">
         <div class="panel-head">
           <div>
-            <h2>SKU Listing queue</h2>
-            <span>Evidence date {{ props.date }}</span>
+            <h2>SKU Listing 队列</h2>
+            <span>数据日期 {{ props.date }}</span>
           </div>
         </div>
 
         <div v-if="loading && items.length === 0" class="empty-state compact-empty">
           <RefreshCw :size="22" class="spinning" />
-          <p>Loading Listing health data</p>
+          <p>正在加载 Listing 健康数据…</p>
         </div>
 
         <div v-else-if="items.length === 0" class="empty-state">
           <ClipboardCheck :size="28" />
-          <p>No owned SKUs found. Create owned SKUs before running Listing inspection.</p>
+          <p>未找到自营 SKU。请先创建自营 SKU 再执行 Listing 巡检。</p>
         </div>
 
         <div v-else class="table-wrap compact-scroll listing-table-wrap">
@@ -174,10 +174,10 @@ function splitList(value: string): string[] {
             <thead>
               <tr>
                 <th>SKU</th>
-                <th>Score</th>
-                <th>Issues</th>
-                <th>Evidence</th>
-                <th>Action</th>
+                <th>得分</th>
+                <th>问题</th>
+                <th>证据</th>
+                <th>操作</th>
               </tr>
             </thead>
             <tbody>
@@ -189,7 +189,7 @@ function splitList(value: string): string[] {
               >
                 <td class="listing-product-cell">
                   <strong>{{ item.sku }}</strong>
-                  <span>{{ item.asin }} · {{ item.brand || "Unknown brand" }}</span>
+                  <span>{{ item.asin }} · {{ item.brand || "未知品牌" }}</span>
                   <small>{{ item.listingTitle }}</small>
                 </td>
                 <td>
@@ -198,16 +198,16 @@ function splitList(value: string): string[] {
                 </td>
                 <td>
                   <strong>{{ item.health.issues.length }}</strong>
-                  <small>{{ item.health.issues[0]?.label ?? "No blocking issues" }}</small>
+                  <small>{{ item.health.issues[0]?.label ?? "无阻塞问题" }}</small>
                 </td>
                 <td>
-                  <strong>{{ item.snapshotDate ?? "No snapshot" }}</strong>
+                  <strong>{{ item.snapshotDate ?? "无快照" }}</strong>
                   <small>{{ item.freshness.syncStatus }}</small>
                 </td>
                 <td>
                   <ElButton size="small" @click.stop="openSnapshotDialog(item)">
                     <template #icon><Save :size="12" /></template>
-                    Snapshot
+                    快照
                   </ElButton>
                 </td>
               </tr>
@@ -219,34 +219,34 @@ function splitList(value: string): string[] {
       <aside class="panel listing-detail-panel">
         <div v-if="!selectedItem" class="empty-state">
           <ClipboardCheck :size="28" />
-          <p>Select a SKU to inspect Listing issues and Agent recommendations.</p>
+          <p>选择一个 SKU 查看 Listing 问题与 Agent 建议。</p>
         </div>
         <template v-else>
           <div class="panel-head">
             <div>
               <h2>{{ selectedItem.sku }}</h2>
-              <span>{{ selectedItem.asin }} · score {{ selectedItem.health.score }}/100</span>
+              <span>{{ selectedItem.asin }} · 得分 {{ selectedItem.health.score }}/100</span>
             </div>
             <div class="detail-actions">
               <ElButton size="small" @click="openSnapshotDialog(selectedItem)">
                 <template #icon><Save :size="12" /></template>
-                Snapshot
+                快照
               </ElButton>
               <ElButton size="small" type="primary" :loading="analyzing" @click="analyzeListing">
                 <template #icon><Sparkles :size="12" /></template>
-                Analyze
+                分析
               </ElButton>
             </div>
           </div>
 
           <section class="listing-title-box">
-            <span>Current title</span>
+            <span>当前标题</span>
             <strong>{{ selectedItem.listingTitle }}</strong>
           </section>
 
           <section class="listing-section">
-            <h3>Main issues</h3>
-            <div v-if="selectedItem.health.issues.length === 0" class="listing-ok">No blocking Listing issues from current evidence.</div>
+            <h3>主要问题</h3>
+            <div v-if="selectedItem.health.issues.length === 0" class="listing-ok">当前证据下没有阻塞性 Listing 问题。</div>
             <article v-for="issue in selectedItem.health.issues" :key="issue.key" class="listing-issue">
               <ElTag :type="issue.level === 'fail' ? 'danger' : 'warning'" size="small">{{ issue.level }}</ElTag>
               <div>
@@ -258,19 +258,19 @@ function splitList(value: string): string[] {
           </section>
 
           <section class="listing-section">
-            <h3>Evidence</h3>
+            <h3>数据证据</h3>
             <div class="evidence-grid">
-              <span>Core keywords</span>
-              <p>{{ selectedItem.coreKeywords.join(", ") || "Not provided" }}</p>
-              <span>Review highlights</span>
-              <p>{{ selectedItem.reviewHighlights.join(", ") || "Not provided" }}</p>
-              <span>Q&A gaps</span>
-              <p>{{ selectedItem.qaGaps.join(", ") || "None" }}</p>
+              <span>核心关键词</span>
+              <p>{{ selectedItem.coreKeywords.join(", ") || "暂无" }}</p>
+              <span>Review 亮点</span>
+              <p>{{ selectedItem.reviewHighlights.join(", ") || "暂无" }}</p>
+              <span>Q&A 缺口</span>
+              <p>{{ selectedItem.qaGaps.join(", ") || "无" }}</p>
             </div>
           </section>
 
           <section v-if="aiAnalysis" class="listing-section agent-output">
-            <h3>Listing Optimizer Agent</h3>
+            <h3>Listing 优化 Agent</h3>
             <AgentDataFreshness
               v-if="aiAnalysis.output.dataFreshness"
               :freshness="aiAnalysis.output.dataFreshness"
@@ -306,19 +306,19 @@ function splitList(value: string): string[] {
       </aside>
     </div>
 
-    <ElDialog v-model="snapshotDialogOpen" title="Listing snapshot" width="720px">
+    <ElDialog v-model="snapshotDialogOpen" title="Listing 快照" width="720px">
       <div class="snapshot-form">
-        <ElInput v-model="snapshotForm.date" placeholder="Date" />
-        <ElInput v-model="snapshotForm.title" class="wide" placeholder="Listing title" />
-        <ElInput v-model="snapshotForm.coreKeywords" type="textarea" :rows="3" placeholder="Core keywords, comma or newline separated" />
-        <ElInput v-model="snapshotForm.imageUrls" type="textarea" :rows="3" placeholder="Image URLs, one per line" />
-        <ElInput v-model="snapshotForm.bulletPoints" class="wide" type="textarea" :rows="5" placeholder="Bullet points, one per line" />
-        <ElInput v-model="snapshotForm.reviewHighlights" type="textarea" :rows="3" placeholder="Review VOC highlights" />
-        <ElInput v-model="snapshotForm.qaGaps" type="textarea" :rows="3" placeholder="Open Q&A gaps" />
+        <ElInput v-model="snapshotForm.date" placeholder="日期" />
+        <ElInput v-model="snapshotForm.title" class="wide" placeholder="Listing 标题" />
+        <ElInput v-model="snapshotForm.coreKeywords" type="textarea" :rows="3" placeholder="核心关键词（逗号或换行分隔）" />
+        <ElInput v-model="snapshotForm.imageUrls" type="textarea" :rows="3" placeholder="图片 URL（每行一个）" />
+        <ElInput v-model="snapshotForm.bulletPoints" class="wide" type="textarea" :rows="5" placeholder="五点描述（每行一行）" />
+        <ElInput v-model="snapshotForm.reviewHighlights" type="textarea" :rows="3" placeholder="Review VOC 亮点" />
+        <ElInput v-model="snapshotForm.qaGaps" type="textarea" :rows="3" placeholder="待补充的 Q&A" />
       </div>
       <template #footer>
-        <ElButton @click="snapshotDialogOpen = false">Cancel</ElButton>
-        <ElButton type="primary" :loading="saving" @click="submitSnapshot">Save snapshot</ElButton>
+        <ElButton @click="snapshotDialogOpen = false">取消</ElButton>
+        <ElButton type="primary" :loading="saving" @click="submitSnapshot">保存快照</ElButton>
       </template>
     </ElDialog>
   </section>

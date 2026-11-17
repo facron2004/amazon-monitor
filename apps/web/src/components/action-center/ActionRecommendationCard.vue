@@ -19,7 +19,7 @@ const summary = computed(() => buildActionRecommendationSummary(props.event, pro
       :type="summary.alertType"
       :closable="false"
       show-icon
-      title="Recommended action"
+      title="建议动作"
       :description="summary.suggestedAction"
     />
 

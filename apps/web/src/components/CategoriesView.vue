@@ -157,35 +157,35 @@ function handleLaneSelect(eventKey: string): void {
     <div class="category-view-lanes">
       <CategoryLanePanel
         tone="movers"
-        title="Movers"
+        title="异动榜"
         :count="moversCount"
         explainer="新进 / 上升 / 品牌矩阵变化"
         :events="moversEvents"
-        mini-table-title="Movement 详情"
+        mini-table-title="排名变化详情"
         :mini-table-rows="moversTableRows"
-        empty-text="无 Movers 事件"
+        empty-text="无异动事件"
         @select="handleLaneSelect"
       />
       <CategoryLanePanel
         tone="promotions"
-        title="Promotions"
+        title="促销活动"
         :count="promotionsCount"
         explainer="Coupon / Deal / 价格下降"
         :events="promotionsEvents"
-        mini-table-title="Activity 详情"
+        mini-table-title="活动详情"
         :mini-table-rows="promotionsTableRows"
-        empty-text="无 Promotions 事件"
+        empty-text="无促销事件"
         @select="handleLaneSelect"
       />
       <CategoryLanePanel
         tone="fading"
-        title="Fading"
+        title="热度衰减"
         :count="fadingCount"
         explainer="Coupon 结束 / Deal 结束 / Rank 下滑"
         :events="fadingEvents"
-        mini-table-title="Movement 详情"
+        mini-table-title="排名变化详情"
         :mini-table-rows="fadingTableRows"
-        empty-text="无 Fading 事件"
+        empty-text="无热度衰减事件"
         @select="handleLaneSelect"
       />
     </div>

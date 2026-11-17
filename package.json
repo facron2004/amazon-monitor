@@ -1,6 +1,6 @@
 {
   "name": "amazon-keyword-competitor-monitor",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Amazon 关键词竞品价格与排名监控系统",
   "author": "Amazon Monitor Team",
   "private": true,
@@ -33,6 +33,7 @@
     "audit:production": "npm audit --omit=dev --audit-level=high",
     "test:release-gates": "vitest run scripts/verify-signature.test.mjs scripts/verify-signatures.test.mjs scripts/release-evidence.test.mjs scripts/verify-package.test.mjs scripts/release-workflow.test.mjs scripts/ensure-playwright-browser.test.mjs --silent",
     "test:browser": "npm --workspace @amazon-monitor/api run test:browser",
+    "audit:web-visual": "node scripts/audit-web-visual.mjs",
     "agent:eval": "npm run build:shared && npm run build:agent && npm --workspace @amazon-monitor/agent run eval:gold --",
     "review:eval": "npm run build:shared && npm run build:agent && node --import tsx scripts/evaluate-review-retrieval.ts",
     "review:eval:embedding": "npm run build:shared && node --import tsx scripts/evaluate-review-embeddings.ts",

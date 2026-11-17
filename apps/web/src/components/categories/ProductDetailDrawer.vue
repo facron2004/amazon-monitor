@@ -91,7 +91,7 @@ function couponLabel(item: BestsellerRankSnapshot): string {
         <strong>{{ snapshot.rating || "-" }}</strong>
       </article>
       <article>
-        <span>Reviews</span>
+        <span>Review 数</span>
         <strong>{{ formatCount(snapshot.reviewCount) }}</strong>
       </article>
       <article>
@@ -103,7 +103,7 @@ function couponLabel(item: BestsellerRankSnapshot): string {
         <strong>{{ snapshot.bsrCategory || "-" }}</strong>
       </article>
       <article>
-        <span>ICE Type</span>
+        <span>ICE 类型</span>
         <strong>{{ iceTypeLabel(snapshot.iceType) }}</strong>
       </article>
       <article>

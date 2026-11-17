@@ -84,7 +84,7 @@ function formatCycle(member: TaskTeamPerformanceMember): string {
   <section class="team-performance" aria-labelledby="team-performance-title">
     <div class="team-performance__header">
       <div>
-        <span>TEAM OPERATIONS</span>
+        <span>团队运营</span>
         <h2 id="team-performance-title">团队效能</h2>
         <p>按任务创建批次统计完成与复盘，当前待办和逾期包含历史未关闭任务。</p>
       </div>

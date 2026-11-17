@@ -17,6 +17,7 @@ import "./styles/overview-action-queue.css";
 import "./styles/operations-polish.css";
 import "./styles/operations-apple.css";
 import "./styles/tasks.css";
+import "./styles/apple-theme.css";
 
 const app = createApp(App);
 const pinia = createPinia();

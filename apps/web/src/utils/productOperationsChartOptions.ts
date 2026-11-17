@@ -1,15 +1,16 @@
 import type { OwnedProductDailyMetric } from "@amazon-monitor/shared";
+import { chartPalette, chartNeutral, chartSurface } from "./chartTheme";
 
 export type ProductTrendMode = "commercial" | "ads" | "visibility";
 
 const textStyle = {
-  color: "#667085",
+  color: chartNeutral.labelSecondary,
   fontFamily: "Inter, Noto Sans SC, Microsoft YaHei, sans-serif",
   fontSize: 11,
 };
 
-const axisLine = { lineStyle: { color: "#d0d5dd" } };
-const splitLine = { lineStyle: { color: "#eaecf0", type: "dashed" } };
+const axisLine = { lineStyle: { color: chartNeutral.separator } };
+const splitLine = { lineStyle: { color: chartNeutral.separatorSoft, type: "dashed" } };
 
 export function buildProductOperationsChartOption(
   metrics: OwnedProductDailyMetric[],
@@ -24,9 +25,9 @@ export function buildProductOperationsChartOption(
     animationDuration: 280,
     tooltip: {
       trigger: "axis",
-      backgroundColor: "rgba(255, 255, 255, 0.98)",
-      borderColor: "#d0d5dd",
-      textStyle: { color: "#101828" },
+      backgroundColor: chartSurface.translucentStrong,
+      borderColor: chartNeutral.separator,
+      textStyle: { color: chartNeutral.label },
     },
     legend: {
       top: 0,
@@ -47,7 +48,7 @@ export function buildProductOperationsChartOption(
   if (mode === "commercial") {
     return {
       ...base,
-      color: ["#0071e3", "#16a36a"],
+      color: [chartPalette.blue, chartPalette.greenDeep],
       yAxis: valueAndPercentAxes("销售额", "毛利率"),
       series: [
         barSeries("销售额", rows.map((row) => row.salesAmount)),
@@ -58,7 +59,7 @@ export function buildProductOperationsChartOption(
   if (mode === "ads") {
     return {
       ...base,
-      color: ["#7c5ce7", "#f79009"],
+      color: [chartPalette.purple, chartPalette.orange],
       yAxis: valueAndPercentAxes("广告花费", "ACOS"),
       series: [
         barSeries("广告花费", rows.map((row) => row.adSpend)),
@@ -68,7 +69,7 @@ export function buildProductOperationsChartOption(
   }
   return {
     ...base,
-    color: ["#16a36a", "#0071e3", "#f04438"],
+    color: [chartPalette.greenDeep, chartPalette.blue, chartPalette.red],
     yAxis: [
       {
         type: "value",

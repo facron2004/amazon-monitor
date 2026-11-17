@@ -95,7 +95,7 @@ function money(value: number | null): string {
   <section class="view promotions-view">
     <header class="promotions-header panel">
       <div>
-        <p class="eyebrow">Campaign Calendar</p>
+        <p class="eyebrow">活动排期</p>
         <h2>活动排期</h2>
         <span>把价格、库存、广告和复盘动作放进同一条活动时间线。</span>
       </div>

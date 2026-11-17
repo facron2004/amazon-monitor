@@ -152,7 +152,7 @@ async function runAction(
   <main class="sops-view">
     <header class="sops-view__header">
       <div class="sops-view__title">
-        <span>KNOWLEDGE OPERATIONS</span>
+        <span>知识运营</span>
         <h2><BookOpen :size="20" />SOP 知识库</h2>
         <p>把已验证动作整理成可检索、可治理、可回到任务现场的执行经验。</p>
       </div>

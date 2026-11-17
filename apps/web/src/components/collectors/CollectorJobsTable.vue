@@ -18,7 +18,7 @@ const { filteredJobs, jobs, taskTypeFilter, statusFilter, sort, query, loading }
   <section class="panel collector-table-panel">
     <header class="collector-section-head collector-table-head">
       <div>
-        <p class="eyebrow">Queue</p>
+        <p class="eyebrow">队列</p>
         <h3>任务队列</h3>
       </div>
       <div class="collector-filters">

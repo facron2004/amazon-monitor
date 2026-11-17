@@ -106,7 +106,7 @@ async function submitEdit(): Promise<void> {
   if (!editingRuleId.value) return;
   const conditions = conditionDrafts.value.map(fromConditionDraft);
   if (conditions.some((condition) => condition.metric.trim().length === 0)) {
-    ElMessage.warning("Each condition needs a metric.");
+    ElMessage.warning("每个条件都需要绑定指标。");
     return;
   }
   try {
@@ -234,12 +234,12 @@ function parseConditionValue(value: string): AlertRuleConditionValue {
 
         <div v-if="loading && rules.length === 0" class="empty-state compact-empty">
           <RefreshCw :size="22" class="spinning" />
-          <p>Loading alert rules</p>
+          <p>正在加载预警规则…</p>
         </div>
 
         <div v-else-if="rules.length === 0" class="empty-state">
           <SlidersHorizontal :size="28" />
-          <p>No rules match the current filters.</p>
+          <p>当前筛选条件下没有匹配的规则。</p>
         </div>
 
         <div v-else class="rules-list">
@@ -262,7 +262,7 @@ function parseConditionValue(value: string): AlertRuleConditionValue {
               <ElTag size="small" :type="rule.capability === 'live' ? 'success' : 'info'">
                 {{ alertRuleCapabilityLabels[rule.capability] }}
               </ElTag>
-              <ElTag v-if="rule.config.source === 'customized'" size="small" type="warning">Custom</ElTag>
+              <ElTag v-if="rule.config.source === 'customized'" size="small" type="warning">自定义</ElTag>
               <ElSwitch :model-value="rule.config.enabled" :disabled="!canWrite" @click.stop @change="(value) => toggleRule(rule, Boolean(value))" />
             </div>
           </article>
@@ -272,7 +272,7 @@ function parseConditionValue(value: string): AlertRuleConditionValue {
       <aside class="panel rules-detail-panel">
         <div v-if="!selectedRule" class="empty-state">
           <ShieldCheck :size="28" />
-          <p>Select a rule to review its trigger conditions.</p>
+          <p>选择一条规则查看触发条件。</p>
         </div>
         <template v-else>
           <div class="panel-head">
@@ -282,7 +282,7 @@ function parseConditionValue(value: string): AlertRuleConditionValue {
             </div>
             <ElButton type="primary" size="small" :disabled="!canWrite" @click="openEdit(selectedRule)">
               <template #icon><SlidersHorizontal :size="12" /></template>
-              Edit
+              编辑
             </ElButton>
           </div>
 

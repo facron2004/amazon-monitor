@@ -8,6 +8,7 @@ import {
   chartTextStyle,
   type ActionCenterSeries,
 } from "./actionCenterChartTheme";
+import { chartPalette, chartNeutral } from "./chartTheme";
 
 export function buildReviewCadenceChartOption(
   visibleEvents: InsightEvent[],
@@ -26,7 +27,7 @@ export function buildReviewCadenceChartOption(
       description: "Action Center 复盘节奏图，按到期窗口和优先级拆分。",
     },
     animationDuration: 420,
-    color: ["#ef4444", "#f97316", "#64748b"],
+    color: [chartPalette.red, chartPalette.orange, chartNeutral.labelSecondary],
     tooltip: { ...tooltip, trigger: "axis", axisPointer: { type: "shadow" } },
     legend: {
       bottom: 0,
@@ -38,13 +39,13 @@ export function buildReviewCadenceChartOption(
       type: "category",
       data: data.map((item) => item.name),
       axisTick: { show: false },
-      axisLine: { lineStyle: { color: "#cbd5e1" } },
+      axisLine: { lineStyle: { color: chartNeutral.separator } },
       axisLabel: chartTextStyle,
     },
     yAxis: {
       type: "value",
       minInterval: 1,
-      splitLine: { lineStyle: { color: "#e2e8f0", type: "dashed" } },
+      splitLine: { lineStyle: { color: chartNeutral.separatorSoft, type: "dashed" } },
       axisLabel: chartTextStyle,
     },
     series: [
@@ -86,7 +87,7 @@ export function buildReviewOutcomeMixChartOption(events: InsightEvent[]) {
       description: `Action Center 复盘结果分布图，当前 ${reviewedCount} 个已复盘事件。`,
     },
     animationDuration: 420,
-    color: ["#22c55e", "#0f766e", "#f59e0b", "#ef4444", "#64748b"],
+    color: [chartPalette.green, chartPalette.greenDeep, chartPalette.orange, chartPalette.red, chartNeutral.labelSecondary],
     tooltip: { ...tooltip, trigger: "item" },
     legend: {
       bottom: 0,
@@ -98,8 +99,8 @@ export function buildReviewOutcomeMixChartOption(events: InsightEvent[]) {
       subtext: "已复盘",
       left: "center",
       top: "35%",
-      textStyle: { color: "#0f172a", fontSize: 24, fontWeight: 800 },
-      subtextStyle: { color: "#64748b", fontSize: 12 },
+      textStyle: { color: chartNeutral.label, fontSize: 24, fontWeight: 800 },
+      subtextStyle: { color: chartNeutral.labelSecondary, fontSize: 12 },
     },
     series: [
       {

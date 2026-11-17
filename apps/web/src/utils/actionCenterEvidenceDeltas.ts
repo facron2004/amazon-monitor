@@ -3,6 +3,7 @@ import {
   type ActionEvidenceMovementFilter,
   type InsightEvent
 } from "@amazon-monitor/shared";
+import { chartPalette } from "./chartTheme";
 
 export { isActionEvidenceMovementMatch };
 export type { ActionEvidenceMovementFilter };
@@ -59,7 +60,7 @@ export function getActionEvidenceMovementRows(events: InsightEvent[]): ActionEvi
       label: "BSR 上升",
       value: events.filter((event) => isActionEvidenceMovementMatch(event, "rankGain")).length,
       detail: "竞品排名上升",
-      color: "#2563eb"
+      color: chartPalette.blue
     },
     {
       key: "price",
@@ -67,7 +68,7 @@ export function getActionEvidenceMovementRows(events: InsightEvent[]): ActionEvi
       label: "价格下探",
       value: events.filter((event) => isActionEvidenceMovementMatch(event, "priceCut")).length,
       detail: "竞品价格降低",
-      color: "#f97316"
+      color: chartPalette.orange
     },
     {
       key: "review",
@@ -75,7 +76,7 @@ export function getActionEvidenceMovementRows(events: InsightEvent[]): ActionEvi
       label: "Review 增长",
       value: events.filter((event) => isActionEvidenceMovementMatch(event, "reviewGrowth")).length,
       detail: "Review 数增长",
-      color: "#0f766e"
+      color: chartPalette.greenDeep
     }
   ];
 }

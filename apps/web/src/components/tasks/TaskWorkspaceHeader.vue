@@ -36,7 +36,7 @@ const metrics: Array<{ key: keyof TaskWorkspaceSummary; label: string }> = [
   <header class="task-workspace-header">
     <div class="task-workspace-header__title">
       <div>
-        <span class="task-workspace-header__eyebrow">OPERATIONS</span>
+        <span class="task-workspace-header__eyebrow">运营</span>
         <h1>任务中心</h1>
       </div>
       <strong>{{ summary.total }}</strong>

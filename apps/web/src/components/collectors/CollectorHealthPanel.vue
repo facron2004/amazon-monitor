@@ -60,7 +60,7 @@ const oldestWait = computed(() =>
   <section class="panel collector-freshness-panel">
     <header class="collector-section-head">
       <div>
-        <p class="eyebrow">Freshness</p>
+        <p class="eyebrow">数据新鲜度</p>
         <h3>数据新鲜度</h3>
       </div>
       <span>按采集域检查最后成功时间与失败占比</span>

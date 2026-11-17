@@ -55,10 +55,10 @@ async function saveSource(payload: DataSourceDialogPayload): Promise<void> {
   try {
     if (editingSource.value) {
       await store.updateSource(editingSource.value.id, payload);
-      ElMessage.success("Data source updated.");
+      ElMessage.success("数据源已更新。");
     } else {
       await store.createSource(payload);
-      ElMessage.success("Data source created.");
+      ElMessage.success("数据源已创建。");
     }
     dialogOpen.value = false;
   } catch (err) {
@@ -71,27 +71,27 @@ async function saveSource(payload: DataSourceDialogPayload): Promise<void> {
   <section class="view data-sources-view">
     <header class="panel data-sources-toolbar">
       <div>
-        <p class="eyebrow">Data Sources</p>
+        <p class="eyebrow">数据源</p>
         <h2>数据源中心</h2>
         <span>集中管理 SP-API、Ads API、公开采集、CSV/XLSX 和 ERP/WMS 的连接与同步状态。</span>
       </div>
       <div class="data-sources-actions">
-        <ElInput v-model="query" clearable placeholder="Search source" style="width: 220px" @keyup.enter="refresh" />
-        <ElSelect v-model="sourceType" placeholder="Type" style="width: 170px" @change="refresh">
-          <ElOption label="All types" value="all" />
+        <ElInput v-model="query" clearable placeholder="搜索数据源" style="width: 220px" @keyup.enter="refresh" />
+        <ElSelect v-model="sourceType" placeholder="类型" style="width: 170px" @change="refresh">
+          <ElOption label="全部类型" value="all" />
           <ElOption v-for="type in dataSourceTypes" :key="type" :label="dataSourceTypeLabels[type]" :value="type" />
         </ElSelect>
-        <ElSelect v-model="status" placeholder="Status" style="width: 150px" @change="refresh">
-          <ElOption label="All status" value="all" />
+        <ElSelect v-model="status" placeholder="状态" style="width: 150px" @change="refresh">
+          <ElOption label="全部状态" value="all" />
           <ElOption v-for="item in dataSourceStatuses" :key="item" :label="dataSourceStatusLabels[item]" :value="item" />
         </ElSelect>
         <ElButton :loading="loading" @click="refresh">
           <template #icon><RefreshCw :size="14" /></template>
-          Refresh
+          刷新
         </ElButton>
         <ElButton type="primary" :disabled="!canWrite" @click="openCreate">
           <template #icon><Plus :size="14" /></template>
-          Add
+          新增
         </ElButton>
       </div>
     </header>
@@ -102,19 +102,19 @@ async function saveSource(payload: DataSourceDialogPayload): Promise<void> {
 
     <div class="metrics data-source-metrics">
       <article class="metric">
-        <span>Sources</span>
+        <span>数据源</span>
         <strong>{{ sources.length }}</strong>
       </article>
       <article class="metric review-metric">
-        <span>Connected</span>
+        <span>已连接</span>
         <strong>{{ connectedCount }}</strong>
       </article>
       <article class="metric hot">
-        <span>Attention</span>
+        <span>需关注</span>
         <strong>{{ attentionCount }}</strong>
       </article>
       <article class="metric">
-        <span>API connectors</span>
+        <span>API 连接数</span>
         <strong>{{ apiCount }}</strong>
       </article>
     </div>

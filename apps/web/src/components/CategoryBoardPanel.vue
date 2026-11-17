@@ -181,11 +181,11 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
             <th>排名</th>
             <th>商品信息</th>
             <th>品牌</th>
-            <th class="ice-col">ICE TYPE</th>
+            <th class="ice-col">ICE 类型</th>
             <th class="price-col">价格</th>
             <th class="promo-col">Deal/Coupon</th>
             <th class="rating-col">评分</th>
-            <th class="review-col">Reviews</th>
+            <th class="review-col">Review 数</th>
             <th class="pool-col">竞品池</th>
             <th class="link-col">操作</th>
           </tr>

@@ -1,0 +1,442 @@
+#!/usr/bin/env node
+/**
+ * Visual audit for the web console.
+ *
+ * Boots the API against a read-only snapshot of the product database, signs in
+ * with a server-minted session, then walks every view and reports:
+ *
+ *   - table cells whose content spills past the cell box (layout overflow)
+ *   - buttons whose label contrast against their own background is too low
+ *
+ * The production database is never written: the audit runs against a
+ * VACUUM INTO copy inside the temp directory.
+ *
+ * Usage:
+ *   node scripts/audit-web-visual.mjs [--db <path>] [--port <port>] [--only <keys>] [--keep] [--json]
+ */
+
+import { spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
+import { chromium } from "playwright";
+
+const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const SESSION_COOKIE = "amazon_monitor_session";
+const OVERFLOW_TOLERANCE = 4;
+const MIN_CONTRAST_RATIO = 2.5;
+const ROLE_PRIORITY = ["admin", "owner", "developer", "operator", "viewer"];
+
+export function parseArgs(argv) {
+  const parsed = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--keep" || arg === "--json") {
+      parsed[arg.slice(2)] = true;
+      continue;
+    }
+    const next = argv[i + 1];
+    if (next && !next.startsWith("--")) {
+      parsed[arg.replace(/^--/, "")] = next;
+      i += 1;
+    }
+  }
+  return parsed;
+}
+
+const args = parseArgs(process.argv.slice(2));
+const dbPath = resolve(repoRoot, args.db ?? "data/amazon-monitor.sqlite");
+const port = Number(args.port ?? 4187);
+const origin = "http://127.0.0.1:" + port;
+const viewport = { width: 1600, height: 1000 };
+
+export function escapeRegExp(value) {
+  return value.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&");
+}
+
+export function parseTabs(source) {
+  const tabs = [];
+  const pattern = /\{\s*key:\s*"([^"]+)",\s*label:\s*"([^"]+)"/g;
+  let match = pattern.exec(source);
+  while (match !== null) {
+    tabs.push({ key: match[1], label: match[2] });
+    match = pattern.exec(source);
+  }
+  return tabs;
+}
+
+export function readTabs(sourcePath = resolve(repoRoot, "apps/web/src/constants/tabs.ts")) {
+  return parseTabs(readFileSync(sourcePath, "utf8"));
+}
+
+function createSnapshot(source) {
+  if (!existsSync(source)) {
+    throw new Error("database not found: " + source);
+  }
+  const dir = mkdtempSync(join(tmpdir(), "amazon-monitor-visual-audit-"));
+  const snapshot = join(dir, "snapshot.sqlite");
+  const db = new DatabaseSync(source);
+  try {
+    db.exec("VACUUM INTO '" + snapshot.replace(/'/g, "''") + "'");
+  } finally {
+    db.close();
+  }
+  return { dir, snapshot };
+}
+
+export function selectTabs(tabs, only) {
+  if (!only) return tabs;
+  const wanted = new Set(
+    String(only)
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean)
+  );
+  return tabs.filter((tab) => wanted.has(tab.key));
+}
+
+export function pickSessionUser(users) {
+  return users.slice().sort((a, b) => {
+    const left = ROLE_PRIORITY.indexOf(String(a.role));
+    const right = ROLE_PRIORITY.indexOf(String(b.role));
+    return (left < 0 ? 99 : left) - (right < 0 ? 99 : right);
+  })[0];
+}
+
+function mintSession(snapshot) {
+  const db = new DatabaseSync(snapshot);
+  try {
+    const users = db.prepare("SELECT id, role FROM users ORDER BY id ASC").all();
+    if (users.length === 0) throw new Error("snapshot has no users");
+    const user = pickSessionUser(users);
+    const id = randomBytes(16).toString("hex");
+    const token = id + "." + randomBytes(32).toString("base64url");
+    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const now = new Date();
+    db.prepare(
+      "INSERT INTO sessions (id, user_id, token_hash, expires_at, ip, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    ).run(
+      id,
+      user.id,
+      tokenHash,
+      new Date(now.getTime() + 3600000).toISOString(),
+      "127.0.0.1",
+      "visual-audit",
+      now.toISOString()
+    );
+    return { token, role: String(user.role) };
+  } finally {
+    db.close();
+  }
+}
+
+function startApi(snapshot) {
+  const child = spawn(process.execPath, ["--import", "tsx", "apps/api/src/index.ts"], {
+    cwd: repoRoot,
+    env: Object.assign({}, process.env, {
+      DB_PATH: snapshot,
+      PORT: String(port),
+      HOST: "127.0.0.1",
+      ENABLE_CRON: "false",
+      RUN_WORKER: "false",
+      WEB_DIST_PATH: resolve(repoRoot, "apps/web/dist"),
+      NODE_OPTIONS: "--no-warnings"
+    }),
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  const logs = [];
+  child.stdout.on("data", (chunk) => logs.push(String(chunk)));
+  child.stderr.on("data", (chunk) => logs.push(String(chunk)));
+  return { child, logs };
+}
+
+async function stopApi(child) {
+  if (child.exitCode !== null) return;
+  const exited = new Promise((resolve) => child.once("exit", resolve));
+  child.kill();
+  const killer = setTimeout(() => child.kill("SIGKILL"), 5000);
+  await exited;
+  clearTimeout(killer);
+}
+
+function removeDirectory(dir) {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  } catch {
+    // The temp snapshot can stay locked briefly after the API process exits.
+  }
+}
+
+async function waitForApi(timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(origin + "/api/health");
+      if (response.ok) return true;
+    } catch {
+      // the API is not listening yet
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  return false;
+}
+
+export function resolveChromiumExecutable() {
+  const candidates = [];
+  try {
+    candidates.push(chromium.executablePath());
+  } catch {
+    // playwright cannot resolve a browser path in this environment
+  }
+  const localRoot = join(process.env.LOCALAPPDATA ?? "", "ms-playwright");
+  if (existsSync(localRoot)) {
+    const dirs = readdirSync(localRoot).sort().reverse();
+    for (const dir of dirs) {
+      candidates.push(join(localRoot, dir, "chrome-headless-shell-win64", "chrome-headless-shell.exe"));
+      candidates.push(join(localRoot, dir, "chrome-win", "chrome.exe"));
+      candidates.push(join(localRoot, dir, "chrome-win64", "chrome.exe"));
+    }
+  }
+  for (const candidate of candidates) {
+    if (candidate && existsSync(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+const OVERFLOW_AUDIT = (tolerance) => {
+  const findings = [];
+  const cells = Array.from(document.querySelectorAll("table td, table th"));
+  for (const cell of cells) {
+    const style = getComputedStyle(cell);
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    const rect = cell.getBoundingClientRect();
+    if (rect.width === 0) continue;
+    const paddingRight = parseFloat(style.paddingRight) || 0;
+    const limit = rect.right - paddingRight;
+    for (const node of Array.from(cell.querySelectorAll("*"))) {
+      const nodeStyle = getComputedStyle(node);
+      if (nodeStyle.display === "none" || nodeStyle.visibility === "hidden") continue;
+      if (nodeStyle.position === "absolute" || nodeStyle.position === "fixed") continue;
+      const nodeRect = node.getBoundingClientRect();
+      if (nodeRect.width === 0 && nodeRect.height === 0) continue;
+      if (nodeRect.right > limit + tolerance) {
+        findings.push({
+          cell: (cell.innerText || "").replace(/\s+/g, " ").trim().slice(0, 80),
+          overflowBy: Math.round(nodeRect.right - limit),
+          element: node.tagName.toLowerCase() + "." + String(node.className || "").split(" ").filter(Boolean).slice(0, 2).join(".")
+        });
+        break;
+      }
+    }
+  }
+  return findings;
+};
+
+const CONTRAST_AUDIT = (minRatio) => {
+  const parseColor = (value) => {
+    const match = String(value).match(/rgba?\(([^)]+)\)/);
+    if (!match) return null;
+    const parts = match[1].split(/[,/]/).map((part) => part.trim());
+    const r = Number(parts[0]);
+    const g = Number(parts[1]);
+    const b = Number(parts[2]);
+    const a = parts.length > 3 ? Number(parts[3]) : 1;
+    if ([r, g, b].some((n) => Number.isNaN(n))) return null;
+    return { r, g, b, a: Number.isNaN(a) ? 1 : a };
+  };
+  const channel = (value) => {
+    const c = value / 255;
+    return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  const luminance = (color) => 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
+  const blend = (top, bottom) => ({
+    r: top.r * top.a + bottom.r * (1 - top.a),
+    g: top.g * top.a + bottom.g * (1 - top.a),
+    b: top.b * top.a + bottom.b * (1 - top.a),
+    a: 1
+  });
+  const ratio = (a, b) => {
+    const la = luminance(a);
+    const lb = luminance(b);
+    return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+  };
+  const backgroundOf = (element) => {
+    const layers = [];
+    let node = element;
+    while (node && node.nodeType === 1) {
+      const style = getComputedStyle(node);
+      const color = parseColor(style.backgroundColor);
+      if (color && color.a > 0) layers.push(color);
+      if (color && color.a >= 0.999) break;
+      node = node.parentElement;
+    }
+    let base = { r: 255, g: 255, b: 255, a: 1 };
+    for (let i = layers.length - 1; i >= 0; i -= 1) base = blend(layers[i], base);
+    return base;
+  };
+  const opacityOf = (element) => {
+    let value = 1;
+    let node = element;
+    while (node && node.nodeType === 1) {
+      const style = getComputedStyle(node);
+      const opacity = Number(style.opacity);
+      if (!Number.isNaN(opacity)) value *= opacity;
+      node = node.parentElement;
+    }
+    return value;
+  };
+
+  const findings = [];
+  const buttons = Array.from(document.querySelectorAll("button, .el-button, a[role='button'], [role='button']"));
+  for (const button of buttons) {
+    if (button.disabled || button.getAttribute("aria-disabled") === "true") continue;
+    if (button.classList.contains("is-disabled")) continue;
+    const style = getComputedStyle(button);
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    const label = (button.innerText || "").replace(/\s+/g, " ").trim();
+    if (!label) continue;
+
+    let carrier = button;
+    for (const node of Array.from(button.querySelectorAll("*"))) {
+      const nodeStyle = getComputedStyle(node);
+      if (nodeStyle.display === "none" || nodeStyle.visibility === "hidden") continue;
+      if (!(node.innerText || "").trim()) continue;
+      const childHasText = Array.from(node.children).some((child) => (child.innerText || "").trim());
+      if (!childHasText) carrier = node;
+    }
+
+    const foreground = parseColor(getComputedStyle(carrier).color);
+    if (!foreground) continue;
+    const background = backgroundOf(carrier);
+    const alpha = foreground.a * opacityOf(carrier);
+    const solid = blend({ r: foreground.r, g: foreground.g, b: foreground.b, a: alpha }, background);
+    const score = ratio(solid, background);
+    if (score < minRatio) {
+      findings.push({
+        label: label.slice(0, 40),
+        ratio: Number(score.toFixed(2)),
+        color: getComputedStyle(carrier).color,
+        background: "rgb(" + Math.round(background.r) + ", " + Math.round(background.g) + ", " + Math.round(background.b) + ")",
+        element: carrier.tagName.toLowerCase() + "." + String(carrier.className || "").split(" ").filter(Boolean).slice(0, 2).join(".")
+      });
+    }
+  }
+  return findings;
+};
+
+async function openView(page, label) {
+  const span = page
+    .locator(".sidebar nav button span")
+    .filter({ hasText: new RegExp("^" + escapeRegExp(label) + "$") });
+  if ((await span.count()) === 0) return false;
+  await span.first().click();
+  await page.waitForFunction(
+    () => {
+      const state = document.querySelector(".view-state");
+      if (!state) return false;
+      return state.getAttribute("aria-busy") !== "true" && !state.querySelector(".view-state__loading");
+    },
+    undefined,
+    { timeout: 120000 }
+  );
+  await page.waitForTimeout(700);
+  return true;
+}
+
+async function main() {
+  const tabs = selectTabs(readTabs(), args.only);
+  const { dir, snapshot } = createSnapshot(dbPath);
+  const session = mintSession(snapshot);
+  const api = startApi(snapshot);
+  const report = {
+    generatedAt: new Date().toISOString(),
+    database: dbPath,
+    viewport,
+    role: session.role,
+    views: []
+  };
+
+  let browser;
+  try {
+    const healthy = await waitForApi(120000);
+    if (!healthy) {
+      throw new Error("API did not become healthy:\n" + api.logs.join("").slice(-2000));
+    }
+
+    browser = await chromium.launch({
+      headless: true,
+      executablePath: resolveChromiumExecutable()
+    });
+    const context = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+    await context.addCookies([
+      { name: SESSION_COOKIE, value: session.token, domain: "127.0.0.1", path: "/" }
+    ]);
+    const page = await context.newPage();
+
+    await page.goto(origin + "/", { waitUntil: "domcontentloaded", timeout: 60000 });
+    await page.waitForSelector(".sidebar", { timeout: 60000 });
+
+    for (const tab of tabs) {
+      const opened = await openView(page, tab.label).catch(() => false);
+      if (!opened) {
+        report.views.push({ key: tab.key, label: tab.label, skipped: true, overflow: [], contrast: [] });
+        continue;
+      }
+      const overflow = await page.evaluate(OVERFLOW_AUDIT, OVERFLOW_TOLERANCE);
+      const contrast = await page.evaluate(CONTRAST_AUDIT, MIN_CONTRAST_RATIO);
+      report.views.push({ key: tab.key, label: tab.label, overflow, contrast });
+    }
+  } catch (error) {
+    report.error = error instanceof Error ? error.message : String(error);
+  } finally {
+    if (browser) await browser.close().catch(() => {});
+    await stopApi(api.child);
+    if (!args.keep) removeDirectory(dir);
+  }
+
+  const totals = report.views.reduce(
+    (acc, view) => {
+      acc.overflow += view.overflow.length;
+      acc.contrast += view.contrast.length;
+      return acc;
+    },
+    { overflow: 0, contrast: 0 }
+  );
+
+  if (args.json) {
+    console.log(JSON.stringify(Object.assign({ totals }, report), null, 2));
+  } else {
+    if (report.error) {
+      console.log("ERROR " + report.error);
+    }
+    for (const view of report.views) {
+      if (view.skipped) {
+        console.log("- " + view.label + ": skipped");
+        continue;
+      }
+      console.log("- " + view.label + ": overflow=" + view.overflow.length + " contrast=" + view.contrast.length);
+      for (const finding of view.overflow) {
+        console.log("    [overflow] +" + finding.overflowBy + "px " + finding.element + " | " + finding.cell);
+      }
+      for (const finding of view.contrast) {
+        console.log(
+          "    [contrast] ratio=" + finding.ratio + " " + finding.element + " | " + finding.label + " | " + finding.color + " on " + finding.background
+        );
+      }
+    }
+    console.log("");
+    console.log("FINDINGS overflow=" + totals.overflow + " contrast=" + totals.contrast);
+  }
+
+  process.exitCode = totals.overflow + totals.contrast > 0 || report.error ? 1 : 0;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.stack || error.message : String(error));
+    process.exitCode = 1;
+  });
+}
