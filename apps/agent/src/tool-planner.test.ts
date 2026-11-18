@@ -103,4 +103,21 @@ describe("Agent tool planner", () => {
     expect(summary).toContain('"tool":"get_category_snapshot"');
     expect(summary).toContain('"evidenceRefs"');
   });
+
+  it("plans both review retrieval and VOC insight analysis alongside business tools for cross-domain VOC questions", () => {
+    const plans = planAgentToolCalls(
+      "结合 VOC 差评主题和 BSR 排名趋势分析 B000000001 最近 7 天表现",
+      "investigation",
+      scope,
+    );
+    expect(plans.map(({ toolName }) => toolName)).toEqual(expect.arrayContaining([
+      "search_review_evidence",
+      "analyze_review_insights",
+      "get_asin_history",
+      "get_review_growth",
+    ]));
+    for (const plan of plans) {
+      expect(() => parseAgentToolInput(plan.toolName, plan.input)).not.toThrow();
+    }
+  });
 });

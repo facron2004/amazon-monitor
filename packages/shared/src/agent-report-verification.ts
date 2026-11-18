@@ -2,6 +2,7 @@ import type {
   AgentConclusion, AgentEvidenceRecord, AgentEvidenceRef, AgentRunOutput, AgentToolCall,
 } from "./types-agent.js";
 import { normalizeAmazonMarketplaceHost } from "./amazon-url.js";
+import { isCausalAssertionText } from "./quality-metrics-engine.js";
 
 export interface AgentVerificationContext {
   runId?: number;
@@ -24,7 +25,7 @@ export type AgentVerificationIssueCode =
   | "missing_record" | "scope_mismatch" | "date_mismatch"
   | "value_mismatch" | "currency_mismatch" | "missing_currency" | "missing_facts"
   | "unstructured_number" | "stale_evidence" | "unsupported_action" | "missing_review_text"
-  | "missing_action_evidence" | "quote_mismatch";
+  | "missing_action_evidence" | "quote_mismatch" | "causal_claim_as_fact";
 
 export interface AgentReportVerification {
   valid: boolean;
@@ -104,7 +105,7 @@ export function verifyAgentReportEvidence(
           && item.keywordId === entry.record!.keywordId);
         const newestEvidenceAt = Math.max(...peerRecords.map((item) => {
           const observedAt = item.reference.observedAt;
-          return Date.parse(item.recordType === "review_document" ? observedAt ?? ""
+          return Date.parse(item.recordType === "review_document" || item.recordType === "review_voc_insight" ? observedAt ?? ""
             : observedAt?.slice(0, 10) === item.date ? observedAt : item.date ?? "");
         }));
         if (entry.call.result!.freshness.status !== "fresh"
@@ -149,10 +150,23 @@ export function verifyAgentReportEvidence(
       !facts.some((fact) => fact.value === value) && !quotedNumbers.includes(value))) {
       issue("unstructured_number", index);
     }
+    const citesReviewDomain = resolvedRecords.some((item) =>
+      item.recordType === "review_document" || item.recordType === "review_voc_insight");
+    const citesBusinessDomain = resolvedRecords.some((item) =>
+      item.recordType !== "review_document" && item.recordType !== "review_voc_insight");
+    const claimsReviewToBusinessCause = citesReviewDomain && isCausalAssertionText(conclusion.text);
+    if (conclusion.kind === "fact" && ((citesReviewDomain && citesBusinessDomain) || claimsReviewToBusinessCause)) {
+      issue("causal_claim_as_fact", index);
+    }
     if (issues.length !== issueStart) continue;
     verifiedFactCount += supportedFacts;
     const numericText = facts.map((fact) => {
       const record = resolvedRecords.find((item) => item.reference.id === fact.evidenceId)!;
+      if (record.vocInsight) {
+        const prefix = record.vocInsight.sourceType === "synthetic" ? "[合成数据] " : "";
+        const kindLabel = record.vocInsight.documentType === "qa" ? "QA" : "Review";
+        return `${prefix}${record.vocInsight.periodFrom}..${record.vocInsight.periodTo} ${record.marketplace} ${record.asin ?? ""} ${kindLabel} VOC(${record.vocInsight.issueCode}, 样本=${record.values.matchedDocumentCount}/${record.values.eligibleDocumentCount}, 趋势=${record.vocInsight.trend}) ${fact.field}=${fact.value}`;
+      }
       return `${record.date} ${record.marketplace} ${record.asin ?? record.categoryName ?? ""} ${fact.field}=${fact.value}${fact.currency ? ` ${fact.currency}` : ""}`;
     });
     const text = [...numericText, ...textFacts.map((fact) => {
@@ -167,8 +181,16 @@ export function verifyAgentReportEvidence(
   }
 
   if (stale) issue("stale_evidence", null);
+  const hasVerifiedReviewEvidence = conclusions.some((item) =>
+    Boolean(item.textFacts?.length)
+    || (item.facts?.some((fact) =>
+      [...item.evidenceRefs, ...item.snapshotRefs].some((ref) =>
+        ref.id === fact.evidenceId && registry.get(key(ref))?.record?.recordType === "review_voc_insight",
+      ),
+    ) ?? false),
+  );
   if (context.requestInput && /差评.*(?:归因|原因|主题|痛点)|(?:评论|review).*(?:正文|文本|内容|主题|情感|sentiment|themes?)|\bvoc\b|\bq\s*&?\s*a\b/iu.test(context.requestInput)
-    && !conclusions.some((item) => item.textFacts?.length)) {
+    && !hasVerifiedReviewEvidence) {
     issue("missing_review_text", null);
     conclusions.length = 0;
     verifiedFactCount = 0;
@@ -188,7 +210,9 @@ export function verifyAgentReportEvidence(
     if (action.type !== "recollect") {
       if (refs.length === 0 || evidenceRefs.length !== refs.length) issue("missing_action_evidence", null);
       const records = evidenceRefs.flatMap((ref) => registry.get(key(ref))?.record ?? []);
-      if (records.some((record) => record.review?.sourceType === "synthetic")) issue("unsupported_action", null);
+      if (records.some((record) => record.review?.sourceType === "synthetic" || record.vocInsight?.sourceType === "synthetic")) {
+        issue("unsupported_action", null);
+      }
       const asin = action.type === "monitor_asin" ? action.payload.asin : action.payload.relatedAsin;
       const categoryId = action.payload.relatedCategoryId;
       if ((typeof asin === "string" && !records.some((record) => record.asin === asin.toUpperCase()))
@@ -270,10 +294,12 @@ function checkScope(
   const scope = conclusion.scope;
   if (!record.marketplace || !record.date) return "missing_record";
   if (record.review && record.review.sourceType !== (context.reviewSourceType ?? "authorized_import")) return "scope_mismatch";
+  if (record.vocInsight && record.vocInsight.sourceType !== (context.reviewSourceType ?? "authorized_import")) return "scope_mismatch";
+  const isReviewRecord = record.recordType === "review_document" || record.recordType === "review_voc_insight";
   if (!scope.marketplace || marketplace(scope.marketplace) !== marketplace(record.marketplace)
     || (scope.asin !== null && scope.asin !== record.asin)
-    || (scope.categoryId !== null && scope.categoryId !== record.categoryId)
-    || (scope.categoryName !== null && scope.categoryName !== record.categoryName)
+    || (scope.categoryId !== null && (!isReviewRecord || record.categoryId !== null) && scope.categoryId !== record.categoryId)
+    || (scope.categoryName !== null && (!isReviewRecord || record.categoryName !== null) && scope.categoryName !== record.categoryName)
     || (context.scope?.marketplace && marketplace(context.scope.marketplace) !== marketplace(record.marketplace))
     || (context.scope?.categoryId && record.categoryId !== null && context.scope.categoryId !== record.categoryId)
     || (context.scope?.keywordId && record.keywordId !== null && context.scope.keywordId !== record.keywordId)
@@ -283,6 +309,10 @@ function checkScope(
   if (!scope.from || !scope.to || !validDate(scope.from) || !validDate(scope.to)
     || scope.from > scope.to || !validDate(record.date)
     || record.date < scope.from || record.date > scope.to
+    || (record.vocInsight && (!validDate(record.vocInsight.periodFrom) || !validDate(record.vocInsight.periodTo)
+      || record.vocInsight.periodFrom < scope.from || record.vocInsight.periodTo > scope.to
+      || (context.scope?.from && record.vocInsight.periodFrom < context.scope.from)
+      || (context.scope?.to && record.vocInsight.periodTo > context.scope.to)))
     || (context.scope?.from && record.date < context.scope.from)
     || (context.scope?.to && record.date > context.scope.to)) return "date_mismatch";
   return null;

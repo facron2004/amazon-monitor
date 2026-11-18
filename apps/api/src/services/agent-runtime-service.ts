@@ -6,7 +6,11 @@ import {
   type AgentRuntimeConfig,
   type AgentRuntimePersistence,
 } from "@amazon-monitor/agent";
-import type { AgentRun, AgentRunOutput } from "@amazon-monitor/shared";
+import {
+  agentToolNames,
+  type AgentRun,
+  type AgentRunOutput,
+} from "@amazon-monitor/shared";
 import type { Store } from "../store.js";
 import { StoreAgentToolBackend } from "./agent-tool-backend.js";
 import { verifyAgentRunOutput } from "./agent-report-verifier.js";
@@ -360,13 +364,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isAgentToolName(value: string | null): value is import("@amazon-monitor/shared").AgentToolName {
-  return value !== null && [
-    "get_category_snapshot", "get_keyword_ranking", "get_asin_history",
-    "compare_asins", "compare_brand_matrix", "get_price_history",
-    "get_promotion_timeline", "get_review_growth", "get_listing_change",
-    "check_data_freshness", "find_rank_anomalies", "find_new_product_breakouts",
-    "find_price_low", "find_review_anomalies", "find_brand_share_changes",
-  ].includes(value);
+  return value !== null && (agentToolNames as readonly string[]).includes(value);
 }
 
 function isToolEnvelope(

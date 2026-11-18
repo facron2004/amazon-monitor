@@ -104,7 +104,7 @@ export const paginationQuerySchema = z.object({
 });
 
 export const collectorRunSchema = z.object({
-  taskType: z.enum(["all", "keyword", "category"]).default("all"),
+  taskType: z.enum(["all", "keyword", "category", "review_voc"]).default("all"),
   targetId: z.number().int().min(1).optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   forceRefresh: z.boolean().default(false)
@@ -113,7 +113,7 @@ export const collectorRunSchema = z.object({
     context.addIssue({
       code: "custom",
       path: ["targetId"],
-      message: "targetId requires taskType keyword or category"
+      message: "targetId requires taskType keyword, category, or review_voc"
     });
   }
 });

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  isAmazonReviewBlockError,
+  isRetryableReviewError,
   isRetryableSearchError,
   isRetryableCategoryError,
   isOptionalBestSellerPageEnd,
@@ -190,5 +192,45 @@ describe("isOptionalBestSellerPageEnd", () => {
 
   it("handles boundary: collected exactly 1", () => {
     expect(isOptionalBestSellerPageEnd(new Error("couldn't find that page"), 5, 3, 1)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// isAmazonReviewBlockError / isRetryableReviewError
+// ---------------------------------------------------------------------------
+describe("review block detection", () => {
+  const blockMessages = [
+    "Amazon blocked review collection for ASIN B012345678 page 1. Screenshot: x.png",
+    "Amazon blocked review collection for ASIN B012345678 page 2",
+    "amazon blocked REVIEW collection for ASIN X"
+  ];
+
+  it.each(blockMessages)("isAmazonReviewBlockError detects: %s", (msg) => {
+    expect(isAmazonReviewBlockError(new Error(msg))).toBe(true);
+  });
+
+  it.each([
+    "net::ERR_CONNECTION_RESET",
+    "no-review-cards",
+    "Timeout 30000ms exceeded waiting for review cards",
+    "Something went wrong"
+  ])("isAmazonReviewBlockError ignores non-block errors: %s", (msg) => {
+    expect(isAmazonReviewBlockError(new Error(msg))).toBe(false);
+  });
+
+  // Core contract: a block must NOT be retried inside the collector — retrying
+  // a CAPTCHA hammers the page. It propagates so the pipeline can cooldown.
+  it.each(blockMessages)("block errors are NOT retryable: %s", (msg) => {
+    expect(isRetryableReviewError(new Error(msg))).toBe(false);
+  });
+
+  it.each([
+    "net::ERR_CONNECTION_RESET",
+    "socket hang up",
+    "Amazon returned a temporary error page",
+    "no-review-cards found on the page",
+    "Timeout waiting for review-card selector"
+  ])("transient review errors ARE retryable: %s", (msg) => {
+    expect(isRetryableReviewError(new Error(msg))).toBe(true);
   });
 });

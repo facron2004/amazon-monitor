@@ -1,5 +1,9 @@
 # Amazon Monitor 当前状态
 
+## 2026-11-09 PR3 更新
+
+已完成 Review VOC 与业务事实 Agent 编排、跨源因果假设门禁与检索 Embedding 成本汇聚：新增受限只读工具 `analyze_review_insights` 及 `ev1:review_voc_insight` 证据记录；确定性校验器支持 VOC 样本分子/分母核验，并对混淆评论/VOC 与业务指标为确定性事实的结论触发 `causal_claim_as_fact` 门禁（要求标为 `hypothesis` 且置信度 `<= 0.49`）；升级 `review-voc-remediation` 工作流为 `voc-and-retrieval`；将 `review_embedding_calls` 用量与费用汇入 `AgentRunMetering` 和 `AgentRuntimeQuality`；工作台 VOC 面板支持一键派发 Agent 调查。242 个测试文件 / 1,326 项测试、五工作区构建、OpenAPI 路由契约与离线评测全部通过；真实外部模型与获授权语料 E2E 仍为 BLOCKED，详见 [PR3 交付记录](PR3_VOC_AGENT_ORCHESTRATION.md)。
+
 ## 2026-11-05 PR2 更新
 
 已补自动原文/查询 Embedding、版本化分片、增量索引、租约缓存、批量并发/失败重试及独立调用计量；沿用现有 FTS/cosine/RRF 和手工向量。默认关闭，缺服务或完整索引时明确回退 keyword。工作台可查询/重试索引并核对命中片段。1,319 项测试、五工作区构建、72 问本地 HTTP 合成链路及桌面/手机验收通过；真实模型和获授权语料质量验收仍为 BLOCKED。未进入 PR3，详见 [PR2 交付记录](PR2_REVIEW_EMBEDDINGS.md)。

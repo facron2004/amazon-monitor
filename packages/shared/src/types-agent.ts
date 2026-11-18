@@ -1,5 +1,7 @@
 import type { ReviewTextEvidence } from "./types-review-documents.js";
 import type { BusinessCoverage, IndexFreshness } from "./types-data-coverage.js";
+import type { ReviewEmbeddingCall } from "./types-review-embedding.js";
+import type { ReviewIssueCode } from "./types-review-insight.js";
 
 export const agentTaskTypes = [
   "query",
@@ -54,6 +56,7 @@ export const agentToolNames = [
   "get_promotion_timeline",
   "get_review_growth",
   "search_review_evidence",
+  "analyze_review_insights",
   "get_listing_change",
   "check_data_freshness",
   "find_rank_anomalies",
@@ -140,7 +143,20 @@ export type AgentEvidenceRecordType =
   | "price_history"
   | "activity_event"
   | "brand_matrix"
-  | "review_document";
+  | "review_document"
+  | "review_voc_insight";
+
+export interface ReviewVocEvidence {
+  issueCode: ReviewIssueCode;
+  documentType: "review" | "qa";
+  periodFrom: string;
+  periodTo: string;
+  comparisonFrom: string;
+  comparisonTo: string;
+  sourceType: "synthetic" | "authorized_import";
+  trend: "up" | "down" | "flat" | "unknown";
+  taxonomyVersion: string;
+}
 
 export interface AgentEvidenceRecord {
   reference: AgentEvidenceRef;
@@ -155,6 +171,7 @@ export interface AgentEvidenceRecord {
   currency: string | null;
   values: Record<string, number>;
   review?: ReviewTextEvidence;
+  vocInsight?: ReviewVocEvidence;
 }
 
 export interface AgentReportedFact {
@@ -293,6 +310,11 @@ export interface AgentRunMetering {
   estimatedCostUsd: number | null;
   knownEstimatedCostUsd: number | null;
   unpricedModelCount: number;
+  embeddingCalls?: ReviewEmbeddingCall[];
+  embeddingCallCount?: number;
+  embeddingInputTokens?: number | null;
+  embeddingEstimatedCostUsd?: number | null;
+  unpricedEmbeddingCallCount?: number;
   e2eDurationMs: number | null;
   modelPhaseDurationMs: number | null;
   toolDurationMs: number | null;
@@ -310,6 +332,10 @@ export interface AgentRuntimeQuality {
   outputTokens: number | null;
   estimatedCostUsd: number | null;
   unpricedModelCount: number;
+  embeddingCallCount?: number;
+  embeddingInputTokens?: number | null;
+  embeddingEstimatedCostUsd?: number | null;
+  unpricedEmbeddingCallCount?: number;
   usageIncompleteRunCount: number;
   proposalCount: number;
   decidedProposalCount: number;

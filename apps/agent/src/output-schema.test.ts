@@ -41,12 +41,12 @@ describe("Agent structured output schema", () => {
     const tools = getAgentDynamicToolSpecs();
     const outputSchema = getAgentRunOutputJsonSchema();
 
-    expect(tools).toHaveLength(16);
+    expect(tools).toHaveLength(17);
     expect(tools[0]).toMatchObject({
       type: "function",
       inputSchema: { type: "object" },
     });
-    expect(new Set(tools.map((tool) => tool.name)).size).toBe(16);
+    expect(new Set(tools.map((tool) => tool.name)).size).toBe(17);
     expect(outputSchema).toMatchObject({
       type: "object",
       additionalProperties: false,

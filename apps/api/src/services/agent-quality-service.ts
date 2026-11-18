@@ -53,9 +53,14 @@ export function buildAgentRuntimeQuality(store: Store, orgId: number, days: 7 | 
     modelAttemptCount: meters.reduce((a, meter) => a + meter.modelAttemptCount, 0),
     toolCallCount: meters.reduce((a, meter) => a + meter.toolCallCount, 0),
     inputTokens: total(meters.map((meter) => meter.inputTokens)), outputTokens: total(meters.map((meter) => meter.outputTokens)),
-    estimatedCostUsd: meters.every((meter) => meter.modelAttemptCount === 0 || meter.estimatedCostUsd !== null)
+    estimatedCostUsd: meters.every((meter) => (meter.modelAttemptCount === 0 && (meter.embeddingCallCount ?? 0) === 0) || meter.estimatedCostUsd !== null)
       ? total(meters.map((meter) => meter.estimatedCostUsd)) : null,
     unpricedModelCount: meters.reduce((a, meter) => a + meter.unpricedModelCount, 0),
+    embeddingCallCount: meters.reduce((a, meter) => a + (meter.embeddingCallCount ?? 0), 0),
+    embeddingInputTokens: total(meters.map((meter) => meter.embeddingInputTokens ?? null)),
+    embeddingEstimatedCostUsd: meters.every((meter) => (meter.embeddingCallCount ?? 0) === 0 || (meter.embeddingEstimatedCostUsd ?? null) !== null)
+      ? total(meters.map((meter) => meter.embeddingEstimatedCostUsd ?? null)) : null,
+    unpricedEmbeddingCallCount: meters.reduce((a, meter) => a + (meter.unpricedEmbeddingCallCount ?? 0), 0),
     usageIncompleteRunCount: meters.filter((meter) => meter.modelAttemptCount > 0 && !meter.usageComplete).length,
     proposalCount: families.size, decidedProposalCount, adoptedProposalCount, modifiedProposalCount, rejectedProposalCount,
     adoptionRate: percentage(adoptedProposalCount, decidedProposalCount),

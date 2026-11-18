@@ -21,3 +21,19 @@ export function buildBestSellerPageUrl(categoryUrl: string, pageNo: number): str
   }
   return url.toString();
 }
+
+/**
+ * Amazon product-reviews list URL for an ASIN. Only natural parameters are
+ * used (recent sort, all reviewers, default page size) — the page shape a
+ * normal browser produces, which keeps the request fingerprint boring.
+ */
+export function buildReviewPageUrl(marketplace: string, asin: string, pageNo: number): string {
+  const host = normalizeMarketplaceHost(marketplace);
+  const url = new URL(`https://${host}/product-reviews/${asin}/`);
+  url.searchParams.set("sortBy", "recent");
+  url.searchParams.set("reviewerType", "all_reviews");
+  if (pageNo > 1) {
+    url.searchParams.set("pageNumber", String(pageNo));
+  }
+  return url.toString();
+}

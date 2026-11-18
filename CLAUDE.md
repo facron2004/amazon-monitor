@@ -36,7 +36,8 @@ npm run audit:web-visual # 前端视觉审计（表格溢出 + 按钮文字对�
 - **分页**：所有 list API 支持 `limit`（上界 1000）和 `offset` 参数
 - **Schema 版本追踪**：`SCHEMA_VERSION` 常量 + `getSchemaVersion`/`setSchemaVersion`，迁移通过 `runStoreMigrationOnce` 按 key 追踪
 - **采集流程**：`pipeline.ts`（关键词）和 `category-pipeline.ts`（类目），写入操作包裹在 `store.runInTransaction()` 中
-- **Worker 队列**：`queue-store.ts` 实现 claim/retry/fail 状态机；支持 `AbortController` 超时取消
+- **Worker 队列**：`queue-store.ts` 实现 claim/retry/fail 状态机；支持 `AbortController` 超时取消；任务类型 `keyword` / `category` / `data_source_sync` / `review_voc`
+- **Review VOC 采集**（`review-voc-pipeline.ts` + `amazon/review-collector.ts`）：从 Amazon product-reviews 页采集自营产品最近评论，写入 `own_product_reviews`（复用既有 VOC 视图）；风控层包括：进程级 `ReviewRequestPacer`（最小间隔 + 抖动）、逐产品新鲜度 TTL 跳过（`own_product_review_sync` 表）、封锁后逐产品冷却 + 连续封锁熔断（`resetReviewCollectionCircuitBreaker`）、封锁错误不重试直接上抛；评论日期解析支持 en/de/fr/es/it/ja 多市场格式，解析不出日期的评论跳过不入库
 - **类目数据质量**：TopN 采集 ≥95%=ok / ≥80%=partial / <80%=fail，partial 数据仍保存并记录 `BsrSnapshotQuality`
 - **Amazon URL 安全**：`packages/shared/src/amazon-url.ts` 提供统一域名白名单校验（`isAllowedAmazonHost` / `assertAmazonUrl`），防止 SSRF
 

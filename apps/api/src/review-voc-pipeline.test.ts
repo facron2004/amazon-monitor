@@ -1,0 +1,226 @@
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { CollectedReview } from "@amazon-monitor/shared";
+import {
+  resetReviewCollectionCircuitBreaker,
+  runReviewVocCollectionForAll,
+  runReviewVocCollectionForProduct
+} from "./review-voc-pipeline.js";
+import type { AmazonReviewCollector, CollectedReviewPage, ReviewCollectTarget } from "./amazon/review-collector.js";
+import { createStore, initSchema } from "./store.js";
+
+class StubReviewCollector implements AmazonReviewCollector {
+  public calls: ReviewCollectTarget[] = [];
+  public pagesByAsin: Record<string, CollectedReviewPage[]> = {};
+  public errorByAsin: Record<string, Error> = {};
+
+  public async collect(target: ReviewCollectTarget, _date: string, _options?: { signal?: AbortSignal }): Promise<CollectedReviewPage[]> {
+    this.calls.push(target);
+    const error = this.errorByAsin[target.asin];
+    if (error) throw error;
+    return this.pagesByAsin[target.asin] ?? [];
+  }
+}
+
+function review(partial: Partial<CollectedReview>): CollectedReview {
+  return {
+    externalReviewId: "RTEST000001",
+    rating: 5,
+    title: "Great product",
+    body: "Works exactly as described.",
+    reviewDate: "2026-05-15",
+    reviewerName: "Alice",
+    variant: null,
+    verifiedPurchase: true,
+    helpfulVotes: 3,
+    ...partial
+  };
+}
+
+describe("review VOC collection pipeline", () => {
+  let db: DatabaseSync;
+  let store: ReturnType<typeof createStore>;
+  let collector: StubReviewCollector;
+
+  beforeEach(() => {
+    db = new DatabaseSync(":memory:");
+    initSchema(db);
+    store = createStore(db);
+    collector = new StubReviewCollector();
+    resetReviewCollectionCircuitBreaker();
+    delete process.env.AMAZON_REVIEW_SYNC_TTL_HOURS;
+    delete process.env.AMAZON_REVIEW_BREAKER_THRESHOLD;
+  });
+
+  afterEach(() => {
+    resetReviewCollectionCircuitBreaker();
+    delete process.env.AMAZON_REVIEW_SYNC_TTL_HOURS;
+    delete process.env.AMAZON_REVIEW_BREAKER_THRESHOLD;
+    db.close();
+  });
+
+  function seedProduct(asin = "B0TESTSKU01") {
+    return store.createProduct({
+      orgId: 1,
+      marketplace: "amazon.com",
+      sku: "SKU-" + asin,
+      asin,
+      title: "Test Product",
+      status: "active"
+    });
+  }
+
+  it("stores collected reviews and records a successful sync state", async () => {
+    const product = seedProduct();
+    collector.pagesByAsin[product.asin] = [
+      {
+        pageNo: 1,
+        url: "https://www.amazon.com/product-reviews/" + product.asin + "/",
+        zeroReviewPage: false,
+        reviews: [
+          review({ externalReviewId: "R1", rating: 4, title: "Good", body: "Solid build." }),
+          review({ externalReviewId: "R2", rating: 1, title: "Broken", body: "Arrived broken.", reviewDate: null })
+        ]
+      }
+    ];
+
+    const result = await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector });
+
+    expect(result.status).toBe("success");
+    expect(result.successCount).toBe(1);
+    const stored = store.listProductReviews({ productId: product.id });
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ externalReviewId: "R1", dataSource: "amazon_playwright", syncStatus: "success" });
+    const syncState = store.getProductReviewSyncState(product.id);
+    expect(syncState).toMatchObject({ syncStatus: "success", reviewCount: 1, blockedCount: 0, blockedUntil: null });
+    expect(syncState?.lastSuccessAt).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
+  });
+
+  it("skips the collection entirely while the sync state is fresh within the TTL", async () => {
+    const product = seedProduct();
+    collector.pagesByAsin[product.asin] = [
+      { pageNo: 1, url: "u", zeroReviewPage: false, reviews: [review({})] }
+    ];
+    await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector });
+    expect(collector.calls).toHaveLength(1);
+
+    const second = await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector });
+
+    expect(second.status).toBe("success");
+    expect(collector.calls).toHaveLength(1);
+    expect(store.listTaskLogs({ limit: 10 }).map((log) => log.taskType)).toEqual(
+      expect.arrayContaining(["review_voc_collect"])
+    );
+  });
+
+  it("re-collects when the TTL has expired and honours forceRefresh", async () => {
+    const product = seedProduct();
+    collector.pagesByAsin[product.asin] = [
+      { pageNo: 1, url: "u", zeroReviewPage: false, reviews: [review({})] }
+    ];
+    await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector });
+
+    await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector, forceRefresh: true });
+
+    expect(collector.calls).toHaveLength(2);
+  });
+
+  it("records a per-product cooldown and a retryable failure when Amazon blocks the review page", async () => {
+    const product = seedProduct();
+    collector.errorByAsin[product.asin] = new Error(
+      "Amazon blocked review collection for ASIN " + product.asin + " page 1. Screenshot: data/x.png"
+    );
+
+    const result = await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector });
+
+    expect(result.status).toBe("failed");
+    expect(result.retryable).toBe(true);
+    expect(result.retryAfterMs).toBeGreaterThan(0);
+    const syncState = store.getProductReviewSyncState(product.id);
+    expect(syncState).toMatchObject({ syncStatus: "failed", blockedCount: 1 });
+    expect(syncState?.blockedUntil).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
+
+    // While the per-product cooldown is active, the product fails fast with a
+    // cooldown error and no additional page visit.
+    const callsBefore = collector.calls.length;
+    const cooldownResult = await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector });
+    expect(cooldownResult.status).toBe("failed");
+    expect(cooldownResult.retryAfterMs).toBeGreaterThan(0);
+    expect(collector.calls.length).toBe(callsBefore);
+  });
+
+  it("trips the process-wide circuit breaker after repeated blocks and fails fast", async () => {
+    process.env.AMAZON_REVIEW_BREAKER_THRESHOLD = "2";
+    const blocker = new StubReviewCollector();
+    const blockedError = () => new Error("Amazon blocked review collection for ASIN X page 1. Screenshot: x.png");
+    blocker.errorByAsin["B0BLOCKED01"] = blockedError();
+    blocker.errorByAsin["B0BLOCKED02"] = blockedError();
+
+    const first = seedProduct("B0BLOCKED01");
+    const second = seedProduct("B0BLOCKED02");
+    const firstResult = await runReviewVocCollectionForProduct(store, first.id, "2026-05-16", { collector: blocker });
+    const secondResult = await runReviewVocCollectionForProduct(store, second.id, "2026-05-16", { collector: blocker });
+    expect(firstResult.status).toBe("failed");
+    expect(secondResult.status).toBe("failed");
+    expect(blocker.calls).toHaveLength(2);
+
+    // The breaker has now tripped (threshold 2): the next product must fail
+    // without any page visit at all.
+    const third = seedProduct("B0BLOCKED03");
+    blocker.pagesByAsin["B0BLOCKED03"] = [{ pageNo: 1, url: "u", zeroReviewPage: false, reviews: [review({})] }];
+    const thirdResult = await runReviewVocCollectionForProduct(store, third.id, "2026-05-16", { collector: blocker });
+    expect(thirdResult.status).toBe("failed");
+    expect(thirdResult.errorMessage).toContain("paused after repeated blocks");
+    expect(blocker.calls).toHaveLength(2);
+  });
+
+  it("treats a product without an ASIN as a terminal, non-retryable failure", async () => {
+    const product = store.createProduct({
+      orgId: 1,
+      marketplace: "amazon.com",
+      sku: "SKU-NOASIN",
+      asin: "",
+      title: "No ASIN product",
+      status: "active"
+    });
+
+    const result = await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector });
+
+    expect(result.status).toBe("failed");
+    expect(result.retryable).toBe(false);
+    expect(collector.calls).toHaveLength(0);
+  });
+
+  it("treats an unknown product (or one from another org) as a terminal failure", async () => {
+    const result = await runReviewVocCollectionForProduct(store, 424242, "2026-05-16", { collector });
+
+    expect(result.status).toBe("failed");
+    expect(result.retryable).toBe(false);
+  });
+
+  it("collects only active products with an ASIN in the sweep helper", async () => {
+    const active = seedProduct("B0ACTIVE001");
+    store.createProduct({
+      orgId: 1,
+      marketplace: "amazon.com",
+      sku: "SKU-PAUSED",
+      asin: "B0PAUSED01",
+      title: "Paused product",
+      status: "paused"
+    });
+    store.createProduct({
+      orgId: 1,
+      marketplace: "amazon.com",
+      sku: "SKU-NOASIN",
+      asin: "",
+      title: "No ASIN product",
+      status: "active"
+    });
+    collector.pagesByAsin[active.asin] = [{ pageNo: 1, url: "u", zeroReviewPage: false, reviews: [review({})] }];
+
+    const logs = await runReviewVocCollectionForAll(store, "2026-05-16", { collector });
+
+    expect(logs).toHaveLength(1);
+    expect(collector.calls.map((target) => target.asin)).toEqual(["B0ACTIVE001"]);
+  });
+});

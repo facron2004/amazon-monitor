@@ -210,10 +210,10 @@ describe("QueueStore", () => {
   });
 
   describe("getCollectionFreshness", () => {
-    it("returns empty entries for both task types when queue is empty", () => {
+    it("returns empty entries for all task types when queue is empty", () => {
       const result = store.getCollectionFreshness();
-      expect(result).toHaveLength(2);
-      expect(result.map((r) => r.taskType).sort()).toEqual(["category", "keyword"]);
+      expect(result).toHaveLength(3);
+      expect(result.map((r) => r.taskType).sort()).toEqual(["category", "keyword", "review_voc"]);
       for (const entry of result) {
         expect(entry.lastCompletedAt).toBeNull();
         expect(entry.lastStartedAt).toBeNull();
@@ -284,7 +284,7 @@ describe("QueueStore", () => {
       store.pushJob("keyword", 1, "2026-06-01");
       store.pushJob("category", 1, "2026-06-01");
       const result = store.getCollectionFreshness();
-      expect(result.map((r) => r.taskType)).toEqual(["category", "keyword"]);
+      expect(result.map((r) => r.taskType)).toEqual(["category", "keyword", "review_voc"]);
     });
   });
 

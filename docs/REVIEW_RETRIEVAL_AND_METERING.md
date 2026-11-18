@@ -1,5 +1,7 @@
 # 评论检索与 Agent 计量：实现及验收口径
 
+2026-11-09 PR3 增量：新增 `analyze_review_insights` 工具与 `review_voc_insight` 证据类型，将 PR1 的样本分子/分母统计接入 Agent 规划、确定性事实门禁（新增 `causal_claim_as_fact` 拦截跨源因果断言）及 `review-voc-remediation` 工作流（升级为 `voc-and-retrieval`）；同时将 `search_review_evidence` 触发的 `review_embedding_calls` 汇入单次运行 `AgentRunMetering` 与周期 `AgentRuntimeQuality` 成本统计。详见 [PR3 交付记录](PR3_VOC_AGENT_ORCHESTRATION.md)。
+
 2026-11-05 PR2 增量：增加独立 opt-in 的自动原文/查询向量、分片增量索引、缓存租约及调用记录，保留手工向量路径。默认关闭；本轮仅完成合成验证，未使用真实 Embedding/rerank。接口、配置、费用未知语义、限制和验收见 [PR2 交付记录](PR2_REVIEW_EMBEDDINGS.md)。
 
 2026-11-05 PR1 增量：增加规则/人工 VOC 标签、不可变原文归档和两期样本比较，入口与复现见 [PR1 交付记录](PR1_REVIEW_INSIGHTS.md)。未接入真实模型标签、Embedding 或 Agent 调查编排；已有检索、计量与审批边界继续保留。

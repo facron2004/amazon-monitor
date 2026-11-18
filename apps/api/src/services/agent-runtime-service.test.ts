@@ -507,4 +507,40 @@ describe("AgentRuntimeService terminal events", () => {
     });
     database.close();
   });
+
+  it("persists search_review_evidence and analyze_review_insights tool calls from runtime audit events", async () => {
+    const { database, store, run } = createRuntimeFixture("Review and VOC tool persistence");
+    try {
+      for (const toolName of ["search_review_evidence", "analyze_review_insights"] as const) {
+        const callKey = `call-${toolName}`;
+        await receiveDesktopAgentMessage({
+          type: "agent.run.event",
+          runId: run.id,
+          eventType: "tool.started",
+          payload: {
+            callKey,
+            toolName,
+            arguments: { marketplace: "amazon.com", asins: ["B000TEST01"] },
+          },
+        });
+        await receiveDesktopAgentMessage({
+          type: "agent.run.event",
+          runId: run.id,
+          eventType: "tool.completed",
+          payload: {
+            callKey,
+            result: priceEvidenceEnvelope(),
+          },
+        });
+      }
+      const calls = store.listAgentToolCalls(run.id);
+      expect(calls.map((item) => item.toolName)).toEqual([
+        "search_review_evidence",
+        "analyze_review_insights",
+      ]);
+      expect(calls.every((item) => item.status === "completed")).toBe(true);
+    } finally {
+      database.close();
+    }
+  });
 });

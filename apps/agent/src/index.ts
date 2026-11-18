@@ -17,6 +17,8 @@ export * from "./workflow-templates.js";
 export * from "./opportunity-engine.js";
 export * from "./decision-engine.js";
 export * from "./experiment-engine.js";
+export * from "./eval-benchmark-fixtures.js";
+export * from "./eval-benchmark-runner.js";
 export type {
   AgentInputItem,
   Session as AgentSdkSession,

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { runCategoryCollectionForAll } from "./category-pipeline.js";
 import { loadEnv } from "./notifier.js";
 import { runCollectionForAll } from "./pipeline.js";
+import { runReviewVocCollectionForAll } from "./review-voc-pipeline.js";
 import { formatCategorySnapshotQualityAudits, listCategorySnapshotQualityAudits } from "./quality-audit.js";
 import { openAppStore } from "./store.js";
 
@@ -39,6 +40,11 @@ async function main() {
       case "category":
         console.log("Collecting category data...\n");
         await runCategories();
+        break;
+
+      case "review-voc":
+        console.log("Collecting review VOC data...\n");
+        await runReviewVocs();
         break;
 
       case "quality":
@@ -112,6 +118,22 @@ async function runCategories() {
   printFailureDetails(logs);
 }
 
+async function runReviewVocs() {
+  const startTime = Date.now();
+  const logs = await runReviewVocCollectionForAll(store);
+  const success = logs.filter((log) => log.status === "success").length;
+  const failed = logs.filter((log) => log.status === "failed").length;
+  const duration = ((Date.now() - startTime) / 1000).toFixed(1);
+
+  console.log("\nCollection summary:");
+  console.log(`  Success: ${success}`);
+  console.log(`  Failed: ${failed}`);
+  console.log(`  Duration: ${duration}s`);
+
+  printFailureHint(failed);
+  printFailureDetails(logs);
+}
+
 async function runQuality(snapshotDate?: string) {
   const db = new DatabaseSync(dbPath, { readOnly: true });
   try {
@@ -149,12 +171,14 @@ Commands:
   collect           Collect keyword and category data (default)
   keyword           Collect keyword data only
   category          Collect category data only
+  review-voc        Collect review VOC data for all active products with an ASIN
   quality [date]    Inspect category snapshot quality for the latest or specified date
 
 Examples:
   npm run collect
   npm run collect:keyword
   npm run collect:category
+  npm run collect:review-voc
   npm run collect quality
   npm run collect quality 2026-06-12
 `);

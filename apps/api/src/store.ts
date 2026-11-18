@@ -176,6 +176,7 @@ export function createStore(db: DatabaseSync): Store {
           DELETE FROM ai_runs;
           DELETE FROM ad_daily_metrics;
           DELETE FROM own_product_reviews;
+          DELETE FROM own_product_review_sync;
           DELETE FROM review_issue_annotations;
           DELETE FROM review_embedding_chunks;
           DELETE FROM review_embedding_indexes;

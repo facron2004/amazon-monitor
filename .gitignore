@@ -15,6 +15,7 @@ dist-electron/
 data/*.sqlite
 data/*.sqlite-*
 /*amazon-monitor.sqlite
+data/backups/
 data/*.png
 data/*.xlsx
 data/*.txt

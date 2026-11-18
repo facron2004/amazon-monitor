@@ -155,3 +155,6 @@ export {
   type IntelligenceValidationResult,
 } from "./types-agent-os-intelligence.js";
 export { formatPercent } from "./report-formatters.js";
+export * from "./types-quality-evaluation.js";
+export * from "./eval-benchmark-dataset.js";
+export * from "./quality-metrics-engine.js";

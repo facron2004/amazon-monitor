@@ -44,7 +44,7 @@ export function mapCollectJob(row: CollectJobRow): CollectJob {
   return {
     id: row.id,
     orgId: row.org_id,
-    taskType: row.task_type as "keyword" | "category" | "data_source_sync",
+    taskType: row.task_type as CollectJob["taskType"],
     targetId: row.target_id,
     date: row.date,
     forceRefresh: row.force_refresh === 1,

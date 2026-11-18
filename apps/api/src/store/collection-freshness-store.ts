@@ -26,16 +26,29 @@ function latestSnapshotFreshness(
   orgId?: number
 ): SnapshotFreshnessRow | null {
   const scope = orgId ?? null;
-  const row = taskType === "keyword"
-    ? db.prepare(`
+  if (taskType === "keyword") {
+    const row = db.prepare(`
         SELECT snapshot.data_source, snapshot.last_synced_at, snapshot.sync_status
         FROM amazon_keyword_serp_snapshot snapshot
         JOIN amazon_keyword_monitor monitor ON monitor.id = snapshot.keyword_id
         WHERE (? IS NULL OR monitor.org_id = ?)
         ORDER BY COALESCE(snapshot.last_synced_at, snapshot.created_at) DESC, snapshot.id DESC
         LIMIT 1
-      `).get(scope, scope)
-    : db.prepare(`
+      `).get(scope, scope);
+    return row ? row as unknown as SnapshotFreshnessRow : null;
+  }
+  if (taskType === "review_voc") {
+    const row = db.prepare(`
+        SELECT 'amazon_playwright' AS data_source, state.last_success_at AS last_synced_at, state.sync_status
+        FROM own_product_review_sync state
+        JOIN own_products product ON product.id = state.product_id
+        WHERE (? IS NULL OR product.org_id = ?) AND state.last_success_at IS NOT NULL
+        ORDER BY state.last_success_at DESC
+        LIMIT 1
+      `).get(scope, scope);
+    return row ? row as unknown as SnapshotFreshnessRow : null;
+  }
+  const row = db.prepare(`
         SELECT snapshot.data_source, snapshot.last_synced_at, snapshot.sync_status
         FROM amazon_bestseller_rank_snapshot snapshot
         JOIN amazon_bestseller_category_monitor monitor ON monitor.id = snapshot.category_id
@@ -83,7 +96,7 @@ export function getCollectionFreshness(
   `).all(scope, scope, scope, scope, scope, scope) as unknown as QueueFreshnessRow[];
 
   const queueByType = new Map(rows.map((row) => [row.task_type, row]));
-  return (["category", "keyword"] as const).map((taskType) => {
+  return (["category", "keyword", "review_voc"] as const).map((taskType) => {
     const queue = queueByType.get(taskType);
     const snapshot = latestSnapshotFreshness(db, taskType, orgId);
     const lastStatus = queue?.last_status ?? null;

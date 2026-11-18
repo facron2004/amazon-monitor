@@ -29,6 +29,7 @@ const { filteredJobs, jobs, taskTypeFilter, statusFilter, sort, query, loading }
           <ElOption label="全部类型" value="all" />
           <ElOption label="关键词" value="keyword" />
           <ElOption label="类目榜单" value="category" />
+          <ElOption label="Review VOC" value="review_voc" />
         </ElSelect>
         <ElSelect v-model="statusFilter" aria-label="任务状态" class="collector-filter-select">
           <ElOption label="全部状态" value="all" />

@@ -48,6 +48,60 @@ export interface UpsertProductReviewInput {
   syncError?: string | null;
 }
 
+/**
+ * A single review as extracted from an Amazon product-reviews page. Fields
+ * are raw collection output — the pipeline decides which rows are storable.
+ * `reviewDate` is null when the on-page date text could not be parsed into
+ * an ISO date (multi-marketplace formats); such reviews are skipped rather
+ * than stored with a fabricated date.
+ */
+export interface CollectedReview {
+  externalReviewId: string | null;
+  rating: number;
+  title: string;
+  body: string;
+  reviewDate: string | null;
+  reviewerName: string | null;
+  variant: string | null;
+  verifiedPurchase: boolean;
+  helpfulVotes: number | null;
+}
+
+/**
+ * Per-product review collection state — powers freshness skipping (风控：
+ * 减少重复访问) and per-product blocked cooldowns. Written only by the
+ * review collection pipeline.
+ */
+export interface ProductReviewSyncState {
+  productId: number;
+  orgId: number;
+  lastAttemptAt: string | null;
+  lastSuccessAt: string | null;
+  nextDueAt: string | null;
+  reviewCount: number;
+  syncStatus: ProductSyncStatus;
+  syncError: string | null;
+  blockedCount: number;
+  blockedUntil: string | null;
+}
+
+/**
+ * Patch-style upsert for review sync state: `undefined` keeps the stored
+ * value, an explicit value (including null) replaces it.
+ */
+export interface UpsertProductReviewSyncStateInput {
+  productId: number;
+  orgId?: number;
+  lastAttemptAt?: string | null;
+  lastSuccessAt?: string | null;
+  nextDueAt?: string | null;
+  reviewCount?: number;
+  syncStatus?: ProductSyncStatus;
+  syncError?: string | null;
+  blockedCount?: number;
+  blockedUntil?: string | null;
+}
+
 export interface ReviewVocTopic {
   topic: string;
   mentionCount: number;

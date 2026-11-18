@@ -101,6 +101,20 @@ function buildSourceChecks(
   }
 
   for (const freshness of input.collectionFreshness) {
+    // Core collection types (keyword/category) are always part of the evidence
+    // picture — their absence is a real data gap. Newer, optional surfaces
+    // (e.g. review_voc) only count once they carry evidence: an org that has
+    // never queued a review job must not fail its evidence gate for the
+    // absence of a surface it does not use.
+    if (
+      freshness.taskType !== "keyword"
+      && freshness.taskType !== "category"
+      && freshness.totalJobs === 0
+      && !freshness.lastSyncedAt
+      && !freshness.lastCompletedAt
+    ) {
+      continue;
+    }
     checks.push({
       source: `collector:${freshness.taskType}`,
       ageHours: ageHoursBetween(input.checkedAt, freshness.lastCompletedAt ?? freshness.lastSyncedAt),

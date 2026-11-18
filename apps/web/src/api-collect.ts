@@ -8,7 +8,7 @@ import type {
 } from "@amazon-monitor/shared";
 import { request } from "./api-base";
 
-export type CollectorRunTaskType = "all" | "keyword" | "category";
+export type CollectorRunTaskType = "all" | "keyword" | "category" | "review_voc";
 
 export interface CollectorRunPayload {
   taskType?: CollectorRunTaskType;

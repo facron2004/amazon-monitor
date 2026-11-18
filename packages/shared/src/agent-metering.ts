@@ -1,6 +1,7 @@
 import type {
   AgentModelMetering, AgentModelPrice, AgentModelUsage, AgentRun, AgentRunEvent, AgentRunMetering, AgentToolCall,
 } from "./types-agent.js";
+import type { ReviewEmbeddingCall } from "./types-review-embedding.js";
 
 function record(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -36,6 +37,7 @@ export function buildAgentRunMetering(
   run: Pick<AgentRun, "createdAt" | "completedAt">,
   events: readonly AgentRunEvent[],
   tools: readonly AgentToolCall[],
+  embeddingCalls: readonly ReviewEmbeddingCall[] = [],
 ): AgentRunMetering {
   const calls = new Map<string, AgentModelMetering>();
   for (const event of events) {
@@ -68,9 +70,21 @@ export function buildAgentRunMetering(
     durationMs: duration(call.startedAt, call.completedAt ?? run.completedAt),
     estimatedCostUsd: estimateAgentCost(call.usage, call.pricing, call.provider),
   }));
+  const uniqueEmbeddingCalls = [...new Map(embeddingCalls.map((call) => [call.id, call])).values()];
   const usages = modelCalls.flatMap((call) => call.usage ? [call.usage] : []);
   const knownCosts = modelCalls.flatMap((call) => call.estimatedCostUsd === null ? [] : [call.estimatedCostUsd]);
+  const knownEmbeddingCosts = uniqueEmbeddingCalls.flatMap((call) =>
+    call.status === "succeeded" && call.estimatedCostUsd !== null && Number.isFinite(call.estimatedCostUsd) && call.estimatedCostUsd >= 0
+      ? [call.estimatedCostUsd] : []);
+  const embeddingTokens = uniqueEmbeddingCalls.flatMap((call) =>
+    call.status === "succeeded" && call.inputTokens !== null && Number.isSafeInteger(call.inputTokens) && call.inputTokens >= 0
+      ? [call.inputTokens] : []);
   const sum = (items: number[]): number | null => items.length > 0 ? items.reduce((a, b) => a + b, 0) : null;
+  const roundCost = (value: number | null): number | null => value === null ? null : Math.round(value * 1e12) / 1e12;
+  const unpricedModelCount = modelCalls.length - knownCosts.length;
+  const unpricedEmbeddingCallCount = uniqueEmbeddingCalls.length - knownEmbeddingCosts.length;
+  const totalBillableCalls = modelCalls.length + uniqueEmbeddingCalls.length;
+  const allKnownCosts = [...knownCosts, ...knownEmbeddingCosts];
   return {
     modelCalls, modelAttemptCount: modelCalls.length, toolCallCount: tools.length,
     inputTokens: sum(usages.map((usage) => usage.inputTokens)),
@@ -79,8 +93,17 @@ export function buildAgentRunMetering(
     outputTokens: sum(usages.map((usage) => usage.outputTokens)),
     totalTokens: sum(usages.map((usage) => usage.totalTokens)),
     usageComplete: modelCalls.length > 0 && usages.length === modelCalls.length && usages.every((usage) => usage.complete),
-    estimatedCostUsd: knownCosts.length === modelCalls.length && modelCalls.length > 0 ? sum(knownCosts) : null,
-    knownEstimatedCostUsd: sum(knownCosts), unpricedModelCount: modelCalls.length - knownCosts.length,
+    estimatedCostUsd: totalBillableCalls > 0 && unpricedModelCount === 0 && unpricedEmbeddingCallCount === 0
+      ? roundCost(sum(allKnownCosts)) : null,
+    knownEstimatedCostUsd: roundCost(sum(allKnownCosts)),
+    unpricedModelCount,
+    embeddingCalls: uniqueEmbeddingCalls,
+    embeddingCallCount: uniqueEmbeddingCalls.length,
+    embeddingInputTokens: uniqueEmbeddingCalls.length > 0 && embeddingTokens.length === uniqueEmbeddingCalls.length
+      ? sum(embeddingTokens) : null,
+    embeddingEstimatedCostUsd: uniqueEmbeddingCalls.length > 0 && unpricedEmbeddingCallCount === 0
+      ? roundCost(sum(knownEmbeddingCosts)) : null,
+    unpricedEmbeddingCallCount,
     e2eDurationMs: duration(run.createdAt, run.completedAt),
     modelPhaseDurationMs: sum(modelCalls.flatMap((call) => call.durationMs === null ? [] : [call.durationMs])),
     toolDurationMs: sum(tools.flatMap((tool) => {

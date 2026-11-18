@@ -166,5 +166,15 @@ export function createReviewEmbeddingStore(db: DatabaseSync): EmbeddingMethods {
       return db.prepare(`SELECT ${callColumns} FROM review_embedding_calls ${criteria.sql} ORDER BY started_at DESC, id DESC LIMIT ? OFFSET ?`)
         .all(...criteria.params, clampLimit(filter.limit ?? 50, 1000), clampOffset(filter.offset)) as unknown as ReviewEmbeddingCall[];
     },
+    listReviewEmbeddingCallsByIds(orgId, ids) {
+      const uniqueIds = [...new Set(ids.filter((id) => id.trim().length > 0))].slice(0, 1000);
+      if (uniqueIds.length === 0) return [];
+      const criteria = buildWhere(
+        whereEq("org_id", orgId),
+        { clause: `id IN (${uniqueIds.map(() => "?").join(",")})`, params: uniqueIds },
+      );
+      return db.prepare(`SELECT ${callColumns} FROM review_embedding_calls ${criteria.sql} ORDER BY started_at ASC, id ASC LIMIT ? OFFSET ?`)
+        .all(...criteria.params, clampLimit(uniqueIds.length, 1000), clampOffset(0)) as unknown as ReviewEmbeddingCall[];
+    },
   };
 }

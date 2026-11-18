@@ -69,7 +69,8 @@ interface FreshnessEntry {
 
 const entries = computed<FreshnessEntry[]>(() => [
   buildEntry("keyword", "关键词", 72),
-  buildEntry("category", "类目", 12)
+  buildEntry("category", "类目", 12),
+  buildEntry("review_voc", "VOC", 72)
 ]);
 
 function buildEntry(

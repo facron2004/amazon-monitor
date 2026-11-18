@@ -1,9 +1,10 @@
 import { parseAgentToolInput, mergeAgentFreshness, type AgentExecutionContext, type AgentToolBackend } from "@amazon-monitor/agent";
-import type { AgentToolEnvelope, AgentToolName } from "@amazon-monitor/shared";
+import type { AgentToolEnvelope, AgentToolName, CompetitorReviewDocument } from "@amazon-monitor/shared";
 import type { Store } from "../store.js";
 import { buildAgentToolEnvelope } from "./agent-tool-envelope.js";
+import { ReviewInsightService } from "./review-insight-service.js";
 import { ReviewRetrievalService } from "./review-retrieval-service.js";
-import { buildReviewEvidenceEnvelope } from "./review-evidence-envelope.js";
+import { buildReviewEvidenceEnvelope, buildReviewInsightEnvelope } from "./review-evidence-envelope.js";
 
 const MAX_ROWS = 200;
 
@@ -41,6 +42,54 @@ export class StoreAgentToolBackend implements AgentToolBackend {
       context.signal?.throwIfAborted();
       return buildReviewEvidenceEnvelope(result.hits.map((hit) => hit.document), result, result.warnings, undefined,
         { from: stringValue(input, "from"), to: stringValue(input, "to") });
+    }
+    if (toolName === "analyze_review_insights") {
+      const marketplace = stringValue(input, "marketplace")!;
+      const asins = stringArray(input, "asins");
+      const sourceType = context.reviewSourceType ?? "authorized_import";
+      const latestDoc = this.store.listReviewDocuments({
+        orgId: context.orgId,
+        marketplace,
+        asins,
+        sourceType,
+        limit: 1,
+      })[0];
+      const defaultTo = latestDoc?.reviewedAt ?? new Date().toISOString().slice(0, 10);
+      const to = stringValue(input, "to") ?? defaultTo;
+      const defaultFrom = new Date(Date.parse(to) - 6 * 86_400_000).toISOString().slice(0, 10);
+      const rawFrom = stringValue(input, "from") ?? defaultFrom;
+      const from = rawFrom <= to ? rawFrom : to;
+      const result = await new ReviewInsightService(this.store).analyze({
+        orgId: context.orgId,
+        marketplace,
+        asins,
+        sourceType,
+        from,
+        to,
+        maxRating: numberValue(input, "maxRating"),
+      });
+      context.signal?.throwIfAborted();
+      const docIds = new Set<number>();
+      for (const item of [...result.issues, ...result.qaIssues]) {
+        for (const ev of [...item.current.evidence, ...item.previous.evidence]) {
+          docIds.add(ev.documentId);
+        }
+      }
+      const referencedDocs = [...docIds]
+        .map((id) => this.store.getReviewDocument(id, context.orgId))
+        .filter((doc): doc is CompetitorReviewDocument => doc !== null);
+      const periodDocs = referencedDocs.length > 0
+        ? referencedDocs
+        : this.store.listReviewDocuments({
+            orgId: context.orgId,
+            marketplace,
+            asins,
+            sourceType,
+            from,
+            to,
+            limit: 20,
+          });
+      return buildReviewInsightEnvelope(result, periodDocs);
     }
     if (toolName === "check_data_freshness" && stringArray(input, "datasets").includes("review_text")) {
       const rows = this.store.listReviewDocuments({ orgId: context.orgId, marketplace: stringValue(input, "marketplace"),
@@ -82,7 +131,8 @@ export class StoreAgentToolBackend implements AgentToolBackend {
         return buildAgentToolEnvelope(toolName, rows, rows);
       }
       case "search_review_evidence":
-        throw new Error("Review search must execute through the scoped asynchronous path");
+      case "analyze_review_insights":
+        throw new Error("Review tools must execute through the scoped asynchronous path");
       case "get_keyword_ranking": {
         const rows = this.store.listSnapshots({
           orgId, keywordId, asin, marketplace, startDate, endDate, limit: MAX_ROWS,

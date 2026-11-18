@@ -121,6 +121,8 @@ import type {
   PromotionTaskKind,
   CreatePromotionPlanInput,
   ProductReview,
+  ProductReviewSyncState,
+  UpsertProductReviewSyncStateInput,
   OwnedProduct,
   OwnedProductDailyMetric,
   OwnedProductDetail,
@@ -755,6 +757,7 @@ export interface ReviewEmbeddingStore {
   startReviewEmbeddingCall(input: Omit<ReviewEmbeddingCall, "status" | "inputTokens" | "totalTokens" | "estimatedCostUsd" | "errorCode" | "completedAt">): void;
   finishReviewEmbeddingCall(orgId: number, id: string, input: Pick<ReviewEmbeddingCall, "status" | "inputTokens" | "totalTokens" | "estimatedCostUsd" | "errorCode" | "completedAt">): void;
   listReviewEmbeddingCalls(filter: { orgId: number; sourceType: ReviewDocumentSource; providerId: string; model: string; dimension: number; limit?: number; offset?: number }): ReviewEmbeddingCall[];
+  listReviewEmbeddingCallsByIds(orgId: number, ids: string[]): ReviewEmbeddingCall[];
 }
 
 export interface DataCoverageStore {
@@ -972,6 +975,13 @@ export interface ReviewVocStore {
     filter?: ReviewVocListFilter,
   ): ReviewVocSummary | null;
   listReviewVocSummaries(filter?: ReviewVocListFilter): ReviewVocSummary[];
+  getProductReviewSyncState(
+    productId: number,
+    orgId?: number,
+  ): ProductReviewSyncState | null;
+  upsertProductReviewSyncState(
+    input: UpsertProductReviewSyncStateInput,
+  ): ProductReviewSyncState;
 }
 
 export interface InventoryStore {

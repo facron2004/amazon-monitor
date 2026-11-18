@@ -39,6 +39,7 @@
     "review:eval:embedding": "npm run build:shared && node --import tsx scripts/evaluate-review-embeddings.ts",
     "data:coverage": "node --no-warnings --import tsx scripts/report-data-coverage.ts",
     "agent:eval:routing": "npm run build:shared && npm run build:agent && node --import tsx scripts/evaluate-agent-routing.ts",
+    "eval:quality-gates": "npm run build:shared && npm run build:agent && node --import tsx scripts/evaluate-pr4-quality-gates.ts",
     "build": "npm run build:shared && npm run build:agent && npm --workspace @amazon-monitor/api run build && npm --workspace @amazon-monitor/web run build && npm --workspace @amazon-monitor/desktop run build",
     "build:release": "npm run clean:build && npm run build",
     "verify": "npm run build:release && npm run typecheck:scripts && npm run test:openapi-routes && npm run verify:openapi-routes && npm run verify:web-bundle && npm run test:unit -- --silent && npm run verify:sp-api-fixture-shadow && npm run verify:sp-api-recovery-shadow && npm run test:shadow-evidence && npm run verify:sp-api-shadow-evidence -- scripts/fixtures/sp-api-shadow-evidence.example.json --allow-example && npm run verify:db-backup-drill && npm run test:release-gates && npm run test:browser && npm run audit:production",
@@ -76,7 +77,8 @@
     "benchmark:effective-metrics": "node --import tsx scripts/benchmark-effective-metrics.ts",
     "benchmark:effective-metrics:storage": "node --import tsx scripts/benchmark-effective-metrics.ts --file-backed",
     "inspect:db-storage": "node --import tsx scripts/inspect-sqlite-storage.ts",
-    "worker": "cross-env ENABLE_CRON=false tsx apps/api/src/worker.ts"
+    "worker": "cross-env ENABLE_CRON=false tsx apps/api/src/worker.ts",
+    "collect:review-voc": "cross-env ENABLE_CRON=false tsx apps/api/src/cli.ts review-voc"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

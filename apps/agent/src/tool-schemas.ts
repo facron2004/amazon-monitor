@@ -56,6 +56,12 @@ export const agentToolInputSchemas = {
     maxRating: z.number().min(1).max(5).optional(),
     limit: z.number().int().min(1).max(50).default(10),
   }).strict(),
+  analyze_review_insights: z.object({
+    marketplace: requiredMarketplace,
+    asins: z.array(asin).min(1).max(10),
+    from: isoDate.optional(), to: isoDate.optional(),
+    maxRating: z.number().min(1).max(5).optional(),
+  }).strict(),
   get_listing_change: asinScope,
   check_data_freshness: z.object({
     datasets: z.array(z.enum(["category", "keyword", "price", "promotion", "review", "listing", "review_text"]))

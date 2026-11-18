@@ -361,4 +361,96 @@ describe("verifyAgentRunOutput", () => {
     expect(result.issues).toContainEqual({ code: "unstructured_number", conclusionIndex: null });
     expect(result.output.recommendedActions).toEqual([]);
   });
+
+  it("verifies review_voc_insight records with sample numerator/denominator and blocks cross-domain causal claims as facts", () => {
+    const vocRef = {
+      kind: "review_voc_insight",
+      id: "ev1:review_voc_insight:review:water_leak:amazon.com:2026-10-28:2026-11-03:B000TEST01",
+      label: "B000TEST01 Review VOC water_leak (4/10)",
+      observedAt: "2026-11-03T09:30:00.000Z",
+    };
+    const vocRecord = {
+      reference: vocRef,
+      recordType: "review_voc_insight" as const,
+      recordId: "review:water_leak:2026-10-28:2026-11-03",
+      marketplace: "US",
+      asin: "B000TEST01",
+      categoryId: null,
+      categoryName: null,
+      keywordId: null,
+      date: "2026-11-03",
+      currency: null,
+      values: { matchedDocumentCount: 4, eligibleDocumentCount: 10 },
+      vocInsight: {
+        issueCode: "water_leak" as const,
+        documentType: "review" as const,
+        periodFrom: "2026-10-28",
+        periodTo: "2026-11-03",
+        comparisonFrom: "2026-10-21",
+        comparisonTo: "2026-10-27",
+        sourceType: "authorized_import" as const,
+        trend: "unknown" as const,
+        taxonomyVersion: "review-voc-v1",
+      },
+    };
+    const call = toolCall();
+    call.result!.evidenceRefs.push(vocRef);
+    call.result!.evidenceRecords!.push(vocRecord);
+
+    // 1. Valid VOC fact conclusion
+    const vocFactReport = output([vocRef], [vocRef], []);
+    vocFactReport.conclusions[0]!.scope = {
+      marketplace: "US",
+      asin: "B000TEST01",
+      categoryId: null,
+      categoryName: null,
+      from: "2026-10-28",
+      to: "2026-11-03",
+    };
+    vocFactReport.conclusions[0]!.facts = [
+      { evidenceId: vocRef.id, field: "matchedDocumentCount", value: 4, currency: null },
+      { evidenceId: vocRef.id, field: "eligibleDocumentCount", value: 10, currency: null },
+    ];
+    vocFactReport.conclusions[0]!.text = "漏水匹配 4 / 10";
+    const verifiedVocFact = verifyReport(vocFactReport, [call], {
+      now: freshness.checkedAt,
+      requestInput: "分析 B000TEST01 的 VOC 差评主题",
+    });
+    expect(verifiedVocFact.valid).toBe(true);
+    expect(verifiedVocFact.output.conclusions[0]!.text).toContain("样本=4/10, 趋势=unknown");
+
+    // 2. Cross-domain attribution claimed as fact is rejected with causal_claim_as_fact
+    const crossDomainFactReport = output([verifiedReference, vocRef], [verifiedReference, vocRef], []);
+    crossDomainFactReport.conclusions[0]!.scope = {
+      marketplace: "US",
+      asin: "B000TEST01",
+      categoryId: 1,
+      categoryName: null,
+      from: "2026-10-28",
+      to: "2026-11-03",
+    };
+    crossDomainFactReport.conclusions[0]!.facts = [
+      { evidenceId: verifiedReference.id, field: "currentPrice", value: 19.99, currency: "USD" },
+      { evidenceId: vocRef.id, field: "matchedDocumentCount", value: 4, currency: null },
+    ];
+    crossDomainFactReport.conclusions[0]!.text = "漏水投诉 4 条导致价格降至 19.99";
+    const rejectedCausal = verifyReport(crossDomainFactReport, [call], {
+      now: freshness.checkedAt,
+      requestInput: "分析 B000TEST01 的 VOC 差评主题",
+    });
+    expect(rejectedCausal.valid).toBe(false);
+    expect(rejectedCausal.issues).toContainEqual({ code: "causal_claim_as_fact", conclusionIndex: 0 });
+
+    // 3. Cross-domain attribution marked as hypothesis is accepted and capped at <= 0.49 confidence
+    const hypothesisReport = structuredClone(crossDomainFactReport);
+    hypothesisReport.conclusions[0]!.kind = "hypothesis";
+    hypothesisReport.conclusions[0]!.confidence = 0.8;
+    const acceptedHypothesis = verifyReport(hypothesisReport, [call], {
+      now: freshness.checkedAt,
+      requestInput: "分析 B000TEST01 的 VOC 差评主题",
+    });
+    expect(acceptedHypothesis.valid).toBe(true);
+    expect(acceptedHypothesis.output.conclusions[0]!.confidence).toBeLessThanOrEqual(0.49);
+    expect(acceptedHypothesis.output.conclusions[0]!.text).toContain("假设（待验证）");
+  });
 });

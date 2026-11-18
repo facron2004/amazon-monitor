@@ -77,6 +77,14 @@ function startCron() {
       for (const c of categories) {
         store.pushJob("category", c.id, date, c.orgId);
       }
+      // Review VOC：入队所有有 ASIN 的在售产品；新鲜度 TTL 在执行时跳过，
+      // 不会因为每日入队而增加实际页面访问。
+      const reviewProducts = store
+        .listProducts({ status: "active", limit: 1000 })
+        .filter((product) => product.asin.trim().length > 0);
+      for (const product of reviewProducts) {
+        store.pushJob("review_voc", product.id, date, product.orgId);
+      }
     }),
     { timezone: "Asia/Shanghai", name: "daily-collection", noOverlap: true }
   );

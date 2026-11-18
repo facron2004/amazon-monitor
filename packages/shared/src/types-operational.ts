@@ -158,7 +158,7 @@ export interface CollectTaskLogListResponse {
 export interface CollectJob {
   id: number;
   orgId: number;
-  taskType: "keyword" | "category" | "data_source_sync";
+  taskType: "keyword" | "category" | "data_source_sync" | "review_voc";
   targetId: number;
   date: string;
   forceRefresh: boolean;
@@ -176,7 +176,7 @@ export interface CollectJob {
  * Powers the dashboard "data freshness" badge.
  */
 export interface CollectionFreshness {
-  taskType: "keyword" | "category";
+  taskType: "keyword" | "category" | "review_voc";
   lastCompletedAt: string | null;
   lastStartedAt: string | null;
   lastStatus: "completed" | "failed" | "pending" | "processing" | null;

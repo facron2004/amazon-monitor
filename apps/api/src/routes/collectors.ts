@@ -141,7 +141,7 @@ export function registerCollectorRoutes(
 function queueCollectorJobs(
   store: Store,
   organizationId: number,
-  taskType: "all" | "keyword" | "category",
+  taskType: "all" | "keyword" | "category" | "review_voc",
   date: string,
   targetId?: number,
   forceRefresh = false
@@ -153,7 +153,9 @@ function queueCollectorJobs(
     const categoryJobs = store
       .listCategoryMonitors({ orgId: organizationId, status: "enabled" })
       .map((category) => store.pushJob("category", category.id, date, organizationId, { forceRefresh }));
-    return [...keywordJobs, ...categoryJobs];
+    const reviewVocJobs = listReviewVocTargets(store, organizationId)
+      .map((product) => store.pushJob("review_voc", product.id, date, organizationId, { forceRefresh }));
+    return [...keywordJobs, ...categoryJobs, ...reviewVocJobs];
   }
 
   if (targetId !== undefined) {
@@ -167,17 +169,42 @@ function queueCollectorJobs(
       .map((keyword) => store.pushJob("keyword", keyword.id, date, organizationId, { forceRefresh }));
   }
 
+  if (taskType === "review_voc") {
+    return listReviewVocTargets(store, organizationId)
+      .map((product) => store.pushJob("review_voc", product.id, date, organizationId, { forceRefresh }));
+  }
+
   return store
     .listCategoryMonitors({ orgId: organizationId, status: "enabled" })
     .map((category) => store.pushJob("category", category.id, date, organizationId, { forceRefresh }));
 }
 
+/** Active own products with an ASIN — the only targets review collection supports. */
+function listReviewVocTargets(store: Store, organizationId: number) {
+  return store
+    .listProducts({ orgId: organizationId, status: "active", limit: 1000 })
+    .filter((product) => product.asin.trim().length > 0);
+}
+
 function assertCollectTargetAvailable(
   store: Store,
   organizationId: number,
-  taskType: "keyword" | "category",
+  taskType: "keyword" | "category" | "review_voc",
   targetId: number
 ): void {
+  if (taskType === "review_voc") {
+    const product = store.getProduct(targetId);
+    if (!product || product.orgId !== organizationId) {
+      throw Object.assign(new Error("review_voc target not found"), { statusCode: 404 });
+    }
+    if (product.status !== "active") {
+      throw Object.assign(new Error("review_voc target is not active"), { statusCode: 409 });
+    }
+    if (!product.asin) {
+      throw Object.assign(new Error("review_voc target has no ASIN"), { statusCode: 409 });
+    }
+    return;
+  }
   const target = taskType === "keyword"
     ? store.getKeyword(targetId, organizationId)
     : store.getCategoryMonitor(targetId, organizationId);

@@ -59,6 +59,7 @@ function showFailures(): void {
           <ElOption label="全部采集" value="all" />
           <ElOption label="仅关键词" value="keyword" />
           <ElOption label="仅类目榜单" value="category" />
+          <ElOption label="仅 Review VOC" value="review_voc" />
         </ElSelect>
         <ElButton :loading="loading" title="刷新采集中心" @click="refresh">
           <template #icon><RefreshCw :size="15" /></template>

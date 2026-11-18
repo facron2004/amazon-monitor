@@ -24,6 +24,32 @@ export function isRetryableCategoryError(error: unknown): boolean {
   );
 }
 
+/**
+ * A review-page block raised by the page guard. Matches the canonical error
+ * message from assertReviewPageNotBlocked / checkPageBlocked so the collector
+ * can slow the shared pacer down and the pipeline can apply cooldown + breaker.
+ */
+export function isAmazonReviewBlockError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /Amazon blocked review collection/i.test(message);
+}
+
+/**
+ * Review-page errors worth an in-collector retry. Blocked (CAPTCHA) errors
+ * deliberately do NOT match: they propagate immediately so the pipeline
+ * cooldown + circuit breaker can take over instead of hammering the page.
+ */
+export function isRetryableReviewError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    isRetryableAmazonNetworkError(message) ||
+    /temporary error page/i.test(message) ||
+    /Something went wrong/i.test(message) ||
+    /no-review-cards/i.test(message) ||
+    /Timeout .*review/i.test(message)
+  );
+}
+
 export function isOptionalBestSellerPageEnd(error: unknown, pageNo: number, requiredPageCount: number, collected: number): boolean {
   if (pageNo <= requiredPageCount || collected <= 0) {
     return false;

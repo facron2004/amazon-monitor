@@ -1,5 +1,7 @@
 # Amazon Monitor 数据与能力缺口
 
+2026-11-09 PR3 更新：已将可追溯 VOC 分析接入 Agent 工具链 (`analyze_review_insights`)、`review-voc-remediation` 工作流与确定性证据门禁 (`causal_claim_as_fact`)，并将检索 Embedding 调用 Token 与估算费用汇入 `AgentRunMetering` / `AgentRuntimeQuality`（仅当模型与 Embedding 均具备完整用量与显式费率时合并总成本，任一未计价保持 `null`），详见 [PR3 交付记录](PR3_VOC_AGENT_ORCHESTRATION.md)。业务库竞品 Review/QA 与向量表仍为 0 条；真实外部模型与获授权语料 E2E 仍为 BLOCKED。
+
 2026-11-05 PR2 更新：自动 Embedding 和增量 Hybrid 链路已实现，默认 opt-in 关闭；仅用本地 HTTP fixture 和合成数据完成验证，见 [PR2 交付记录](PR2_REVIEW_EMBEDDINGS.md)。业务库 Review/QA 与新增向量表仍为 0 条；没有真实模型召回率、压测、Token/账单或 rerank 收益分母。进程中断后需手工/再次导入重试，模糊失败后不能保证供应商不重复计费；Embedding 费用尚未汇入 Agent 报告总成本。以下历史阶段描述以本条更新为准。
 
 2026-11-05 PR1 更新：规则 VOC、人工标注、版本历史、归档原文及样本时间比较已实现，见 [PR1 交付记录](PR1_REVIEW_INSIGHTS.md)。当前业务库的评论/QA 和标注记录仍为空，没有真实标注质量或模型 E2E 分母。可选模型标签接口未连接真实服务，关键词规则不保证同义表达或复杂情绪识别；缺少抽样覆盖证明时趋势始终 unknown。

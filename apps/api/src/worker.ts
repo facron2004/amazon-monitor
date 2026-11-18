@@ -12,6 +12,7 @@ import { intEnv } from "./amazon/config.js";
 import { runCategoryCollectionForMonitor } from "./category-pipeline.js";
 import { formatDuration, ts } from "./log.js";
 import { runCollectionForKeyword } from "./pipeline.js";
+import { runReviewVocCollectionForProduct } from "./review-voc-pipeline.js";
 import { runSpApiSyncJob } from "./services/sp-api-sync-runner.js";
 import { openAppStore, type ClaimedCollectJob, type Store } from "./store.js";
 import type { CollectJobResult } from "./worker-types.js";
@@ -371,6 +372,14 @@ async function runCollectJob(store: Store, job: ClaimedCollectJob, options?: { s
   }
   if (job.taskType === "data_source_sync") {
     return runSpApiSyncJob(store, job, { signal: options?.signal });
+  }
+  if (job.taskType === "review_voc") {
+    return runReviewVocCollectionForProduct(store, job.targetId, job.date, {
+      signal: options?.signal,
+      forceRefresh: job.forceRefresh,
+      organizationId: job.orgId,
+      ensureActive: ensureLeaseActive
+    });
   }
   throw new Error(`Unknown task type: ${job.taskType}`);
 }

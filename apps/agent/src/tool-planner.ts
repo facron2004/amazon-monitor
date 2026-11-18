@@ -105,14 +105,29 @@ export function planAgentToolCalls(
   if (isPrice && asinScope) add("get_price_history", asinScope);
   if (isPromotion && asinScope) add("get_promotion_timeline", asinScope);
   if (isReview && !isReviewText && asinScope) add("get_review_growth", asinScope);
-  if (isReviewText && marketplace && fallbackAsin) add("search_review_evidence", {
-    query: typeof freshnessInput.reviewQueryEmbedding === "object" && freshnessInput.reviewQueryEmbedding !== null
-      && "query" in freshnessInput.reviewQueryEmbedding && typeof freshnessInput.reviewQueryEmbedding.query === "string"
-      ? freshnessInput.reviewQueryEmbedding.query : taskText.slice(0, 1000),
-    marketplace, asins: allAsins.length ? allAsins : [fallbackAsin],
-    ...(typeof freshnessInput.from === "string" ? { from: freshnessInput.from } : {}),
-    ...(typeof freshnessInput.to === "string" ? { to: freshnessInput.to } : {}),
-  });
+  if (isReviewText && marketplace && fallbackAsin) {
+    const targetAsins = allAsins.length ? allAsins : [fallbackAsin];
+    const dateRange = {
+      ...(typeof freshnessInput.from === "string" ? { from: freshnessInput.from } : {}),
+      ...(typeof freshnessInput.to === "string" ? { to: freshnessInput.to } : {}),
+    };
+    add("search_review_evidence", {
+      query: typeof freshnessInput.reviewQueryEmbedding === "object" && freshnessInput.reviewQueryEmbedding !== null
+        && "query" in freshnessInput.reviewQueryEmbedding && typeof freshnessInput.reviewQueryEmbedding.query === "string"
+        ? freshnessInput.reviewQueryEmbedding.query : taskText.slice(0, 1000),
+      marketplace, asins: targetAsins,
+      ...dateRange,
+    });
+    add("analyze_review_insights", {
+      marketplace, asins: targetAsins,
+      ...dateRange,
+      ...(typeof freshnessInput.maxRating === "number" ? { maxRating: freshnessInput.maxRating } : {}),
+    });
+    if (asinScope && (isAsinInvestigation || isTrend || isPrice || isPromotion || isListing || isKeyword || isRankAnomaly || /为什么|原因|下滑|下降|波动|关联|有关/iu.test(taskText))) {
+      add("get_asin_history", asinScope);
+      add("get_review_growth", asinScope);
+    }
+  }
   if (isListing && asinScope) {
     add("get_listing_change", asinScope);
     if (isTrend || taskType === "investigation") add("get_asin_history", asinScope);

@@ -121,6 +121,51 @@ describe("collector routes", () => {
       .expect(404);
   });
 
+  it("queues review VOC jobs for active products with an ASIN", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const withAsin = store.createProduct({
+      orgId: 1,
+      marketplace: "amazon.com",
+      sku: "SKU-REVIEW-1",
+      asin: "B0REVIEW01",
+      title: "Review product",
+      status: "active"
+    });
+    store.createProduct({
+      orgId: 1,
+      marketplace: "amazon.com",
+      sku: "SKU-REVIEW-2",
+      asin: "",
+      title: "No ASIN product",
+      status: "active"
+    });
+    store.createProduct({
+      orgId: 1,
+      marketplace: "amazon.com",
+      sku: "SKU-REVIEW-3",
+      asin: "B0REVIEW03",
+      title: "Paused product",
+      status: "paused"
+    });
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const run = await api
+      .post("/api/collectors/run")
+      .send({ taskType: "review_voc", date: "2026-07-10" })
+      .expect(202);
+    expect(run.body).toEqual([expect.objectContaining({ taskType: "review_voc", targetId: withAsin.id, status: "pending" })]);
+
+    const targeted = await api
+      .post("/api/collectors/run")
+      .send({ taskType: "review_voc", targetId: withAsin.id, date: "2026-07-10" })
+      .expect(202);
+    expect(targeted.body).toEqual([expect.objectContaining({ taskType: "review_voc", targetId: withAsin.id })]);
+
+    await api.post("/api/collectors/run").send({ taskType: "review_voc", targetId: 99999 }).expect(404);
+  });
   it("aligns collection route access with the shared capability matrix", async () => {
     const db = new DatabaseSync(":memory:");
     initSchema(db);

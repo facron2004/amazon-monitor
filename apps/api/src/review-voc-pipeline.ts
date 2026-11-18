@@ -1,0 +1,370 @@
+import { isoDate, type CollectTaskLog, type CollectedReview, type ProductReviewSyncState } from "@amazon-monitor/shared";
+import { abortErrorIfSignaled, throwIfAborted } from "./amazon/abort.js";
+import { runLimitedConcurrency } from "./amazon/concurrency.js";
+import {
+  reviewBlockedCooldownMs,
+  reviewBreakerPauseMs,
+  reviewBreakerThreshold,
+  reviewCollectionConcurrency,
+  reviewSyncTtlHours
+} from "./amazon/config.js";
+import { formatDuration, ts } from "./log.js";
+import {
+  PlaywrightAmazonReviewCollector,
+  type AmazonReviewCollector,
+  type ReviewCollectTarget
+} from "./amazon/review-collector.js";
+import { isAmazonReviewBlockError } from "./amazon/retry.js";
+import type { Store } from "./store.js";
+import type { CollectJobResult } from "./worker-types.js";
+
+export interface ReviewVocCollectionOptions {
+  collector?: AmazonReviewCollector;
+  signal?: AbortSignal;
+  forceRefresh?: boolean;
+  ensureActive?: () => void;
+  organizationId?: number;
+}
+
+const REVIEW_DATA_SOURCE = "amazon_playwright";
+const REVIEW_TASK_LOG_TYPE = "review_voc_collect";
+
+const defaultReviewCollector = new PlaywrightAmazonReviewCollector();
+
+// ── Process-wide circuit breaker (风控) ─────────────────────────────────────
+// After N consecutive blocked review jobs, all review collection in this
+// process fails fast for a pause window instead of hammering Amazon.
+let consecutiveBlockedReviews = 0;
+let reviewCollectionPausedUntil = 0;
+
+/** Test hook: reset the process-wide breaker state. */
+export function resetReviewCollectionCircuitBreaker(): void {
+  consecutiveBlockedReviews = 0;
+  reviewCollectionPausedUntil = 0;
+}
+
+/** A terminal, operator-actionable failure — never retried by the queue. */
+class ReviewVocTerminalError extends Error {
+  public override readonly name = "ReviewVocTerminalError";
+}
+
+/** A cooldown failure — the queue may retry this after retryAfterMs. */
+class ReviewVocCooldownError extends Error {
+  public constructor(
+    message: string,
+    public readonly retryAfterMs: number
+  ) {
+    super(message);
+  }
+}
+
+function reviewSyncTtlMs(): number {
+  return reviewSyncTtlHours() * 3_600_000;
+}
+
+function syncStateFresh(syncState: ProductReviewSyncState | null): boolean {
+  if (!syncState?.lastSuccessAt) return false;
+  const ageMs = Date.now() - new Date(syncState.lastSuccessAt).getTime();
+  return Number.isFinite(ageMs) && ageMs >= 0 && ageMs < reviewSyncTtlMs();
+}
+
+function syncStateBlockedForMs(syncState: ProductReviewSyncState | null): number {
+  if (!syncState?.blockedUntil) return -1;
+  return new Date(syncState.blockedUntil).getTime() - Date.now();
+}
+
+export async function runReviewVocCollectionForAll(
+  store: Store,
+  date = isoDate(),
+  options: ReviewVocCollectionOptions = {}
+): Promise<CollectTaskLog[]> {
+  const products = store
+    .listProducts({ orgId: options.organizationId, status: "active", limit: 1000 })
+    .filter((product) => product.asin.trim().length > 0);
+  return runLimitedConcurrency(products, reviewCollectionConcurrency(), (product) =>
+    runReviewVocCollectionForProduct(store, product.id, date, options));
+}
+
+export async function runReviewVocCollectionForProduct(
+  store: Store,
+  productId: number,
+  date = isoDate(),
+  options: ReviewVocCollectionOptions = {}
+): Promise<CollectJobResult> {
+  const startTime = new Date().toISOString();
+  const t0 = Date.now();
+  const ensureActive = () => {
+    throwIfAborted(options.signal);
+    options.ensureActive?.();
+  };
+
+  let productExisted = false;
+  let productSku = String(productId);
+  let productMarketplace: string | null = null;
+
+  try {
+    ensureActive();
+    const product = store.getProduct(productId);
+    productExisted = Boolean(product);
+    if (!product || (options.organizationId !== undefined && product.orgId !== options.organizationId)) {
+      throw new ReviewVocTerminalError(`Review VOC product ${productId} not found`);
+    }
+    productSku = product.sku;
+    productMarketplace = product.marketplace;
+    if (!product.asin) {
+      throw new ReviewVocTerminalError(`Product ${product.sku} has no ASIN; review collection is impossible`);
+    }
+
+    // ── Circuit breaker: fail fast while the pause window is active.
+    ensureActive();
+    const pausedForMs = reviewCollectionPausedUntil - Date.now();
+    if (pausedForMs > 0 && options.forceRefresh !== true) {
+      throw new ReviewVocCooldownError(
+        `Review collection is paused after repeated blocks; retry in ${formatDuration(pausedForMs)}`,
+        pausedForMs
+      );
+    }
+
+    // ── Freshness skip: within TTL the job completes without a page visit.
+    const syncState = store.getProductReviewSyncState(productId, options.organizationId);
+    if (options.forceRefresh !== true) {
+      if (syncStateFresh(syncState)) {
+        return writeReviewTaskLog(store, {
+          orgId: product.orgId,
+          productSku,
+          productMarketplace,
+          status: "success",
+          startTime,
+          pageCount: 0,
+          successCount: 0,
+          errorMessage: null,
+          skipped: `synced ${formatHoursAgo(syncState?.lastSuccessAt ?? "")} ago, within TTL`
+        });
+      }
+      const blockedForMs = syncStateBlockedForMs(syncState);
+      if (blockedForMs > 0) {
+        throw new ReviewVocCooldownError(
+          `Review collection for ${productSku} is cooling down after a block; retry in ${formatDuration(blockedForMs)}`,
+          blockedForMs
+        );
+      }
+    }
+
+    ensureActive();
+    console.log(
+      `[${ts()}] [ReviewVoc] Collecting reviews for sku=${productSku} asin=${product.asin} marketplace=${product.marketplace}...`
+    );
+    store.upsertProductReviewSyncState({ productId, lastAttemptAt: new Date().toISOString() });
+
+    const collector = options.collector ?? defaultReviewCollector;
+    const target: ReviewCollectTarget = {
+      productId: product.id,
+      asin: product.asin,
+      marketplace: product.marketplace
+    };
+    const pages = await collector.collect(target, date, {
+      signal: options.signal,
+      forceRefresh: options.forceRefresh
+    });
+    ensureActive();
+
+    const collectedReviews = pages.flatMap((page) => page.reviews);
+    const usableReviews = collectedReviews.filter(
+      (review): review is CollectedReview & { reviewDate: string } => review.reviewDate !== null
+    );
+    const skippedDateCount = collectedReviews.length - usableReviews.length;
+    const zeroReviewPage = pages.some((page) => page.zeroReviewPage);
+    const syncedAt = new Date().toISOString();
+    const nextDueAt = new Date(Date.now() + reviewSyncTtlMs()).toISOString();
+    // We visited a page, were not blocked, but stored nothing while the page
+    // did show review cards — that is a parse-quality gap, not a success.
+    const syncStatus = !zeroReviewPage && usableReviews.length === 0 && pages.length > 0 ? "partial" : "success";
+
+    store.runInTransaction(() => {
+      for (const review of usableReviews) {
+        store.upsertProductReview({
+          productId: product.id,
+          reviewDate: review.reviewDate,
+          externalReviewId: review.externalReviewId,
+          rating: review.rating,
+          title: review.title,
+          body: review.body,
+          reviewerName: review.reviewerName,
+          variant: review.variant,
+          verifiedPurchase: review.verifiedPurchase,
+          helpfulVotes: review.helpfulVotes,
+          dataSource: REVIEW_DATA_SOURCE,
+          lastSyncedAt: syncedAt,
+          syncStatus: "success",
+          syncError: null
+        });
+      }
+      store.upsertProductReviewSyncState({
+        productId,
+        lastAttemptAt: syncedAt,
+        lastSuccessAt: syncedAt,
+        nextDueAt,
+        reviewCount: store.listProductReviews({ productId, limit: 1000 }).length,
+        syncStatus,
+        syncError: null,
+        blockedCount: 0,
+        blockedUntil: null
+      });
+    }, () => ensureActive());
+
+    consecutiveBlockedReviews = 0;
+
+    const summaryParts = [`${usableReviews.length} review(s) stored`];
+    if (zeroReviewPage) summaryParts.push("product has no reviews");
+    if (skippedDateCount > 0) summaryParts.push(`${skippedDateCount} skipped (unparseable date)`);
+    if (syncStatus === "partial") summaryParts.push("no storable reviews extracted");
+    console.log(
+      `[${ts()}] [ReviewVoc] ✓ sku=${productSku} done in ${formatDuration(Date.now() - t0)} — ${summaryParts.join(", ")}`
+    );
+
+    return writeReviewTaskLog(store, {
+      orgId: product.orgId,
+      productSku,
+      productMarketplace,
+      status: "success",
+      startTime,
+      pageCount: pages.length,
+      successCount: usableReviews.length,
+      errorMessage: summaryParts.join("; "),
+      skipped: null
+    });
+  } catch (error) {
+    const abortError = abortErrorIfSignaled(options.signal);
+    if (abortError) throw abortError;
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(
+      `[${ts()}] [ReviewVoc] ✗ product=${productSku} FAILED after ${formatDuration(Date.now() - t0)}: ${message}`
+    );
+
+    // ── Blocked: per-product cooldown + process-wide breaker.
+    if (isAmazonReviewBlockError(error)) {
+      consecutiveBlockedReviews += 1;
+      if (consecutiveBlockedReviews >= reviewBreakerThreshold()) {
+        reviewCollectionPausedUntil = Date.now() + reviewBreakerPauseMs();
+      }
+      const cooldownMs = reviewBlockedCooldownMs();
+      if (productExisted) {
+        try {
+          const previous = store.getProductReviewSyncState(productId, options.organizationId);
+          store.upsertProductReviewSyncState({
+            productId,
+            syncStatus: "failed",
+            syncError: message,
+            blockedCount: (previous?.blockedCount ?? 0) + 1,
+            blockedUntil: new Date(Date.now() + cooldownMs).toISOString()
+          });
+        } catch {
+          // Recording the block state must never mask the original failure.
+        }
+      }
+      return writeReviewTaskLog(store, {
+        orgId: resolveLogOrgId(store, productId, options),
+        productSku,
+        productMarketplace,
+        status: "failed",
+        startTime,
+        pageCount: 0,
+        successCount: 0,
+        errorMessage: message,
+        skipped: null,
+        retryable: true,
+        retryAfterMs: cooldownMs
+      });
+    }
+
+    if (error instanceof ReviewVocCooldownError) {
+      return writeReviewTaskLog(store, {
+        orgId: resolveLogOrgId(store, productId, options),
+        productSku,
+        productMarketplace,
+        status: "failed",
+        startTime,
+        pageCount: 0,
+        successCount: 0,
+        errorMessage: error.message,
+        skipped: null,
+        retryable: true,
+        retryAfterMs: error.retryAfterMs
+      });
+    }
+
+    // ── Any other failure: record state; terminal errors are not retried.
+    if (productExisted) {
+      try {
+        store.upsertProductReviewSyncState({ productId, syncStatus: "failed", syncError: message });
+      } catch {
+        // Best effort — the failed log below is the source of truth.
+      }
+    }
+    const terminal = error instanceof ReviewVocTerminalError;
+    return writeReviewTaskLog(store, {
+      orgId: resolveLogOrgId(store, productId, options),
+      productSku,
+      productMarketplace,
+      status: "failed",
+      startTime,
+      pageCount: 0,
+      successCount: 0,
+      errorMessage: message,
+      skipped: null,
+      retryable: !terminal
+    });
+  }
+}
+
+function resolveLogOrgId(store: Store, productId: number, options: ReviewVocCollectionOptions): number {
+  if (options.organizationId !== undefined) return options.organizationId;
+  return store.getProduct(productId)?.orgId ?? 1;
+}
+
+function formatHoursAgo(iso: string): string {
+  const hours = Math.max(0, (Date.now() - new Date(iso).getTime()) / 3_600_000);
+  return hours < 1 ? `${Math.max(1, Math.round(hours * 60))}min` : `${Math.round(hours)}h`;
+}
+
+interface ReviewTaskLogInput {
+  orgId: number;
+  productSku: string;
+  productMarketplace: string | null;
+  status: "success" | "failed";
+  startTime: string;
+  pageCount: number;
+  successCount: number;
+  errorMessage: string | null;
+  skipped: string | null;
+  retryable?: boolean;
+  retryAfterMs?: number;
+}
+
+function writeReviewTaskLog(store: Store, input: ReviewTaskLogInput): CollectJobResult {
+  if (input.skipped) {
+    console.log(`[${ts()}] [ReviewVoc] - sku=${input.productSku} skipped: ${input.skipped}`);
+  }
+  const log = store.insertTaskLog({
+    orgId: input.orgId,
+    taskType: REVIEW_TASK_LOG_TYPE,
+    keywordId: null,
+    keyword: input.productSku,
+    marketplace: input.productMarketplace,
+    status: input.status,
+    startTime: input.startTime,
+    endTime: new Date().toISOString(),
+    pageCount: input.pageCount,
+    successCount: input.successCount,
+    failCount: input.status === "failed" ? 1 : 0,
+    errorMessage: input.errorMessage,
+    retryCount: 0
+  });
+  return {
+    ...log,
+    ...(input.retryable === undefined ? {} : { retryable: input.retryable }),
+    ...(input.retryAfterMs === undefined ? {} : { retryAfterMs: input.retryAfterMs })
+  };
+}

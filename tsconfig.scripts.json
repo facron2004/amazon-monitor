@@ -39,6 +39,7 @@
     "scripts/verify-sp-api-shadow-package.ts",
     "scripts/verify-sp-api-shadow-package-cli.ts",
     "scripts/verify-sp-api-shadow-package-types.ts",
-    "scripts/verify-sp-api-shadow-package.test.ts"
+    "scripts/verify-sp-api-shadow-package.test.ts",
+    "scripts/evaluate-pr4-quality-gates.ts"
   ]
 }

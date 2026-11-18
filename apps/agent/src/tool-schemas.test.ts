@@ -3,8 +3,15 @@ import { agentToolNames } from "@amazon-monitor/shared";
 import { agentToolInputSchemas, parseAgentToolInput } from "./tool-schemas.js";
 
 describe("agent tool schemas", () => {
-  it("registers exactly the approved fifteen read-only tools", () => {
+  it("registers all approved read-only tools including review retrieval and VOC insights", () => {
     expect(Object.keys(agentToolInputSchemas).sort()).toEqual([...agentToolNames].sort());
+    expect(parseAgentToolInput("analyze_review_insights", {
+      marketplace: "amazon.com",
+      asins: ["B000TEST01"],
+      from: "2026-10-25",
+      to: "2026-10-31",
+      maxRating: 3,
+    })).toMatchObject({ marketplace: "amazon.com", asins: ["B000TEST01"], maxRating: 3 });
   });
 
   it("does not allow model-supplied organization context or unbounded ranges", () => {

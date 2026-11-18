@@ -120,4 +120,23 @@ describe("competitor Review/QA evidence", () => {
     const completed = await runner.resume({ organizationId: 1, runId: waiting.run.id, input: { approval: "approved" } });
     expect(completed.run.status).toBe("COMPLETED"); expect(completed.actionProposals).toHaveLength(0); expect(completed.memories).toHaveLength(0);
   });
+
+  it("executes analyze_review_insights tool and emits review_voc_insight and review_document evidence records", async () => {
+    store.importReviewDocuments(1, [
+      document({ externalId: "r-leak-1", reviewedAt: "2026-10-01" }),
+      document({ externalId: "r-noise-1", reviewedAt: "2026-10-02", title: "Too loud", content: "Very loud noise when making ice. 噪音很大。" }),
+    ]);
+    const backend = new StoreAgentToolBackend(store);
+    const envelope = await backend.execute(
+      "analyze_review_insights",
+      { marketplace: "amazon.com", asins: ["B0SYNTH001"], from: "2026-09-26", to: "2026-10-02", maxRating: 3 },
+      { orgId: 1, userId: 1, runId: 1, reviewSourceType: "synthetic" },
+    );
+    const vocRecords = (envelope.evidenceRecords ?? []).filter((r) => r.recordType === "review_voc_insight");
+    const docRecords = (envelope.evidenceRecords ?? []).filter((r) => r.recordType === "review_document");
+    expect(vocRecords.map((r) => r.vocInsight?.issueCode)).toEqual(expect.arrayContaining(["water_leak", "noise"]));
+    expect(vocRecords[0]?.values).toMatchObject({ matchedDocumentCount: 1, eligibleDocumentCount: 2 });
+    expect(docRecords.length).toBeGreaterThanOrEqual(2);
+    expect(envelope.warnings).toContain("合成数据，仅用于开发验收，不能作为真实竞品结论或执行依据。");
+  });
 });

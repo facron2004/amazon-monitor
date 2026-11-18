@@ -14,7 +14,8 @@ describe("routing and Review planning regression", () => {
   });
   it("plans review text without a category and preserves requested dates", () => {
     const plans = planAgentToolCalls("差评主题：b0synth001", "investigation", { marketplace: "amazon.com", from: "2026-10-01", to: "2026-11-01" });
-    expect(plans).toHaveLength(1);
+    expect(plans).toHaveLength(2);
     expect(plans[0]).toMatchObject({ toolName: "search_review_evidence", input: { asins: ["B0SYNTH001"], from: "2026-10-01", to: "2026-11-01" } });
+    expect(plans[1]).toMatchObject({ toolName: "analyze_review_insights", input: { asins: ["B0SYNTH001"], from: "2026-10-01", to: "2026-11-01" } });
   });
 });

@@ -49,6 +49,7 @@ export const agentToolDescriptions: Record<AgentToolName, string> = {
   get_promotion_timeline: "Read coupon, deal, promotion, and price events for one ASIN.",
   get_review_growth: "Read dated review-count growth for one ASIN.",
   search_review_evidence: "Search imported competitor Review/QA text. Quote exact source passages in textFacts; synthetic sources are development evidence only.",
+  analyze_review_insights: "Analyze traceable two-period Review/QA VOC issue sample counts and representative quotes for one to ten ASINs.",
   get_listing_change: "Read observed listing content change events for one ASIN.",
   check_data_freshness: "Check whether required datasets are fresh enough for conclusions.",
   find_rank_anomalies: "Find deterministic rank and BSR anomaly events.",
@@ -122,6 +123,7 @@ function createTools(
     createReadTool("get_promotion_timeline", backend, context, persistence, evidenceRegistry),
     createReadTool("get_review_growth", backend, context, persistence, evidenceRegistry),
     createReadTool("search_review_evidence", backend, context, persistence, evidenceRegistry),
+    createReadTool("analyze_review_insights", backend, context, persistence, evidenceRegistry),
     createReadTool("get_listing_change", backend, context, persistence, evidenceRegistry),
     createReadTool("check_data_freshness", backend, context, persistence, evidenceRegistry),
     createReadTool("find_rank_anomalies", backend, context, persistence, evidenceRegistry),
@@ -278,6 +280,7 @@ export async function executeAmazonAgentRun(
   const missingAsinScope = hasAsinInRequest
     && !isKeywordOnlyRequest
     && !plannedToolNames.includes("search_review_evidence")
+    && !plannedToolNames.includes("analyze_review_insights")
     && (typeof request.freshnessInput.categoryId !== "number"
       || typeof request.freshnessInput.marketplace !== "string"
       || request.freshnessInput.marketplace.trim().length === 0);
@@ -491,7 +494,7 @@ async function runModel(
       "You are a single Amazon operations analysis agent.",
       "Use only the registered read-only tools. Never invent evidence.",
       "Every conclusion must cite evidenceRefs and snapshotRefs with an explicit scope; copy kind and id exactly from the current run's tool output.",
-      "Use schemaVersion 2. Separate facts from hypotheses. Each conclusion needs numeric facts copied from evidenceRecords (evidenceId, field, value, currency), or textFacts with exact quotes from a review_document title/content. Include both arrays, empty when unused. Do not calculate unsupported derived values or population topic shares from retrieved passages. Mark synthetic evidence as development data and propose no actions from it.",
+      "Use schemaVersion 2. Separate facts from hypotheses. Each conclusion needs numeric facts copied from evidenceRecords (evidenceId, field, value, currency), or textFacts with exact quotes from a review_document title/content. Include both arrays, empty when unused. Do not calculate unsupported derived values or population topic shares from retrieved passages. For review_voc_insight records, cite both matchedDocumentCount and eligibleDocumentCount as sample counts; never claim cross-domain causal attribution between review themes and BSR/price/sales changes as a fact—use kind hypothesis with confidence at most 0.49. Mark synthetic evidence as development data and propose no actions from it.",
       "A monetary fact needs an explicitly recorded currency. If currency is absent, state the gap and return a partial report instead of inferring a currency from the marketplace.",
       "Copy marketplace, ASIN, category and date scope from cited records. Never infer review themes from counts or claim causal conclusions from passages. Without supporting records return an empty conclusions array with reportStatus insufficient_evidence.",
       "Writing is proposal-only and always requires human approval.",

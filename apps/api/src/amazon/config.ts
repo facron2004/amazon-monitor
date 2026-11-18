@@ -133,3 +133,78 @@ export function includeLanguageQuery(): boolean {
 export function defaultZipCode(zipCode?: string | null): string {
   return zipCode?.trim() || process.env.AMAZON_ZIP_CODE?.trim() || "97201";
 }
+
+// ── Review VOC collection knobs ──────────────────────────────────────────────
+// 评论页比搜索页更敏感：这里集中管理 review 采集的节奏与风控参数。
+
+export function reviewTimeoutMs(): number {
+  return intEnv("AMAZON_REVIEW_TIMEOUT_MS", 30000, 5000, 120000);
+}
+
+export function reviewRetryCount(): number {
+  return intEnv("AMAZON_REVIEW_RETRIES", 2, 1, 10);
+}
+
+export function reviewRetryDelayMs(): number {
+  return intEnv("AMAZON_REVIEW_RETRY_DELAY_MS", 10000, 0, 60000);
+}
+
+/** Delay between review list pages of the same product. */
+export function reviewPageDelayMs(): number {
+  return intEnv("AMAZON_REVIEW_PAGE_DELAY_MS", 8000, 0, 60000);
+}
+
+/** Max review list pages per product per run. One page is the latest 10 reviews. */
+export function reviewMaxPages(): number {
+  return intEnv("AMAZON_REVIEW_MAX_PAGES", 1, 1, 10);
+}
+
+/** Process-wide minimum spacing between review page navigations (risk control). */
+export function reviewMinRequestIntervalMs(): number {
+  return intEnv("AMAZON_REVIEW_MIN_REQUEST_INTERVAL_MS", 8000, 0, 600000);
+}
+
+/** Random jitter added on top of the minimum spacing, up to this many ms. */
+export function reviewJitterMs(): number {
+  return intEnv("AMAZON_REVIEW_JITTER_MS", 2000, 0, 30000);
+}
+
+/** Skip review collection when the product was synced within this TTL. */
+export function reviewSyncTtlHours(): number {
+  return intEnv("AMAZON_REVIEW_SYNC_TTL_HOURS", 12, 1, 720);
+}
+
+/** Per-product cooldown after a block is detected on its review page. */
+export function reviewBlockedCooldownMs(): number {
+  return intEnv("AMAZON_REVIEW_BLOCKED_COOLDOWN_MS", 15 * 60_000, 0, 24 * 60 * 60_000);
+}
+
+/**
+ * After a block is detected, push every subsequent review navigation in this
+ * process out by at least this long. Adaptive slow-down: once Amazon flags us,
+ * keep a low profile instead of returning to the normal cadence immediately.
+ */
+export function reviewBlockPenaltyMs(): number {
+  return intEnv("AMAZON_REVIEW_BLOCK_PENALTY_MS", 30_000, 0, 600_000);
+}
+
+/** Fractional jitter (± this ratio) applied to in-collector retry delays. */
+export function reviewRetryJitterRatio(): number {
+  const raw = Number(process.env.AMAZON_REVIEW_RETRY_JITTER_RATIO);
+  return Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 0.2;
+}
+
+/** Consecutive blocked review jobs before the process-wide breaker trips. */
+export function reviewBreakerThreshold(): number {
+  return intEnv("AMAZON_REVIEW_BREAKER_THRESHOLD", 3, 1, 100);
+}
+
+/** How long the process-wide breaker pauses all review collection. */
+export function reviewBreakerPauseMs(): number {
+  return intEnv("AMAZON_REVIEW_BREAKER_PAUSE_MS", 30 * 60_000, 0, 24 * 60 * 60_000);
+}
+
+/** Concurrency for the collect-all-due-products CLI sweep. */
+export function reviewCollectionConcurrency(): number {
+  return intEnv("AMAZON_REVIEW_COLLECTION_CONCURRENCY", 1, 1, 5);
+}

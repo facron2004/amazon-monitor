@@ -2,10 +2,12 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type {
   ProductDataFreshness,
   ProductReview,
+  ProductReviewSyncState,
   ProductSyncStatus,
   ReviewSentiment,
   ReviewVocListFilter,
-  ReviewVocSummary
+  ReviewVocSummary,
+  UpsertProductReviewSyncStateInput
 } from "@amazon-monitor/shared";
 import {
   buildReviewVocSummary,
@@ -19,6 +21,7 @@ import type { Store } from "./types.js";
 type ReviewVocStoreMethods = Pick<
   Store,
   "upsertProductReview" | "listProductReviews" | "getReviewVocSummary" | "listReviewVocSummaries"
+  | "getProductReviewSyncState" | "upsertProductReviewSyncState"
 >;
 
 interface ProductReviewRow {
@@ -119,8 +122,116 @@ export function createReviewVocStore(db: DatabaseSync): ReviewVocStoreMethods {
     listReviewVocSummaries(filter = {}) {
       const rows = listProductRows(db, filter);
       return rows.map((row) => summarizeProduct(db, row, filter));
+    },
+
+    getProductReviewSyncState(productId, orgId) {
+      const row = db.prepare(
+        `SELECT s.* FROM own_product_review_sync s
+         JOIN own_products p ON p.id = s.product_id
+         WHERE s.product_id = ? AND (? IS NULL OR p.org_id = ?)
+         LIMIT 1`
+      ).get(productId, orgId ?? null, orgId ?? null) as unknown as ProductReviewSyncRow | undefined;
+      return row ? mapProductReviewSyncState(row) : null;
+    },
+
+    upsertProductReviewSyncState(input) {
+      const product = db.prepare(
+        `SELECT id, org_id FROM own_products WHERE id = ?`
+      ).get(input.productId) as { id: number; org_id: number } | undefined;
+      if (!product) {
+        throw Object.assign(new Error(`Product ${input.productId} not found`), { statusCode: 404 });
+      }
+
+      const existing = db.prepare(
+        `SELECT * FROM own_product_review_sync WHERE product_id = ?`
+      ).get(input.productId) as unknown as ProductReviewSyncRow | undefined;
+
+      const next: ProductReviewSyncRow = {
+        product_id: input.productId,
+        org_id: existing?.org_id ?? product.org_id,
+        last_attempt_at: pickPatch(input.lastAttemptAt, existing?.last_attempt_at ?? null),
+        last_success_at: pickPatch(input.lastSuccessAt, existing?.last_success_at ?? null),
+        next_due_at: pickPatch(input.nextDueAt, existing?.next_due_at ?? null),
+        review_count: input.reviewCount ?? existing?.review_count ?? 0,
+        sync_status: input.syncStatus ?? existing?.sync_status ?? "pending",
+        sync_error: pickPatch(input.syncError, existing?.sync_error ?? null),
+        blocked_count: input.blockedCount ?? existing?.blocked_count ?? 0,
+        blocked_until: pickPatch(input.blockedUntil, existing?.blocked_until ?? null),
+        updated_at: nowIso()
+      };
+
+      db.prepare(
+        `INSERT INTO own_product_review_sync
+         (product_id, org_id, last_attempt_at, last_success_at, next_due_at, review_count,
+          sync_status, sync_error, blocked_count, blocked_until, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(product_id) DO UPDATE SET
+          last_attempt_at = excluded.last_attempt_at,
+          last_success_at = excluded.last_success_at,
+          next_due_at = excluded.next_due_at,
+          review_count = excluded.review_count,
+          sync_status = excluded.sync_status,
+          sync_error = excluded.sync_error,
+          blocked_count = excluded.blocked_count,
+          blocked_until = excluded.blocked_until,
+          updated_at = excluded.updated_at`
+      ).run(
+        next.product_id,
+        next.org_id,
+        next.last_attempt_at,
+        next.last_success_at,
+        next.next_due_at,
+        next.review_count,
+        next.sync_status,
+        next.sync_error,
+        next.blocked_count,
+        next.blocked_until,
+        next.updated_at
+      );
+
+      const row = db.prepare(
+        `SELECT * FROM own_product_review_sync WHERE product_id = ?`
+      ).get(input.productId) as unknown as ProductReviewSyncRow;
+      return mapProductReviewSyncState(row);
     }
   };
+}
+
+interface ProductReviewSyncRow {
+  product_id: number;
+  org_id: number;
+  last_attempt_at: string | null;
+  last_success_at: string | null;
+  next_due_at: string | null;
+  review_count: number;
+  sync_status: string;
+  sync_error: string | null;
+  blocked_count: number;
+  blocked_until: string | null;
+  updated_at: string | null;
+}
+
+function mapProductReviewSyncState(row: ProductReviewSyncRow): ProductReviewSyncState {
+  return {
+    productId: row.product_id,
+    orgId: row.org_id,
+    lastAttemptAt: row.last_attempt_at,
+    lastSuccessAt: row.last_success_at,
+    nextDueAt: row.next_due_at,
+    reviewCount: row.review_count,
+    syncStatus: mapSyncStatus(row.sync_status),
+    syncError: row.sync_error,
+    blockedCount: row.blocked_count,
+    blockedUntil: row.blocked_until
+  };
+}
+
+/**
+ * Patch semantics for the sync-state upsert: `undefined` keeps the stored
+ * value, an explicit value — including null — replaces it.
+ */
+function pickPatch(next: string | null | undefined, stored: string | null): string | null {
+  return next === undefined ? stored : next;
 }
 
 function summarizeProduct(db: DatabaseSync, product: ReviewProductRow, filter: ReviewVocListFilter): ReviewVocSummary {

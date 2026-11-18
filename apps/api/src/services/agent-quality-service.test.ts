@@ -74,4 +74,67 @@ describe("Agent windowed metering and feedback", () => {
     }
     expect(buildAgentRuntimeQuality(store, 1, 7, now)).toMatchObject({ reviewedTaskCount: 1, confirmedTaskCount: 1, taskConfirmationRate: 100 });
   });
+
+  it("rolls up review embedding calls from search_review_evidence tool calls into run metering and runtime quality", () => {
+    const run = makeRun();
+    const price = { inputUsdPerMillion: 2, cachedInputUsdPerMillion: 1, outputUsdPerMillion: 10 };
+    store.appendAgentRunEvent({ runId: run.id, type: "model.started", payload: { callId: "m-1", model: "test", provider: "openai", pricing: price } });
+    store.appendAgentRunEvent({ runId: run.id, type: "model.usage", payload: { callId: "m-1",
+      usage: { inputTokens: 100, cachedInputTokens: 0, outputTokens: 20, totalTokens: 120, requests: 1, complete: true } } });
+    db.prepare("UPDATE agent_run_events SET created_at = ? WHERE run_id = ?").run("2026-11-04T09:00:02.000Z", run.id);
+
+    store.startReviewEmbeddingCall({
+      id: "emb-run-1",
+      orgId: 1,
+      sourceType: "authorized_import",
+      providerId: "openai",
+      model: "text-embedding-3-small",
+      dimension: 3,
+      purpose: "query",
+      inputCount: 1,
+      attempt: 1,
+      usdPerMillionInputTokens: 0.02,
+      startedAt: "2026-11-04T09:00:03.000Z",
+    });
+    store.finishReviewEmbeddingCall(1, "emb-run-1", {
+      status: "succeeded",
+      inputTokens: 500,
+      totalTokens: 500,
+      estimatedCostUsd: 0.00001,
+      errorCode: null,
+      completedAt: "2026-11-04T09:00:04.000Z",
+    });
+
+    const toolCall = store.createAgentToolCall({ runId: run.id, toolName: "search_review_evidence", arguments: { query: "leak" } });
+    store.completeAgentToolCall(toolCall.id, {
+      status: "completed",
+      result: {
+        data: { embedding: { status: "used", callIds: ["emb-run-1"] } },
+        evidenceRefs: [],
+        freshness: { status: "fresh", checkedAt: "2026-11-04T09:00:04.000Z", maxAgeHours: 24, oldestEvidenceAt: null, staleSources: [], dataGaps: [], warnings: [] },
+        dataGaps: [],
+        warnings: [],
+      },
+    });
+    db.prepare("UPDATE agent_tool_calls SET started_at = ?, completed_at = ? WHERE id = ?")
+      .run("2026-11-04T09:00:03.000Z", "2026-11-04T09:00:04.000Z", toolCall.id);
+
+    const meter = getAgentRunMetering(store, run, now);
+    expect(meter).toMatchObject({
+      embeddingCallCount: 1,
+      embeddingInputTokens: 500,
+      unpricedEmbeddingCallCount: 0,
+    });
+    expect(meter.embeddingEstimatedCostUsd).toBeCloseTo(0.00001, 10);
+    expect(meter.estimatedCostUsd).toBeCloseTo(0.00041, 10);
+
+    const quality = buildAgentRuntimeQuality(store, 1, 7, now);
+    expect(quality).toMatchObject({
+      embeddingCallCount: 1,
+      embeddingInputTokens: 500,
+      unpricedEmbeddingCallCount: 0,
+    });
+    expect(quality.embeddingEstimatedCostUsd).toBeCloseTo(0.00001, 10);
+    expect(quality.estimatedCostUsd).toBeCloseTo(0.00041, 10);
+  });
 });
