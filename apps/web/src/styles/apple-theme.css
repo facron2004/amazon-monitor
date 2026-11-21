@@ -3,130 +3,29 @@
  *
  * Loaded last in main.ts so it wins over every legacy stylesheet.
  * Three jobs:
- *   1. Harmonise the three legacy token families (--ops-*, --ops3-*,
- *      --workspace-*) onto the Apple palette so the whole product reads
- *      as one system instead of three generations of grey.
- *   2. Re-skin the shell and the shared primitives (cards, controls,
+ *   1. Re-skin the shell and the shared primitives (cards, controls,
  *      tables, pills) that every view is built from.
+ *   2. Apply the Pro density scale declared in tokens.css.
  *   3. Retune Element Plus, whose stylesheet is injected lazily per view
  *      and therefore lands after this file - every override is scoped to
  *      html so it keeps a higher specificity than Element Plus itself.
+ *
+ * This file never declares a custom property: tokens.css owns them all.
  */
 
 /* ==================================================================
    1. Token harmonisation
+   ------------------------------------------------------------------
+   Moved to tokens.css, which is now the single source of truth for
+   every custom property (Apple palette, density scale, radii, type,
+   and the legacy --ops-* / --ops3-* / --workspace-* families).
    ================================================================== */
-:root {
-  /* Legacy operations family */
-  --ops-bg: var(--apple-canvas);
-  --ops-surface: #ffffff;
-  --ops-surface-muted: var(--apple-canvas-sunken);
-  --ops-surface-subtle: #fafafa;
-  --ops-text: var(--apple-label);
-  --ops-text-secondary: var(--apple-label-secondary);
-  --ops-text-muted: var(--apple-label-tertiary);
-  --ops-secondary: var(--apple-label-secondary);
-  --ops-muted: var(--apple-label-tertiary);
-  --ops-line: var(--apple-separator);
-  --ops-line-strong: var(--apple-separator-strong);
-  --ops-blue: var(--apple-blue);
-  --ops-blue-dark: var(--apple-blue-active);
-  --ops-blue-soft: var(--apple-blue-tint);
-  --ops-shell-bg: var(--apple-canvas);
-
-  /* Operations v3 family */
-  --ops3-canvas: var(--apple-canvas);
-  --ops3-surface: #ffffff;
-  --ops3-surface-muted: var(--apple-canvas-sunken);
-  --ops3-text: var(--apple-label);
-  --ops3-secondary: var(--apple-label-secondary);
-  --ops3-muted: var(--apple-label-tertiary);
-  --ops3-line: var(--apple-separator);
-  --ops3-line-strong: var(--apple-separator-strong);
-  --ops3-blue: var(--apple-blue);
-  --ops3-blue-hover: var(--apple-blue-hover);
-  --ops3-blue-soft: var(--apple-blue-tint);
-  --ops3-red: var(--apple-red-text);
-  --ops3-red-soft: var(--apple-red-tint);
-  --ops3-amber-soft: var(--apple-orange-tint);
-
-  /* Workspace family */
-  --workspace-surface: #ffffff;
-  --workspace-line: var(--apple-separator);
-  --workspace-line-strong: var(--apple-separator-strong);
-  --workspace-muted: var(--apple-label-tertiary);
-
-  /* Scoped-component escape hatches */
-  --surface: #ffffff;
-  --border: var(--apple-separator);
-  --muted: var(--apple-label-tertiary);
-  --accent: var(--apple-blue);
-  --color-surface: #ffffff;
-  --color-text-primary: var(--apple-label);
-  --color-text-secondary: var(--apple-label-secondary);
-  --driver-color: var(--apple-blue);
-
-  /* ------------------------------------------------------------------
-   * Legacy alias bridge.
-   * Older stylesheets ship their own :root blocks (theme-overrides,
-   * operations-polish) that redefine these names with a grey-blue palette.
-   * This file is imported last, so re-asserting them here keeps every
-   * legacy consumer on the Apple palette.
-   * ------------------------------------------------------------------ */
-  --bg-base: var(--apple-canvas);
-  --bg-surface: #ffffff;
-  --bg-sidebar: var(--material-chrome);
-
-  --text-primary: var(--apple-label);
-  --text-secondary: var(--apple-label-secondary);
-  --text-muted: var(--apple-label-tertiary);
-  --text-inverse: #ffffff;
-
-  --color-primary: var(--apple-blue);
-  --color-primary-hover: var(--apple-blue-hover);
-  --color-primary-light: var(--apple-blue-tint);
-  --color-primary-border: var(--apple-blue-tint-strong);
-
-  --color-success: var(--apple-green-text);
-  --color-success-bg: var(--apple-green-tint);
-  --color-success-text: var(--apple-green-text);
-
-  --color-danger: var(--apple-red-text);
-  --color-danger-bg: var(--apple-red-tint);
-  --color-danger-text: var(--apple-red-text);
-
-  --color-warning: var(--apple-orange-text);
-  --color-warning-bg: var(--apple-orange-tint);
-  --color-warning-text: var(--apple-orange-text);
-
-  --color-info: var(--apple-blue);
-  --color-info-bg: var(--apple-blue-tint);
-  --color-info-text: #0058a6;
-
-  --border-color: var(--apple-separator);
-  --border-color-hover: var(--apple-separator-strong);
-
-  /* The primary Apple scale doubles as the legacy radius scale. */
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
-
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
-  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
-  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.09), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
-  --shadow-xl: 0 24px 60px rgba(0, 0, 0, 0.13), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
-  --shadow-glow: 0 0 0 3.5px rgba(0, 113, 227, 0.18);
-  --shadow-toast: 0 18px 48px rgba(0, 0, 0, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
-
-  --transition-fast: var(--duration-fast) var(--ease-apple);
-  --transition-normal: var(--duration-normal) var(--ease-apple);
-}
 
 /* ==================================================================
    2. Shell
    ================================================================== */
 .shell {
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: 216px minmax(0, 1fr);
   background:
     radial-gradient(1100px 520px at 8% -12%, rgba(0, 113, 227, 0.07), transparent 62%),
     radial-gradient(900px 480px at 96% -6%, rgba(175, 82, 222, 0.05), transparent 60%),
@@ -143,8 +42,8 @@
    Sidebar - macOS style translucent column
    ------------------------------------------------------------------ */
 .sidebar {
-  gap: 18px;
-  padding: 18px 12px 12px;
+  gap: 12px;
+  padding: 10px 8px 8px;
   overflow-y: auto;
   overflow-x: hidden;
   color: var(--apple-label);
@@ -158,25 +57,25 @@
 .brand {
   align-items: center;
   justify-content: flex-start;
-  gap: 10px;
-  min-height: 40px;
-  padding: 2px 6px 14px;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 4px 8px;
   border-bottom: 1px solid var(--apple-separator);
 }
 
 .brand-mark {
-  width: 32px;
-  height: 32px;
-  flex: 0 0 32px;
-  border-radius: 9px;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border-radius: 8px;
   color: #ffffff;
-  background: linear-gradient(180deg, #4aa8ff 0%, #0071e3 100%);
+  background: linear-gradient(180deg, #4aa8ff 0%, var(--apple-blue) 100%);
   box-shadow: 0 4px 12px rgba(0, 113, 227, 0.26), inset 0 0.5px 0 rgba(255, 255, 255, 0.4);
 }
 
 .brand strong {
   color: var(--apple-label);
-  font-size: 14.5px;
+  font-size: 13.5px;
   font-weight: 600;
   letter-spacing: -0.012em;
 }
@@ -196,11 +95,12 @@
 }
 
 .sidebar-section-label {
-  margin: 8px 8px 4px;
+  margin: 6px 6px 2px;
   color: var(--apple-label-tertiary);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .nav {
@@ -209,16 +109,16 @@
 
 .nav button {
   justify-content: flex-start;
-  gap: 9px;
-  min-height: 34px;
-  padding: 0 9px;
+  gap: 7px;
+  min-height: var(--density-sidebar-item-h);
+  padding: 0 8px;
   color: var(--apple-label-secondary);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 450;
   letter-spacing: -0.008em;
   background: transparent;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-inline);
   box-shadow: none;
   transition:
     background-color var(--transition-fast),
@@ -226,9 +126,9 @@
 }
 
 .nav button svg {
-  width: 17px;
-  height: 17px;
-  flex: 0 0 17px;
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
   opacity: 0.72;
   transition: opacity var(--transition-fast);
 }
@@ -284,14 +184,13 @@
   position: sticky;
   top: 0;
   z-index: 40;
-  grid-template-areas:
-    "context search commands"
-    "health health health";
-  grid-template-columns: auto minmax(200px, 420px) auto;
+  grid-template-areas: "context search commands";
+  grid-template-columns: auto minmax(180px, 320px) auto;
   align-items: center;
-  gap: 10px 20px;
-  min-height: 0;
-  padding: 11px 24px 0;
+  gap: 8px 14px;
+  min-height: var(--density-toolbar-h);
+  height: var(--density-toolbar-h);
+  padding: 0 14px;
   overflow: visible;
   border: 0;
   border-bottom: 1px solid var(--apple-separator);
@@ -310,14 +209,14 @@
 .topbar-context {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
 .topbar h1 {
   max-width: none;
   color: var(--apple-label);
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 600;
   letter-spacing: -0.021em;
   line-height: 1.25;
@@ -332,9 +231,9 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 7px;
-  height: 34px;
-  padding: 0 9px 0 11px;
+  gap: 6px;
+  height: var(--density-control-h);
+  padding: 0 8px 0 9px;
   color: var(--apple-label-tertiary);
   background: var(--apple-fill-tertiary);
   border: 1px solid transparent;
@@ -417,8 +316,8 @@
 .topbar-date-control,
 .topbar-refresh,
 .topbar-collect {
-  min-height: 32px;
-  border-radius: var(--radius-sm);
+  min-height: var(--density-button-h);
+  border-radius: var(--radius-control);
   box-shadow: none;
 }
 
@@ -438,7 +337,9 @@
 }
 
 .topbar-refresh {
-  width: 32px;
+  width: var(--density-icon-button-h);
+  height: var(--density-icon-button-h);
+  min-height: var(--density-icon-button-h);
   padding: 0;
   color: var(--apple-label-secondary);
   background: var(--apple-fill-tertiary);
@@ -451,8 +352,8 @@
 }
 
 .topbar-collect {
-  gap: 6px;
-  padding: 0 14px;
+  gap: 5px;
+  padding: 0 12px;
   color: #ffffff;
   font-weight: 600;
   background: var(--apple-blue);
@@ -467,21 +368,26 @@
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08), 0 8px 20px rgba(0, 113, 227, 0.3);
 }
 
+/* The health group rides inline with the page title instead of
+   occupying a second toolbar row. */
 .topbar-health-row {
-  grid-area: health;
-  gap: 8px;
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  min-width: 0;
   min-height: 0;
-  padding: 8px 0 9px;
-  border-top: 1px solid var(--apple-separator);
+  padding: 0;
+  border-top: 0;
+  overflow: hidden;
 }
 
 .topbar-ready,
 .queue-badge,
 .worker-dot {
-  min-height: 26px;
-  padding: 0 9px;
-  gap: 6px;
-  font-size: 11.5px;
+  min-height: 20px;
+  padding: 0 7px;
+  gap: 5px;
+  font-size: 11px;
   font-weight: 550;
   color: var(--apple-label-secondary);
   background: var(--apple-fill-tertiary);
@@ -518,14 +424,14 @@
 .table-wrap {
   background: #ffffff;
   border: 1px solid var(--apple-separator);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-panel);
+  box-shadow: none;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
 .panel {
-  padding: 18px 20px;
+  padding: var(--density-panel-pad);
 }
 
 .panel:hover {
@@ -539,9 +445,9 @@
 }
 
 .metric {
-  gap: 5px;
-  padding: 18px 20px;
-  border-radius: var(--radius-lg);
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-card);
   transition:
     box-shadow var(--transition-normal),
     border-color var(--transition-normal);
@@ -559,42 +465,42 @@
 
 .metric span {
   color: var(--apple-label-secondary);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: -0.005em;
 }
 
 .metric strong {
   color: var(--apple-label);
-  font-size: 30px;
-  font-weight: 680;
+  font-size: 24px;
+  font-weight: 650;
   letter-spacing: -0.028em;
   font-variant-numeric: tabular-nums;
   line-height: 1.1;
 }
 
 .metrics {
-  gap: 14px;
+  gap: var(--density-panel-gap);
 }
 
 .panel-head {
-  min-height: 34px;
-  margin-bottom: 14px;
-  padding-bottom: 12px;
+  min-height: 28px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--apple-separator);
 }
 
 .panel-head h2,
 .panel-head h3 {
   color: var(--apple-label);
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.015em;
 }
 
 .panel-head span {
   color: var(--apple-label-secondary);
-  font-size: 12.5px;
+  font-size: var(--text-xs);
   font-weight: 450;
 }
 
@@ -606,9 +512,9 @@
 }
 
 .data-date-bar {
-  min-height: 36px;
-  margin: -2px 0 14px;
-  padding: 8px 12px;
+  min-height: 28px;
+  margin: -2px 0 10px;
+  padding: 5px 10px;
   color: var(--apple-label-secondary);
   font-size: 12px;
   background: var(--apple-canvas-sunken);
@@ -624,8 +530,8 @@
 .category-form,
 .keyword-form,
 .notification-form {
-  gap: 10px;
-  padding: 14px;
+  gap: 8px;
+  padding: 10px 12px;
   background: var(--apple-canvas-sunken);
   border: 1px solid transparent;
   border-radius: var(--radius-md);
@@ -635,7 +541,7 @@
    5. Buttons
    ================================================================== */
 button {
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
 }
 
 .primary {
@@ -710,10 +616,10 @@ input,
 select,
 textarea {
   color: var(--apple-label);
-  font-size: 13px;
+  font-size: var(--text-sm);
   background: #ffffff;
   border: 1px solid var(--apple-separator);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
   box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.02);
 }
 
@@ -743,14 +649,15 @@ select {
 }
 
 table {
-  font-size: 13px;
+  font-size: var(--text-xs);
 }
 
 th {
   position: sticky;
   top: 0;
   z-index: 2;
-  padding: 9px 14px;
+  height: var(--density-head-h);
+  padding: 5px var(--density-cell-pad-x);
   color: var(--apple-label-secondary);
   font-size: 11.5px;
   font-weight: 600;
@@ -761,8 +668,21 @@ th {
 }
 
 td {
-  padding: 10px 14px;
+  height: var(--density-row-h);
+  padding: var(--density-cell-pad-y) var(--density-cell-pad-x);
   border-bottom: 1px solid var(--apple-separator);
+}
+
+/*
+ * The legacy per-table rules (.compact-scroll td, .table-wrap td) are more
+ * specific than the bare td selector, so they have to be overridden with
+ * the same specificity or the density padding never applies.
+ */
+.compact-scroll td,
+.compact-scroll th,
+.table-wrap td,
+.table-wrap th {
+  padding: var(--density-cell-pad-y) var(--density-cell-pad-x);
 }
 
 tbody tr:hover {
@@ -779,9 +699,9 @@ tr.selected {
 .pill,
 .level,
 .status-dot {
-  min-height: 22px;
-  padding: 2px 9px;
-  font-size: 11.5px;
+  min-height: var(--density-pill-h);
+  padding: 1px 7px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: -0.003em;
   border: 1px solid transparent;
@@ -857,44 +777,44 @@ h3 {
    injected after this file when a lazily loaded view mounts.
    ================================================================== */
 html:root {
-  --el-color-primary: #0071e3;
+  --el-color-primary: var(--apple-blue);
   --el-color-primary-rgb: 0, 113, 227;
   --el-color-primary-light-3: #4aa8ff;
   --el-color-primary-light-5: #8cc2ff;
   --el-color-primary-light-7: #bcdcff;
-  --el-color-primary-light-8: #d2e9ff;
+  --el-color-primary-light-8: var(--apple-blue-tint);
   --el-color-primary-light-9: #ecf5ff;
   --el-color-primary-dark-2: #0062cc;
 
-  --el-color-success: #1d8348;
-  --el-color-success-light-9: #eaf7ee;
-  --el-color-warning: #a15c00;
-  --el-color-warning-light-9: #fff4e0;
-  --el-color-danger: #b3261e;
-  --el-color-danger-light-9: #fdeceb;
-  --el-color-error: #b3261e;
-  --el-color-error-light-9: #fdeceb;
-  --el-color-info: #6e6e73;
-  --el-color-info-light-9: #f2f2f7;
+  --el-color-success: var(--apple-green-text);
+  --el-color-success-light-9: var(--apple-green-tint);
+  --el-color-warning: var(--apple-orange-text);
+  --el-color-warning-light-9: var(--apple-orange-tint);
+  --el-color-danger: var(--apple-red-text);
+  --el-color-danger-light-9: var(--apple-red-tint);
+  --el-color-error: var(--apple-red-text);
+  --el-color-error-light-9: var(--apple-red-tint);
+  --el-color-info: var(--apple-label-secondary);
+  --el-color-info-light-9: var(--apple-canvas-sunken);
 
   --el-font-family: var(--font-family);
-  --el-font-size-base: 13px;
-  --el-font-size-small: 12px;
-  --el-font-size-extra-small: 11px;
+  --el-font-size-base: 12px;
+  --el-font-size-small: 11px;
+  --el-font-size-extra-small: 10.5px;
 
-  --el-border-radius-base: 10px;
-  --el-border-radius-small: 8px;
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
   --el-border-radius-round: 9999px;
 
   --el-bg-color: #ffffff;
   --el-bg-color-page: var(--apple-canvas);
   --el-bg-color-overlay: #ffffff;
 
-  --el-text-color-primary: #1d1d1f;
-  --el-text-color-regular: #515154;
-  --el-text-color-secondary: #86868b;
-  --el-text-color-placeholder: #a1a1a6;
-  --el-text-color-disabled: #c7c7cc;
+  --el-text-color-primary: var(--apple-label);
+  --el-text-color-regular: var(--apple-label-secondary);
+  --el-text-color-secondary: var(--apple-label-tertiary);
+  --el-text-color-placeholder: var(--apple-label-quaternary);
+  --el-text-color-disabled: var(--apple-label-quaternary);
 
   --el-border-color: rgba(0, 0, 0, 0.12);
   --el-border-color-light: rgba(0, 0, 0, 0.08);
@@ -927,30 +847,30 @@ html:root {
 html .el-dialog {
   padding: 0;
   overflow: hidden;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-panel);
   box-shadow: var(--shadow-xl);
 }
 
 html .el-dialog__header {
   margin: 0;
-  padding: 18px 22px 14px;
+  padding: 12px 16px 10px;
   border-bottom: 1px solid var(--apple-separator);
 }
 
 html .el-dialog__title {
   color: var(--apple-label);
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.018em;
 }
 
 html .el-dialog__body {
-  padding: 18px 22px;
+  padding: 12px 16px;
   color: var(--apple-label-secondary);
 }
 
 html .el-dialog__footer {
-  padding: 14px 22px 18px;
+  padding: 10px 16px 12px;
   border-top: 1px solid var(--apple-separator);
 }
 
@@ -960,29 +880,41 @@ html .el-dialog__headerbtn {
 }
 
 html .el-drawer {
-  border-radius: var(--radius-lg) 0 0 var(--radius-lg);
+  --el-border-radius-base: 6px;
+  border-radius: var(--radius-panel) 0 0 var(--radius-panel);
   box-shadow: var(--shadow-xl);
 }
 
 html .el-drawer__header {
   margin-bottom: 0;
-  padding: 18px 22px 14px;
+  padding: 12px 16px 10px;
   color: var(--apple-label);
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
   border-bottom: 1px solid var(--apple-separator);
 }
 
 html .el-drawer__body {
-  padding: 18px 22px;
+  padding: 12px 16px;
 }
 
 html .el-input__wrapper,
 html .el-textarea__inner,
 html .el-select__wrapper {
-  border-radius: var(--radius-sm);
+  min-height: var(--density-control-h);
+  border-radius: var(--radius-control);
   box-shadow: 0 0 0 1px var(--apple-separator) inset;
   transition: box-shadow var(--transition-fast);
+}
+
+/*
+ * The bare input rule gives every input a 28px minimum, including the
+ * inputs Element Plus nests inside a select. That inflates the select to
+ * 36px and every row that carries one. The wrapper owns the height.
+ */
+html .el-input__inner,
+html .el-select__input {
+  min-height: 0;
 }
 
 html .el-input__wrapper:hover,
@@ -994,6 +926,12 @@ html .el-input__wrapper.is-focus,
 html .el-select__wrapper.is-focused,
 html .el-textarea__inner:focus {
   box-shadow: 0 0 0 1px var(--apple-blue) inset, 0 0 0 3.5px rgba(0, 113, 227, 0.14);
+}
+
+html .el-select-dropdown__item {
+  height: var(--density-control-h);
+  line-height: var(--density-control-h);
+  font-size: var(--text-xs);
 }
 
 html .el-select-dropdown__item.is-hovering {
@@ -1020,27 +958,56 @@ html .el-switch.is-checked .el-switch__core {
 }
 
 html .el-switch__core {
+  min-width: 34px;
+  height: 18px;
   border-color: rgba(0, 0, 0, 0.12);
 }
 
+html .el-switch__core .el-switch__action {
+  width: 14px;
+  height: 14px;
+}
+
 html .el-table th.el-table__cell {
+  height: var(--density-head-h);
+  padding: 0;
   background: var(--apple-canvas-sunken);
   color: var(--apple-label-secondary);
+  font-size: 11.5px;
   font-weight: 600;
 }
 
 html .el-table td.el-table__cell {
+  padding: 5px 0;
   border-bottom: 1px solid var(--apple-separator);
 }
 
+html .el-table .cell {
+  padding: 0 var(--density-cell-pad-x);
+  font-size: var(--text-xs);
+  line-height: 1.45;
+}
+
+html .el-table__row:hover > td.el-table__cell {
+  background: var(--apple-fill-tertiary);
+}
+
 html .el-tag {
-  border-radius: 6px;
+  height: var(--density-pill-h);
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
   font-weight: 550;
 }
 
 html .el-button {
+  min-height: var(--density-button-h);
+  height: var(--density-button-h);
+  padding: 0 10px;
+  font-size: var(--text-xs);
   font-weight: 500;
   letter-spacing: -0.006em;
+  border-radius: var(--radius-control);
   transition:
     background-color var(--transition-fast),
     border-color var(--transition-fast),
@@ -1050,6 +1017,20 @@ html .el-button {
 
 html .el-button--primary {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 113, 227, 0.18);
+}
+
+/* A circle button keeps its own width: the shared horizontal padding would
+   otherwise inflate every icon button and push it out of its cell. */
+html .el-button.is-circle {
+  width: var(--density-icon-button-h);
+  min-width: var(--density-icon-button-h);
+  padding: 0;
+}
+
+html .el-tabs__item {
+  height: 30px;
+  font-size: var(--text-xs);
+  line-height: 30px;
 }
 
 html .el-tabs__item.is-active {
@@ -1069,8 +1050,256 @@ html .el-loading-mask {
   backdrop-filter: blur(4px);
 }
 
+html .el-message {
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-card);
+  font-size: var(--text-xs);
+}
+
+html .el-notification {
+  width: 320px;
+  padding: 12px 14px;
+  border-radius: var(--radius-panel);
+  font-size: var(--text-xs);
+}
+
 /* ==================================================================
-   11. Focus, motion, accessibility
+   11. Density primitives (Pro)
+   ------------------------------------------------------------------
+   A small shared vocabulary for the six core views. Layout classes
+   keep the information flow consistent without a component rewrite.
+   ================================================================== */
+
+/* Page container: one density grid for every view body. */
+.ap-page {
+  display: grid;
+  gap: var(--density-panel-gap);
+  min-height: 0;
+  padding: var(--density-page-pad);
+}
+
+/* Toolbar: title and meta on the left, controls on the right. */
+.ap-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--density-toolbar-h);
+  padding: 0 2px 8px;
+  background: var(--apple-canvas);
+  border-bottom: 1px solid var(--apple-separator);
+}
+
+.ap-toolbar__title {
+  color: var(--apple-label);
+  font-size: var(--text-md);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.ap-toolbar__meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--apple-label-secondary);
+  font-size: var(--text-xs);
+}
+
+.ap-toolbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.ap-toolbar-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--apple-separator-strong);
+}
+
+/* KPI strip: one row of numbers, no cards, no shadows. */
+.ap-kpi-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
+  border-radius: var(--radius-card);
+}
+
+.ap-kpi-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.ap-kpi-strip__item {
+  display: grid;
+  align-content: center;
+  gap: 1px;
+  flex: 1 1 0;
+  min-width: 104px;
+  padding: 7px 12px;
+  border-right: 1px solid var(--apple-separator);
+}
+
+.ap-kpi-strip__item:last-child {
+  border-right: 0;
+}
+
+.ap-kpi-strip__label {
+  color: var(--apple-label-secondary);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.ap-kpi-strip__value {
+  color: var(--apple-label);
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.028em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.ap-kpi-strip__note {
+  color: var(--apple-label-tertiary);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+
+.ap-kpi-strip__item--risk .ap-kpi-strip__value {
+  color: var(--apple-red-text);
+}
+
+.ap-kpi-strip__item--attention .ap-kpi-strip__value {
+  color: var(--apple-orange-text);
+}
+
+.ap-kpi-strip__item--good .ap-kpi-strip__value {
+  color: var(--apple-green-text);
+}
+
+/* Panel: hairline card, no elevation. */
+.ap-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--density-panel-pad);
+  background: #ffffff;
+  border: 1px solid var(--apple-separator);
+  border-radius: var(--radius-panel);
+}
+
+.ap-panel__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  margin-bottom: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--apple-separator);
+}
+
+.ap-panel__title {
+  color: var(--apple-label);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+
+.ap-panel__count {
+  color: var(--apple-label-tertiary);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.ap-panel__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* Tables: 28px rows, sticky header, tabular numbers. */
+.ap-table {
+  width: 100%;
+  font-size: var(--text-xs);
+}
+
+.ap-table th {
+  height: var(--density-head-h);
+  padding: 0 var(--density-cell-pad-x);
+  font-size: 11.5px;
+}
+
+.ap-table td {
+  height: var(--density-row-h);
+  padding: var(--density-cell-pad-y) var(--density-cell-pad-x);
+}
+
+.ap-table--media td {
+  height: var(--density-row-h-media);
+}
+
+.ap-cell--num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ap-cell--stack {
+  line-height: 1.35;
+}
+
+.ap-cell--stack > strong {
+  display: block;
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.ap-cell--stack > small {
+  display: block;
+  color: var(--apple-label-tertiary);
+  font-size: var(--text-2xs);
+  line-height: 1.35;
+}
+
+/* Pills and empty states. */
+.ap-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--density-pill-h);
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.ap-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 10px;
+  color: var(--apple-label-tertiary);
+  font-size: var(--text-xs);
+}
+
+/* ==================================================================
+   12. Focus, motion, accessibility
    ================================================================== */
 .shell :is(button, a, input, select, textarea):focus-visible {
   outline: 2px solid var(--apple-blue);
@@ -1106,7 +1335,7 @@ html .el-loading-mask {
 }
 
 /* ==================================================================
-   12. Responsive
+   13. Responsive
    ================================================================== */
 @media (max-width: 1180px) {
   .shell {
@@ -1146,10 +1375,10 @@ html .el-loading-mask {
   .topbar {
     grid-template-areas:
       "context commands"
-      "search search"
-      "health health";
+      "search search";
     grid-template-columns: minmax(0, 1fr) auto;
-    padding: 10px 16px 0;
+    height: auto;
+    padding: 8px 12px;
   }
 
   .global-command {
@@ -1158,7 +1387,7 @@ html .el-loading-mask {
   }
 
   .main .view-state {
-    padding: 18px 16px 26px;
+    padding: 12px 14px 20px;
   }
 }
 
@@ -1167,11 +1396,11 @@ html .el-loading-mask {
     grid-template-areas:
       "context"
       "commands"
-      "search"
-      "health";
+      "search";
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
-    padding: 8px 12px 0;
+    height: auto;
+    padding: 8px 10px;
   }
 
   .topbar-command-bar {
@@ -1189,17 +1418,17 @@ html .el-loading-mask {
   }
 
   .main .view-state {
-    padding: 12px 10px 20px;
+    padding: 10px 8px 16px;
   }
 
   .panel,
   .metric {
-    padding: 14px;
-    border-radius: var(--radius-md);
+    padding: 10px 12px;
+    border-radius: var(--radius-card);
   }
 
   .metric strong {
-    font-size: 26px;
+    font-size: 22px;
   }
 
   .metrics {

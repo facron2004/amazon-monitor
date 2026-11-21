@@ -152,7 +152,7 @@ function shareChangeType(value: number | null): "success" | "danger" | "info" {
 
 <style scoped>
 .brand-pressure-flow {
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--apple-separator);
   display: grid;
   gap: 10px;
   padding-top: 12px;
@@ -167,7 +167,7 @@ function shareChangeType(value: number | null): "success" | "danger" | "info" {
 
 .chart-title {
   align-items: center;
-  color: #0f172a;
+  color: var(--apple-label);
   display: flex;
   font-size: 12px;
   font-weight: 800;
@@ -178,7 +178,7 @@ function shareChangeType(value: number | null): "success" | "danger" | "info" {
 .brand-cell small,
 .top-brand-stat span,
 .matrix-stat span {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
@@ -190,8 +190,8 @@ function shareChangeType(value: number | null): "success" | "danger" | "info" {
 
 .pressure-kpis section {
   align-items: center;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 8px;
@@ -201,17 +201,17 @@ function shareChangeType(value: number | null): "success" | "danger" | "info" {
 }
 
 .pressure-kpis svg {
-  color: #64748b;
+  color: var(--apple-label-secondary);
 }
 
 .pressure-kpis :deep(.el-statistic__head) {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   margin-bottom: 2px;
 }
 
 .pressure-kpis :deep(.el-statistic__content) {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 20px;
   font-weight: 800;
   line-height: 1;
@@ -226,7 +226,7 @@ function shareChangeType(value: number | null): "success" | "danger" | "info" {
 
 .top-brand-stat strong,
 .matrix-stat strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 16px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -234,7 +234,7 @@ function shareChangeType(value: number | null): "success" | "danger" | "info" {
 }
 
 .matrix-stat small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 11px;
 }
 
@@ -245,7 +245,7 @@ function shareChangeType(value: number | null): "success" | "danger" | "info" {
 }
 
 .brand-cell strong {
-  color: #0f172a;
+  color: var(--apple-label);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -259,7 +259,7 @@ function shareChangeType(value: number | null): "success" | "danger" | "info" {
 }
 
 .pressure-cell strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-variant-numeric: tabular-nums;
 }
 
@@ -280,15 +280,15 @@ function shareChangeType(value: number | null): "success" | "danger" | "info" {
 }
 
 .share-success {
-  color: #0f766e;
+  color: var(--apple-blue);
 }
 
 .share-danger {
-  color: #dc2626;
+  color: var(--apple-red-text);
 }
 
 .share-info {
-  color: #64748b;
+  color: var(--apple-label-secondary);
 }
 
 .brand-pressure-actions {
@@ -307,7 +307,7 @@ function shareChangeType(value: number | null): "success" | "danger" | "info" {
 }
 
 .brand-pressure-flow :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 
 @media (max-width: 760px) {

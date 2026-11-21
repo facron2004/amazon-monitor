@@ -30,8 +30,8 @@ function reload(): void {
 .async-view-error {
   align-items: center;
   align-self: flex-start;
-  background: #fffafa;
-  border: 1px solid #f0c9c7;
+  background: var(--apple-red-tint);
+  border: 1px solid var(--apple-red-tint);
   border-radius: 8px;
   display: flex;
   gap: 12px;
@@ -42,9 +42,9 @@ function reload(): void {
 
 .async-view-error__icon {
   align-items: center;
-  background: #fff0ef;
+  background: var(--apple-red-tint);
   border-radius: 50%;
-  color: #c9342d;
+  color: var(--apple-red-text);
   display: inline-flex;
   flex: 0 0 auto;
   height: 36px;
@@ -58,12 +58,12 @@ function reload(): void {
 }
 
 .async-view-error strong {
-  color: #1d1d1f;
+  color: var(--apple-label);
   font-size: 13px;
 }
 
 .async-view-error p {
-  color: #6e6e73;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   line-height: 1.45;
   margin: 3px 0 0;
@@ -73,9 +73,9 @@ function reload(): void {
 .async-view-error button {
   align-items: center;
   background: #ffffff;
-  border: 1px solid #d2d2d7;
+  border: 1px solid var(--apple-separator-opaque);
   border-radius: 7px;
-  color: #1d1d1f;
+  color: var(--apple-label);
   cursor: pointer;
   display: inline-flex;
   flex: 0 0 auto;

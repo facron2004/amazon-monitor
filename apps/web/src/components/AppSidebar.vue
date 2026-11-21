@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import { Database, X } from "@lucide/vue";
 import type { TabKey } from "../constants/tabs";
 import { tabs } from "../constants/tabs";
@@ -9,7 +9,7 @@ import { useWriteAccess } from "../composables/useWriteAccess";
 const { canWrite: canViewProfit } = useWriteAccess("view_profit");
 const { canWrite: canViewAds } = useWriteAccess("view_ads");
 
-defineProps<{
+const props = defineProps<{
   activeTab: TabKey;
   isOpen: boolean;
 }>();
@@ -18,6 +18,61 @@ const emit = defineEmits<{
   (event: "update:activeTab", value: TabKey): void;
   (event: "close"): void;
 }>();
+
+const sidebarEl = ref<HTMLElement | null>(null);
+const narrowQuery = typeof window === "undefined" ? null : window.matchMedia("(max-width: 1180px)");
+const isNarrow = ref(narrowQuery?.matches ?? false);
+
+function syncNarrow(): void {
+  isNarrow.value = narrowQuery?.matches ?? false;
+}
+
+narrowQuery?.addEventListener("change", syncNarrow);
+onUnmounted(() => narrowQuery?.removeEventListener("change", syncNarrow));
+
+function navButtons(): HTMLButtonElement[] {
+  return Array.from(sidebarEl.value?.querySelectorAll<HTMLButtonElement>(".nav button") ?? []);
+}
+
+function moveFocus(offset: number): void {
+  const buttons = navButtons();
+  if (buttons.length === 0) return;
+  const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  const next = current < 0 ? (offset < 0 ? buttons.length - 1 : 0) : (current + offset + buttons.length) % buttons.length;
+  buttons[next]?.focus();
+}
+
+function onSidebarKeydown(event: KeyboardEvent): void {
+  if (event.key === "Escape") {
+    if (isNarrow.value && props.isOpen) {
+      event.preventDefault();
+      emit("close");
+    }
+    return;
+  }
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    moveFocus(1);
+  } else if (event.key === "ArrowUp") {
+    event.preventDefault();
+    moveFocus(-1);
+  } else if (event.key === "Home") {
+    event.preventDefault();
+    navButtons()[0]?.focus();
+  } else if (event.key === "End") {
+    event.preventDefault();
+    const buttons = navButtons();
+    buttons[buttons.length - 1]?.focus();
+  }
+}
+
+watch(() => props.isOpen, async (open) => {
+  if (!open || !isNarrow.value) return;
+  await nextTick();
+  const buttons = navButtons();
+  const current = buttons.find((button) => button.getAttribute("aria-current") === "page");
+  (current ?? buttons[0])?.focus();
+});
 
 const monitorTabs = computed(() =>
   tabs.filter((tab) =>
@@ -47,7 +102,12 @@ const systemTabs = computed(() => tabs.filter((tab) => ["rules", "data-sources",
 </script>
 
 <template>
-  <aside :class="['sidebar', { 'sidebar-open': isOpen }]">
+  <aside
+    ref="sidebarEl"
+    :class="['sidebar', { 'sidebar-open': isOpen }]"
+    :inert="isNarrow && !isOpen"
+    @keydown="onSidebarKeydown"
+  >
     <div class="brand">
       <div class="brand-mark">
         <Database :size="20" />

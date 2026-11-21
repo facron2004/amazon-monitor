@@ -6,6 +6,7 @@ import type { AiAgentOutput, AiAgentType, AiRecommendedAction } from "@amazon-mo
 import { useTaskStore } from "../stores/tasks";
 import { useWriteAccess } from "../composables/useWriteAccess";
 import { buildAgentActionTask } from "../utils/agent-action-task";
+import { claimInFlight } from "./agent-action-task-guard";
 
 const props = defineProps<{
   runId: number;
@@ -23,7 +24,7 @@ const { canWrite } = useWriteAccess("manage_workflow");
 const creating = ref(false);
 
 async function createTask(): Promise<void> {
-  creating.value = true;
+  if (!claimInFlight(creating)) return;
   try {
     const task = await tasks.createTask(buildAgentActionTask(props));
     emit("created", task.id);
@@ -37,8 +38,16 @@ async function createTask(): Promise<void> {
 </script>
 
 <template>
-  <ElButton v-if="canWrite" size="small" :loading="creating" @click="createTask">
-    <template #icon><ClipboardPlus :size="13" /></template>
+  <ElButton
+    v-if="canWrite"
+    size="small"
+    :loading="creating"
+    :disabled="creating"
+    :aria-busy="creating"
+    aria-label="转任务"
+    @click="createTask"
+  >
+    <template #icon><ClipboardPlus :size="13" aria-hidden="true" /></template>
     转任务
   </ElButton>
 </template>

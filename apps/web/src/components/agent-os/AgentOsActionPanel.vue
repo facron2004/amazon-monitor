@@ -179,22 +179,22 @@ async function confirmExecute(action: AgentOsActionProposal): Promise<void> {
 .agent-os-actions__readonly { align-items: center; display: flex; }
 .agent-os-actions__header { gap: 14px; justify-content: space-between; }
 .agent-os-actions__header h3 { margin: 3px 0 0; }
-.agent-os-actions__header p:last-child { color: #64748b; font-size: 12px; margin: 6px 0 0; }
-.agent-os-actions__error { color: #b45309; font-size: 12px; gap: 6px; margin: 0; }
-.agent-os-actions__readonly { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 7px; color: #64748b; font-size: 12px; gap: 6px; margin: 0; padding: 8px 10px; }
+.agent-os-actions__header p:last-child { color: var(--apple-label-tertiary); font-size: 12px; margin: 6px 0 0; }
+.agent-os-actions__error { color: var(--apple-orange-text); font-size: 12px; gap: 6px; margin: 0; }
+.agent-os-actions__readonly { background: var(--apple-canvas-sunken); border: 1px solid var(--apple-separator); border-radius: 7px; color: var(--apple-label-tertiary); font-size: 12px; gap: 6px; margin: 0; padding: 8px 10px; }
 .agent-os-actions__loading,
-.agent-os-actions__empty { color: #64748b; font-size: 12px; margin: 0; }
+.agent-os-actions__empty { color: var(--apple-label-tertiary); font-size: 12px; margin: 0; }
 .agent-os-actions__list { display: grid; gap: 10px; list-style: none; margin: 0; padding: 0; }
-.agent-os-action { border: 1px solid #e2e8f0; border-radius: 9px; min-width: 0; padding: 12px; }
+.agent-os-action { border: 1px solid var(--apple-separator); border-radius: 9px; min-width: 0; padding: 12px; }
 .agent-os-action__topline { gap: 10px; justify-content: space-between; }
-.agent-os-action__topline strong { color: #0f172a; font-size: 13px; }
-.agent-os-action__topline span { color: #64748b; font-size: 11px; }
+.agent-os-action__topline strong { color: var(--apple-label); font-size: 13px; }
+.agent-os-action__topline span { color: var(--apple-label-tertiary); font-size: 11px; }
 .agent-os-action__tags { flex: 0 0 auto; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
-.agent-os-action__reason { color: #334155; font-size: 12px; line-height: 1.5; margin: 9px 0 0; overflow-wrap: anywhere; }
-.agent-os-action__facts { color: #64748b; display: flex; flex-wrap: wrap; font-size: 11px; gap: 6px 14px; margin-top: 8px; }
+.agent-os-action__reason { color: var(--apple-label-secondary); font-size: 12px; line-height: 1.5; margin: 9px 0 0; overflow-wrap: anywhere; }
+.agent-os-action__facts { color: var(--apple-label-tertiary); display: flex; flex-wrap: wrap; font-size: 11px; gap: 6px 14px; margin-top: 8px; }
 .agent-os-action__controls { flex-wrap: wrap; gap: 7px; margin-top: 11px; }
-.agent-os-action__guard { color: #64748b; font-size: 11px; margin-left: 2px; }
-.agent-os-action__execution { background: #f8fafc; border-radius: 6px; color: #475569; display: grid; font-size: 11px; gap: 3px; margin-top: 10px; overflow-wrap: anywhere; padding: 7px 8px; }
+.agent-os-action__guard { color: var(--apple-label-tertiary); font-size: 11px; margin-left: 2px; }
+.agent-os-action__execution { background: var(--apple-canvas-sunken); border-radius: 6px; color: var(--apple-label-secondary); display: grid; font-size: 11px; gap: 3px; margin-top: 10px; overflow-wrap: anywhere; padding: 7px 8px; }
 @media (max-width: 640px) {
   .agent-os-actions__header,
   .agent-os-action__topline { align-items: flex-start; flex-direction: column; }

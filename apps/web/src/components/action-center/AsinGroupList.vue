@@ -99,8 +99,8 @@ function toggleExpand(asin: string): void {
 
 <style scoped>
 .asin-list-panel {
-  background: #ffffff;
-  border: 1px solid #d9e2ec;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: flex;
   flex-direction: column;
@@ -115,13 +115,13 @@ function toggleExpand(asin: string): void {
 }
 
 .panel-title span {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: block;
   font-size: 12px;
 }
 
 .panel-title h3 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 18px;
   line-height: 1.2;
   margin: 3px 0 0;
@@ -135,8 +135,8 @@ function toggleExpand(asin: string): void {
 
 .asin-summary-strip section {
   align-items: center;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 9px;
@@ -146,20 +146,20 @@ function toggleExpand(asin: string): void {
 }
 
 .asin-summary-strip svg {
-  color: #64748b;
+  color: var(--apple-label-secondary);
 }
 
 .asin-summary-strip :deep(.el-statistic__head),
 .summary-pair > span,
 .summary-progress small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   margin-bottom: 2px;
 }
 
 .asin-summary-strip :deep(.el-statistic__content),
 .summary-progress strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 20px;
   font-weight: 800;
   line-height: 1;
@@ -185,7 +185,7 @@ function toggleExpand(asin: string): void {
 }
 
 .summary-progress :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 
 .asin-list {
@@ -195,9 +195,9 @@ function toggleExpand(asin: string): void {
 
 .empty-copy {
   align-items: center;
-  background: #f8fafc;
+  background: var(--apple-canvas-sunken);
   border-radius: 8px;
-  color: #475569;
+  color: var(--apple-label-secondary);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -210,7 +210,7 @@ function toggleExpand(asin: string): void {
 }
 
 .empty-copy small {
-  color: #94a3b8;
+  color: var(--apple-label-tertiary);
   display: inline-flex;
   gap: 4px;
 }

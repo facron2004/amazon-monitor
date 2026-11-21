@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS own_product_reviews (
 );
 CREATE INDEX IF NOT EXISTS idx_own_product_reviews_product_date ON own_product_reviews(product_id, review_date DESC);
 CREATE INDEX IF NOT EXISTS idx_own_product_reviews_sentiment ON own_product_reviews(sentiment, review_date DESC);
+-- Windowed VOC list queries filter by review_date and then by product_id.
+CREATE INDEX IF NOT EXISTS idx_own_product_reviews_date_product ON own_product_reviews(review_date, product_id);
 
 -- 每个产品的 Review VOC 采集状态：新鲜度跳过（减少重复访问）与逐产品封锁冷却都依赖这张表。
 CREATE TABLE IF NOT EXISTS own_product_review_sync (

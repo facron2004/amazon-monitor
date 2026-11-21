@@ -38,6 +38,9 @@
 - **防抖**：`useAppViewEffects.ts` 使用 `@vueuse/core` 的 `watchDebounced`
 - **组件加载**：View 级组件使用 `defineAsyncComponent`
 - **Props 传递**：避免超过 2 层 props drilling，子面板直接用 store
+- **设计令牌**：`apps/web/src/styles/tokens.css` 是唯一真源（main.ts 最先加载），其他样式文件不得声明 `:root` 自定义属性
+- **密度尺度**：表格行高 28px / 面板 12px 14px / 圆角 6·8·10·12；用 `.ap-*` 原语类而不是新写尺寸
+- **色值闸门**：`npm run verify:web-tokens` 会拦截新增的硬编码色值，新样式一律用 `var(--apple-*)`
 
 ## 架构规则
 

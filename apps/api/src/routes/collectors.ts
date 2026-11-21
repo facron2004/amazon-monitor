@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type SpawnOptions } from "node:child_process";
 import { kill } from "node:process";
 import type { Express, Request, RequestHandler } from "express";
 import type { CollectJob, SessionContext } from "@amazon-monitor/shared";
@@ -16,6 +16,25 @@ import {
 
 interface CollectorRouteOptions {
   collectLimiter?: RequestHandler;
+}
+
+/**
+ * Options for the detached worker process.
+ *
+ * On Windows the worker is launched through cmd.exe (npm is a .cmd shim).
+ * Without CREATE_NO_WINDOW - which is what `windowsHide` maps to - that
+ * cmd.exe opens a black console window, and because the worker stays
+ * detached it keeps that window open for the whole worker lifetime.
+ * Every worker restart therefore flashed a console in front of the user.
+ */
+export function workerSpawnOptions(): SpawnOptions {
+  return {
+    cwd: process.cwd(),
+    detached: true,
+    stdio: "ignore",
+    shell: true,
+    windowsHide: true
+  };
 }
 
 function requireSessionContext(request: Request): SessionContext {
@@ -126,12 +145,7 @@ export function registerCollectorRoutes(
       killWorkerProcessSync(status.pid);
     }
 
-    const child = spawn("npm", ["run", "worker"], {
-      cwd: process.cwd(),
-      detached: true,
-      stdio: "ignore",
-      shell: true
-    });
+    const child = spawn("npm", ["run", "worker"], workerSpawnOptions());
     child.unref();
     lastWorkerProcess = child;
     response.status(202).json({ started: true, pid: child.pid ?? null });

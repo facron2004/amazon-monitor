@@ -79,8 +79,8 @@ function onSelect(entry: AsinLeaderboardEntry): void {
 
 <style scoped>
 .leaderboard-panel {
-  background: #ffffff;
-  border: 1px solid #d9e2ec;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 12px;
@@ -97,12 +97,12 @@ function onSelect(entry: AsinLeaderboardEntry): void {
 .leaderboard-head span,
 .leaderboard-head small,
 .board-empty {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .leaderboard-head h3 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 16px;
   margin: 3px 0 0;
 }
@@ -114,8 +114,8 @@ function onSelect(entry: AsinLeaderboardEntry): void {
 }
 
 .board-card {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 8px;
@@ -124,28 +124,28 @@ function onSelect(entry: AsinLeaderboardEntry): void {
 }
 
 .board-card.is-opportunity {
-  border-color: #bbf7d0;
-  background: linear-gradient(180deg, #f0fdf4 0%, #f8fafc 70%);
+  border-color: var(--apple-green-tint);
+  background: linear-gradient(180deg, var(--apple-green-tint) 0%, var(--apple-canvas-sunken) 70%);
 }
 
 .board-card.is-risk {
-  border-color: #fecaca;
-  background: linear-gradient(180deg, #fef2f2 0%, #f8fafc 70%);
+  border-color: var(--apple-red-tint);
+  background: linear-gradient(180deg, var(--apple-red-tint) 0%, var(--apple-canvas-sunken) 70%);
 }
 
 .board-card.is-breakout {
-  border-color: #fde68a;
-  background: linear-gradient(180deg, #fffbeb 0%, #f8fafc 70%);
+  border-color: var(--apple-orange-tint);
+  background: linear-gradient(180deg, var(--apple-orange-tint) 0%, var(--apple-canvas-sunken) 70%);
 }
 
 .board-card.is-promo {
-  border-color: #c7d2fe;
-  background: linear-gradient(180deg, #eef2ff 0%, #f8fafc 70%);
+  border-color: var(--apple-blue-tint-strong);
+  background: linear-gradient(180deg, var(--apple-blue-tint) 0%, var(--apple-canvas-sunken) 70%);
 }
 
 .board-title {
   align-items: center;
-  color: #0f172a;
+  color: var(--apple-label);
   display: flex;
   gap: 6px;
 }
@@ -165,8 +165,8 @@ function onSelect(entry: AsinLeaderboardEntry): void {
 
 .board-row {
   align-items: center;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   color: inherit;
   cursor: pointer;
@@ -179,11 +179,11 @@ function onSelect(entry: AsinLeaderboardEntry): void {
 }
 
 .board-row:hover {
-  border-color: #94a3b8;
+  border-color: var(--apple-label-tertiary);
 }
 
 .rank {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   font-weight: 700;
   min-width: 1.2em;
@@ -196,7 +196,7 @@ function onSelect(entry: AsinLeaderboardEntry): void {
 }
 
 .meta strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 12px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -204,7 +204,7 @@ function onSelect(entry: AsinLeaderboardEntry): void {
 }
 
 .meta small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -212,7 +212,7 @@ function onSelect(entry: AsinLeaderboardEntry): void {
 }
 
 .score {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 14px;
   font-weight: 800;
 }

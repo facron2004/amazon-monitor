@@ -13,7 +13,8 @@ import {
   buildReviewVocSummary,
   inferReviewSentiment,
   normalizeReviewTopics,
-  reviewVocWindowDays
+  reviewVocWindowDays,
+  type ReviewVocWindowStats
 } from "../services/review-voc-service.js";
 import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, type WhereBuilder } from "./sql-utils.js";
 import type { Store } from "./types.js";
@@ -116,12 +117,11 @@ export function createReviewVocStore(db: DatabaseSync): ReviewVocStoreMethods {
     getReviewVocSummary(productId, filter = {}) {
       const product = getProductRow(db, productId, filter.orgId);
       if (!product) return null;
-      return summarizeProduct(db, product, filter);
+      return summarizeProducts(db, [product], filter)[0] ?? null;
     },
 
     listReviewVocSummaries(filter = {}) {
-      const rows = listProductRows(db, filter);
-      return rows.map((row) => summarizeProduct(db, row, filter));
+      return summarizeProducts(db, listProductRows(db, filter), filter);
     },
 
     getProductReviewSyncState(productId, orgId) {
@@ -234,35 +234,190 @@ function pickPatch(next: string | null | undefined, stored: string | null): stri
   return next === undefined ? stored : next;
 }
 
-function summarizeProduct(db: DatabaseSync, product: ReviewProductRow, filter: ReviewVocListFilter): ReviewVocSummary {
-  const reviews = listReviewRows(db, {
-    productId: product.product_id,
-    date: filter.date,
-    startDate: filter.startDate,
-    endDate: filter.endDate,
-    limit: 200
-  }).map(mapProductReview);
-  return buildReviewVocSummary({
-    product: {
-      productId: product.product_id,
-      orgId: product.org_id,
-      sku: product.sku,
-      asin: product.asin,
-      marketplace: product.marketplace,
-      brand: product.brand,
-      productTitle: product.product_title
-    },
-    reviews,
-    date: filter.date ?? filter.endDate,
-    freshness: resolveFreshness(product, reviews[0])
+const RECENT_REVIEW_LIMIT = 10;
+const TOPIC_LIMIT = 8;
+const TOPIC_SAMPLE_LIMIT = 3;
+
+interface WindowCountRow {
+  product_id: number;
+  review_count: number;
+  negative_count: number;
+  neutral_count: number;
+  positive_count: number;
+  rating_sum: number;
+}
+
+interface WindowTopicRow {
+  product_id: number;
+  topic: string;
+  mention_count: number;
+  negative_count: number;
+  sample_review_ids: string | null;
+}
+
+/**
+ * One pass over the window for every product on the page. Counts, averages,
+ * and topics cover the whole window; only the displayed recent reviews are
+ * capped. `q` matches product fields or review text inside the same window.
+ */
+function summarizeProducts(db: DatabaseSync, products: ReviewProductRow[], filter: ReviewVocListFilter): ReviewVocSummary[] {
+  if (products.length === 0) return [];
+  const productIds = products.map((product) => product.product_id);
+  const counts = loadWindowCounts(db, productIds, filter);
+  const topics = loadWindowTopics(db, productIds, filter);
+  const recent = loadRecentReviews(db, productIds, filter);
+  const date = filter.date ?? filter.endDate;
+  return products.map((product) => {
+    const count = counts.get(product.product_id);
+    const latest = recent.get(product.product_id)?.[0];
+    const windowStats: ReviewVocWindowStats = {
+      reviewCount: count?.review_count ?? 0,
+      negativeCount: count?.negative_count ?? 0,
+      neutralCount: count?.neutral_count ?? 0,
+      positiveCount: count?.positive_count ?? 0,
+      ratingSum: count?.rating_sum ?? 0,
+      topTopics: topics.get(product.product_id) ?? [],
+      recentReviews: recent.get(product.product_id) ?? []
+    };
+    return buildReviewVocSummary({
+      product: {
+        productId: product.product_id,
+        orgId: product.org_id,
+        sku: product.sku,
+        asin: product.asin,
+        marketplace: product.marketplace,
+        brand: product.brand,
+        productTitle: product.product_title
+      },
+      windowStats,
+      date,
+      freshness: resolveFreshness(product, latest)
+    });
   });
+}
+
+function loadWindowCounts(
+  db: DatabaseSync,
+  productIds: number[],
+  filter: ReviewVocListFilter
+): Map<number, WindowCountRow> {
+  const range = reviewDateRange(filter);
+  const scope = productIdScope(productIds);
+  const { sql, params } = buildWhere(scope, range);
+  const rows = db.prepare(
+    `SELECT r.product_id,
+      COUNT(*) AS review_count,
+      SUM(CASE WHEN r.sentiment = 'negative' THEN 1 ELSE 0 END) AS negative_count,
+      SUM(CASE WHEN r.sentiment = 'neutral' THEN 1 ELSE 0 END) AS neutral_count,
+      SUM(CASE WHEN r.sentiment = 'positive' THEN 1 ELSE 0 END) AS positive_count,
+      COALESCE(SUM(r.rating), 0) AS rating_sum
+     FROM own_product_reviews r
+     ${sql}
+     GROUP BY r.product_id`
+  ).all(...params) as unknown as WindowCountRow[];
+  return new Map(rows.map((row) => [row.product_id, row]));
+}
+
+function loadWindowTopics(
+  db: DatabaseSync,
+  productIds: number[],
+  filter: ReviewVocListFilter
+): Map<number, ReviewVocWindowStats["topTopics"]> {
+  const range = reviewDateRange(filter);
+  const sampleRange = reviewDateRange(filter, "sample");
+  const scope = productIdScope(productIds);
+  const { sql, params } = buildWhere(scope, { clause: "json_valid(r.topics_json)" }, range);
+  const rows = db.prepare(
+    `SELECT product_id, topic, mention_count, negative_count, sample_review_ids
+     FROM (
+       SELECT r.product_id,
+         je.value AS topic,
+         COUNT(*) AS mention_count,
+         SUM(CASE WHEN r.sentiment = 'negative' THEN 1 ELSE 0 END) AS negative_count,
+         (
+           SELECT GROUP_CONCAT(sample.id, ',')
+           FROM (
+             SELECT sample.id
+             FROM own_product_reviews sample, json_each(sample.topics_json) sample_topic
+             WHERE sample.product_id = r.product_id
+               AND sample_topic.value = je.value
+               AND json_valid(sample.topics_json)
+               ${sampleRange ? `AND ${sampleRange.clause}` : ""}
+             ORDER BY sample.review_date DESC, sample.id DESC
+             LIMIT ${TOPIC_SAMPLE_LIMIT}
+           ) sample
+         ) AS sample_review_ids,
+         ROW_NUMBER() OVER (
+           PARTITION BY r.product_id
+           ORDER BY SUM(CASE WHEN r.sentiment = 'negative' THEN 1 ELSE 0 END) DESC, COUNT(*) DESC, je.value ASC
+         ) AS topic_rank
+       FROM own_product_reviews r, json_each(r.topics_json) je
+       ${sql}
+       GROUP BY r.product_id, je.value
+     )
+     WHERE topic_rank <= ?
+     ORDER BY product_id, topic_rank`
+  ).all(...(sampleRange?.params ?? []), ...params, TOPIC_LIMIT) as unknown as WindowTopicRow[];
+  const topics = new Map<number, ReviewVocWindowStats["topTopics"]>();
+  for (const row of rows) {
+    const topic = typeof row.topic === "string" ? row.topic : "";
+    if (!topic) continue;
+    const bucket = topics.get(row.product_id) ?? [];
+    bucket.push({
+      topic,
+      mentionCount: row.mention_count,
+      negativeCount: row.negative_count,
+      sampleReviewIds: parseIdList(row.sample_review_ids).slice(0, TOPIC_SAMPLE_LIMIT)
+    });
+    topics.set(row.product_id, bucket);
+  }
+  return topics;
+}
+
+function loadRecentReviews(
+  db: DatabaseSync,
+  productIds: number[],
+  filter: ReviewVocListFilter
+): Map<number, ProductReview[]> {
+  const windowFilter = buildWhere(productIdScope(productIds), reviewDateRange(filter));
+  const rows = db.prepare(
+    `SELECT ranked.id, ranked.product_id, ranked.review_date, ranked.external_review_id, ranked.rating,
+       ranked.title, ranked.body, ranked.reviewer_name, ranked.variant, ranked.verified_purchase,
+       ranked.helpful_votes, ranked.sentiment, ranked.topics_json, ranked.data_source,
+       ranked.last_synced_at, ranked.sync_status, ranked.sync_error, ranked.created_at
+     FROM (
+       SELECT r.*,
+         ROW_NUMBER() OVER (
+           PARTITION BY r.product_id
+           ORDER BY r.review_date DESC, r.id DESC
+         ) AS review_rank
+       FROM own_product_reviews r
+       ${windowFilter.sql}
+     ) ranked
+     WHERE ranked.review_rank <= ?
+     ORDER BY ranked.review_date DESC, ranked.id DESC`
+  ).all(...windowFilter.params, RECENT_REVIEW_LIMIT) as unknown as ProductReviewRow[];
+  const reviews = new Map<number, ProductReview[]>();
+  for (const row of rows) {
+    const bucket = reviews.get(row.product_id) ?? [];
+    bucket.push(mapProductReview(row));
+    reviews.set(row.product_id, bucket);
+  }
+  return reviews;
+}
+
+function productIdScope(productIds: number[], column = "r.product_id"): WhereBuilder {
+  return {
+    clause: `${column} IN (${productIds.map(() => "?").join(", ")})`,
+    params: productIds
+  };
 }
 
 function listProductRows(db: DatabaseSync, filter: ReviewVocListFilter): ReviewProductRow[] {
   const { sql, params } = buildWhere(
     whereEq("p.org_id", filter.orgId),
     whereEq("p.id", filter.productId),
-    productQWhere(filter.q)
+    summaryQWhere(filter)
   );
   const limit = clampLimit(filter.limit ?? 100);
   const offset = clampOffset(filter.offset);
@@ -308,33 +463,48 @@ function listReviewRows(db: DatabaseSync, filter: ReviewVocListFilter): ProductR
   ).all(...params, limit, offset) as unknown as ProductReviewRow[];
 }
 
-function reviewDateRange(filter: ReviewVocListFilter): WhereBuilder | null {
+function reviewDateRange(filter: ReviewVocListFilter, alias = "r"): WhereBuilder | null {
+  const column = `${alias}.review_date`;
   if (filter.startDate || filter.endDate) {
     const clauses: string[] = [];
     const params: SQLInputValue[] = [];
     if (filter.startDate) {
-      clauses.push("r.review_date >= ?");
+      clauses.push(`${column} >= ?`);
       params.push(filter.startDate);
     }
     if (filter.endDate) {
-      clauses.push("r.review_date <= ?");
+      clauses.push(`${column} <= ?`);
       params.push(filter.endDate);
     }
     return { clause: clauses.join(" AND "), params };
   }
   if (!filter.date) return null;
   return {
-    clause: "r.review_date <= ? AND r.review_date >= date(?, ?)",
+    clause: `${column} <= ? AND ${column} >= date(?, ?)`,
     params: [filter.date, filter.date, `-${reviewVocWindowDays} days`]
   };
 }
 
-function productQWhere(q: string | undefined): WhereBuilder | null {
-  const value = q?.trim().toLowerCase();
+/**
+ * Summary search matches product fields, or review title/body inside the same
+ * date window the summary is computed from. Review-only matches outside that
+ * window stay hidden so the queue does not list an empty VOC card.
+ */
+function summaryQWhere(filter: ReviewVocListFilter): WhereBuilder | null {
+  const value = filter.q?.trim().toLowerCase();
   if (!value) return null;
+  const pattern = `%${value}%`;
+  const range = reviewDateRange(filter);
+  const rangeSql = range ? ` AND ${range.clause}` : "";
   return {
-    clause: "(LOWER(p.sku) LIKE ? OR LOWER(p.asin) LIKE ? OR LOWER(p.title) LIKE ? OR LOWER(COALESCE(p.brand, '')) LIKE ?)",
-    params: [`%${value}%`, `%${value}%`, `%${value}%`, `%${value}%`]
+    clause: `(LOWER(p.sku) LIKE ? OR LOWER(p.asin) LIKE ? OR LOWER(p.title) LIKE ? OR LOWER(COALESCE(p.brand, '')) LIKE ?
+      OR EXISTS (
+        SELECT 1 FROM own_product_reviews r
+        WHERE r.product_id = p.id
+          ${rangeSql}
+          AND (LOWER(r.title) LIKE ? OR LOWER(r.body) LIKE ?)
+      ))`,
+    params: [pattern, pattern, pattern, pattern, ...(range?.params ?? []), pattern, pattern]
   };
 }
 
@@ -398,6 +568,13 @@ function mapSyncStatus(value: string): ProductSyncStatus {
     return value;
   }
   return "manual";
+}
+
+function parseIdList(value: string | null): number[] {
+  if (!value) return [];
+  return value.split(",")
+    .map((item) => Number(item))
+    .filter((item) => Number.isInteger(item));
 }
 
 function parseJsonArray(value: string | null): string[] {

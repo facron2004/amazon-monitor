@@ -97,7 +97,7 @@ function resultTone(result: InsightReviewResult): TagType {
 
 .panel-title {
   align-items: center;
-  color: #0f172a;
+  color: var(--apple-label);
   display: flex;
   font-size: 13px;
   font-weight: 800;
@@ -124,13 +124,13 @@ function resultTone(result: InsightReviewResult): TagType {
 }
 
 .target-cell strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 12px;
 }
 
 .target-cell small,
 .note-text {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   font-size: 12px;
 }
 </style>

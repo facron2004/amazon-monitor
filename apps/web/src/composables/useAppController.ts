@@ -1,4 +1,4 @@
-import { computed, onUnmounted, ref, type Ref } from "vue";
+import { computed, onUnmounted, ref, watch, type Ref } from "vue";
 import { storeToRefs } from "pinia";
 import { isoDate } from "@amazon-monitor/shared";
 import type { CollectionFreshness, InsightEvent, QueueStats, WorkerStatus } from "@amazon-monitor/shared";
@@ -6,7 +6,7 @@ import { categoryApi } from "../api-categories";
 import { collectApi } from "../api-collect";
 import { useCategoryStore } from "../stores/category";
 import { useInsightEventsStore } from "../stores/insightEvents";
-import { loadAppView, clearViewCache, type AppViewLoaders } from "./app-view-loader";
+import { loadAppView, clearViewCache, isAppViewCached, type AppViewLoaders } from "./app-view-loader";
 import { useAuthGuard } from "./useAuthGuard";
 import { useAppViewEffects } from "./useAppViewEffects";
 import { useCategoryIntelligence } from "./useCategoryIntelligence";
@@ -26,13 +26,27 @@ import { useOverviewWorkflowActions } from "./useOverviewWorkflowActions";
 import { useOverviewActivityStore } from "../stores/overviewActivity";
 import { registerSessionBoundaryListener } from "../session-boundary";
 import { createNotificationForm } from "../types/notification";
+import { readTabFromLocation, tabLocationSearch } from "./app-view-location";
+
+function currentTabFromLocation(): TabKey {
+  if (typeof window === "undefined") return "overview";
+  return readTabFromLocation(window.location);
+}
+
+function writeTabToLocation(tab: TabKey): void {
+  if (typeof window === "undefined") return;
+  const search = tabLocationSearch(tab, window.location.search);
+  const next = `${window.location.pathname}${search}`;
+  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (next !== current) window.history.replaceState(window.history.state, "", next);
+}
 
 export function useAppController() {
   const session = useSessionStore();
   const { showToast } = useToast();
   const { setChartElement, renderKeywordChart, resizeKeywordChart, disposeKeywordChart } = useKeywordChart();
 
-  const activeTab = ref<TabKey>("overview");
+  const activeTab = ref<TabKey>(currentTabFromLocation());
   const sidebarOpen = ref(false);
   const date = ref(isoDate());
   const reportPeriod = ref<InsightReportPeriod>("weekly");
@@ -278,7 +292,7 @@ export function useAppController() {
       viewLoading.value = false;
     }
     const tabLoading = loadingMap[activeTab.value];
-    tabLoading.value = true;
+    tabLoading.value = force || !isAppViewCached(activeTab.value, date.value);
     errorMessage.value = "";
     viewErrorMessage.value = "";
 
@@ -401,6 +415,24 @@ export function useAppController() {
 
   async function refreshCollectionStatus() {
     await Promise.all([loadQueueStats(), loadWorkerStatus()]);
+  }
+
+  watch(activeTab, (tab) => {
+    writeTabToLocation(tab);
+  });
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("hashchange", syncTabFromLocation);
+    window.addEventListener("popstate", syncTabFromLocation);
+    onUnmounted(() => {
+      window.removeEventListener("hashchange", syncTabFromLocation);
+      window.removeEventListener("popstate", syncTabFromLocation);
+    });
+  }
+
+  function syncTabFromLocation() {
+    const tab = currentTabFromLocation();
+    if (tab !== activeTab.value) activeTab.value = tab;
   }
 
   function toggleSidebar() {

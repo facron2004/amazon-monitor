@@ -146,8 +146,8 @@ function formatRank(value: number | null | undefined): string {
 <style scoped>
 .action-row {
   align-items: center;
-  background: #f8fafc;
-  border: 1px solid #dbe3ed;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   cursor: pointer;
   display: grid;
@@ -158,12 +158,12 @@ function formatRank(value: number | null | undefined): string {
 }
 
 .action-row:hover {
-  background: #f1f5f9;
+  background: var(--apple-canvas-sunken);
 }
 
 .action-row-selected {
-  background: #e0f2fe;
-  border-color: #7dd3fc;
+  background: var(--apple-blue-tint);
+  border-color: var(--apple-blue-tint);
 }
 
 .action-row :deep(.insight-score-badge) {
@@ -184,10 +184,10 @@ function formatRank(value: number | null | undefined): string {
 
 .row-image {
   align-items: center;
-  background: #f1f5f9;
-  border: 1px solid #dbe3ed;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
-  color: #475569;
+  color: var(--apple-label-secondary);
   display: flex;
   font-size: 16px;
   font-weight: 800;
@@ -218,7 +218,7 @@ function formatRank(value: number | null | undefined): string {
 }
 
 .row-title {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 13px;
   font-weight: 800;
   overflow: hidden;
@@ -227,7 +227,7 @@ function formatRank(value: number | null | undefined): string {
 }
 
 .action-row-main small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -235,7 +235,7 @@ function formatRank(value: number | null | undefined): string {
 }
 
 .row-product-title {
-  color: #334155 !important;
+  color: var(--apple-label-secondary) !important;
   font-weight: 700;
 }
 
@@ -246,8 +246,8 @@ function formatRank(value: number | null | undefined): string {
 }
 
 .row-rank-grid span {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 7px;
   display: grid;
   gap: 2px;
@@ -256,20 +256,20 @@ function formatRank(value: number | null | undefined): string {
 }
 
 .row-rank-grid em {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 10px;
   font-style: normal;
   line-height: 1;
 }
 
 .row-rank-grid strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
 .action-row-main p {
-  color: #475569;
+  color: var(--apple-label-secondary);
   display: -webkit-box;
   font-size: 11px;
   line-height: 1.45;
@@ -280,7 +280,7 @@ function formatRank(value: number | null | undefined): string {
 }
 
 .row-action-copy {
-  color: #0f766e !important;
+  color: var(--apple-blue) !important;
 }
 
 .row-cues {
@@ -302,33 +302,33 @@ function formatRank(value: number | null | undefined): string {
 }
 
 .strategy-chip {
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
-  color: #065f46;
+  background: var(--apple-blue-tint);
+  border: 1px solid var(--apple-blue-tint);
+  color: var(--apple-green-text);
 }
 
 .attribution-chip {
-  background: #eef2ff;
-  border: 1px solid #c7d2fe;
-  color: #3730a3;
+  background: var(--apple-blue-tint);
+  border: 1px solid var(--apple-blue-tint-strong);
+  color: var(--apple-purple);
 }
 
 .review-due-chip {
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  color: #1d4ed8;
+  background: var(--apple-blue-tint);
+  border: 1px solid var(--apple-blue-tint-strong);
+  color: var(--apple-blue);
 }
 
 .review-due-chip-today {
-  background: #fffbeb;
-  border-color: #fde68a;
-  color: #92400e;
+  background: var(--apple-orange-tint);
+  border-color: var(--apple-orange-tint);
+  color: var(--apple-orange-text);
 }
 
 .review-due-chip-overdue {
-  background: #fef2f2;
-  border-color: #fecaca;
-  color: #b91c1c;
+  background: var(--apple-red-tint);
+  border-color: var(--apple-red-tint);
+  color: var(--apple-red-text);
 }
 
 .row-actions {

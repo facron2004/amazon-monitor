@@ -71,6 +71,8 @@ export {
 
 export interface AppStoreHandle {
   store: Store;
+  /** Raw database handle, for modules that work directly on the schema. */
+  db: DatabaseSync;
   checkpoint(): void;
   close(): void;
 }
@@ -83,6 +85,7 @@ export function openAppStoreHandle(dbPath = "data/amazon-monitor.sqlite"): AppSt
   const db = openDatabase(dbPath);
   return {
     store: createStore(db),
+    db,
     checkpoint() {
       db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     },

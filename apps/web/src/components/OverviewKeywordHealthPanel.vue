@@ -24,21 +24,20 @@ const emit = defineEmits<Emits>();
       <p class="panel-caption">把健康度列表改成稳定的信息块，让状态扫描更快，也更适合横向对比。</p>
     </div>
     <div class="table-wrap keyword-table-wrap">
-      <table>
+      <table class="keyword-health-table">
         <thead>
           <tr>
             <th>关键词</th>
-            <th>站点</th>
-            <th>页数</th>
             <th>状态</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="keyword in keywords" :key="keyword.id" @click="emit('select-keyword', keyword.id)">
-            <td>{{ keyword.keyword }}</td>
-            <td>{{ keyword.marketplace }}</td>
-            <td>{{ keyword.crawlPages }}</td>
-            <td>
+            <td class="ap-cell--stack">
+              <strong>{{ keyword.keyword }}</strong>
+              <small>{{ keyword.marketplace }} · {{ keyword.crawlPages }} 页</small>
+            </td>
+            <td class="keyword-health-status">
               <span :class="['status-dot', keyword.todayStatus]">{{ statusText(keyword.todayStatus) }}</span>
             </td>
           </tr>

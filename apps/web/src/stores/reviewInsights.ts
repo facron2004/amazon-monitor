@@ -26,6 +26,10 @@ export const useReviewInsightsStore = defineStore("reviewInsights", () => {
   let analysisSequence = 0;
   let evidenceSequence = 0;
   let scopeSequence = 0;
+  const isoDate = /^\d{4}-\d{2}-\d{2}$/u;
+  function orderedWindow(start: string, end: string): boolean {
+    return Boolean(start) && Boolean(end) && isoDate.test(start) && isoDate.test(end) && start <= end;
+  }
   watch([() => documents.marketplace, () => documents.asin, () => documents.sourceType, () => documents.from, () => documents.to,
     () => documents.corpusRevision, () => session.organization?.id, () => session.user?.id, comparisonFrom, comparisonTo, maxRating], () => {
     analysisSequence += 1; evidenceSequence += 1; scopeSequence += 1;
@@ -39,8 +43,11 @@ export const useReviewInsightsStore = defineStore("reviewInsights", () => {
     analyzing.value = true; error.value = null; result.value = null;
     try {
       if (Boolean(comparisonFrom.value) !== Boolean(comparisonTo.value)) throw new Error("请完整填写比较期的起止日期，或同时留空。");
+      if ((comparisonFrom.value || comparisonTo.value) && !orderedWindow(comparisonFrom.value, comparisonTo.value)) throw new Error("比较期开始日期不能晚于结束日期。");
+      if ((documents.from || documents.to) && !orderedWindow(documents.from, documents.to)) throw new Error("评论日期须同时填写，且开始日期不能晚于结束日期。");
       const to = documents.to || new Date().toISOString().slice(0, 10);
-      const from = documents.from || new Date(Date.parse(to) - 6 * 86_400_000).toISOString().slice(0, 10);
+      const from = documents.from || new Date(Date.parse(`${to}T00:00:00.000Z`) - 6 * 86_400_000).toISOString().slice(0, 10);
+      if (comparisonTo.value && !(comparisonTo.value < from)) throw new Error("比较期必须早于本期，且不能与本期重叠。");
       const response = await reviewInsightsApi.analyze({ marketplace: documents.marketplace, asins: [documents.asin.trim().toUpperCase()],
         sourceType: documents.sourceType, from, to, ...(maxRating.value === null ? {} : { maxRating: maxRating.value }),
         ...(comparisonFrom.value && comparisonTo.value ? { comparison: { from: comparisonFrom.value, to: comparisonTo.value } } : {}) });
@@ -66,19 +73,20 @@ export const useReviewInsightsStore = defineStore("reviewInsights", () => {
 
   async function saveAnnotation(): Promise<void> {
     const document = manualDocument.value;
-    if (!document || saving.value) return;
+    const quote = manualQuote.value.trim();
+    if (!document || saving.value || !quote) return;
     const sequence = scopeSequence;
     saving.value = true; error.value = null; saveMessage.value = null;
     try {
       const annotation = await reviewInsightsApi.annotate(document.id, { documentContentHash: document.contentHash,
-        issueCode: manualIssue.value, polarity: manualPolarity.value, evidenceQuote: manualQuote.value, confidence: null });
+        issueCode: manualIssue.value, polarity: manualPolarity.value, evidenceQuote: quote, confidence: null });
       if (sequence === scopeSequence) {
         analysisSequence += 1; analyzing.value = false; result.value = null; manualDocument.value = null;
         saveMessage.value = `人审标注已保存（版本 ${annotation.revision}）；请重新分析查看统计。`;
         await loadAnnotation(annotation.id);
       }
     } catch (cause) { if (sequence === scopeSequence) error.value = cause instanceof Error ? cause.message : "人审标注保存失败"; }
-    finally { saving.value = false; }
+    finally { if (sequence === scopeSequence) saving.value = false; }
   }
 
   async function investigateWithAgent(): Promise<void> {

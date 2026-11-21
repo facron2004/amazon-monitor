@@ -219,12 +219,12 @@ function handleLaneSelect(eventKey: string): void {
 .category-view {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--density-panel-gap);
 }
 
 .category-view-lanes {
   display: grid;
-  gap: 12px;
+  gap: var(--density-panel-gap);
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 

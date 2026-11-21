@@ -110,7 +110,7 @@ function includeSelected(values: string[], selected: string): string[] {
 <style scoped>
 .top-actions-filters {
   align-items: end;
-  background: #f5f5f7;
+  background: var(--apple-canvas);
   border-bottom: 1px solid rgba(0, 0, 0, 0.06);
   border-top: 1px solid rgba(0, 0, 0, 0.06);
   display: grid;
@@ -123,7 +123,7 @@ function includeSelected(values: string[], selected: string): string[] {
 .top-actions-filter-title {
   align-items: center;
   align-self: center;
-  color: #515154;
+  color: var(--apple-label-secondary);
   display: flex;
   font-size: 12px;
   font-weight: 650;
@@ -134,7 +134,7 @@ function includeSelected(values: string[], selected: string): string[] {
 
 .top-actions-filter-title strong {
   align-items: center;
-  background: #0071e3;
+  background: var(--apple-blue);
   border-radius: 999px;
   color: #ffffff;
   display: inline-flex;
@@ -152,7 +152,7 @@ label {
 }
 
 label > span {
-  color: #86868b;
+  color: var(--apple-label-tertiary);
   font-size: 10px;
   font-weight: 650;
 }
@@ -161,8 +161,8 @@ select {
   appearance: none;
   background-color: #ffffff;
   background-image:
-    linear-gradient(45deg, transparent 50%, #6e6e73 50%),
-    linear-gradient(135deg, #6e6e73 50%, transparent 50%);
+    linear-gradient(45deg, transparent 50%, var(--apple-label-secondary) 50%),
+    linear-gradient(135deg, var(--apple-label-secondary) 50%, transparent 50%);
   background-position:
     calc(100% - 13px) 50%,
     calc(100% - 9px) 50%;
@@ -170,7 +170,7 @@ select {
   background-size: 4px 4px, 4px 4px;
   border: 1px solid rgba(0, 0, 0, 0.12);
   border-radius: 7px;
-  color: #1d1d1f;
+  color: var(--apple-label);
   font: inherit;
   font-size: 12px;
   height: 32px;
@@ -196,7 +196,7 @@ select:disabled {
   background: #ffffff;
   border: 1px solid rgba(0, 0, 0, 0.12);
   border-radius: 7px;
-  color: #515154;
+  color: var(--apple-label-secondary);
   display: inline-flex;
   height: 32px;
   justify-content: center;
@@ -206,7 +206,7 @@ select:disabled {
 
 .top-actions-filter-reset:hover:not(:disabled) {
   border-color: rgba(0, 113, 227, 0.4);
-  color: #0071e3;
+  color: var(--apple-blue);
 }
 
 .top-actions-filter-reset:disabled {

@@ -33,6 +33,7 @@ const pollingTimer = ref<number | null>(null);
 const commandInput = ref<HTMLInputElement | null>(null);
 const commandQuery = ref("");
 const commandOpen = ref(false);
+const commandActiveIndex = ref(0);
 const filteredTabs = computed(() => {
   const query = commandQuery.value.trim().toLocaleLowerCase();
   if (!query) return tabs.slice(0, 6);
@@ -64,6 +65,19 @@ function navigateTo(tab: TabKey) {
   emit("navigate", tab);
   commandQuery.value = "";
   commandOpen.value = false;
+  commandActiveIndex.value = 0;
+}
+
+function moveCommand(offset: number) {
+  const count = filteredTabs.value.length;
+  if (count === 0) return;
+  commandOpen.value = true;
+  commandActiveIndex.value = (commandActiveIndex.value + offset + count) % count;
+}
+
+function activateCommand() {
+  const tab = filteredTabs.value[commandActiveIndex.value];
+  if (tab) navigateTo(tab.key);
 }
 
 function closeCommandMenu() {
@@ -172,6 +186,23 @@ const workerIndicator = computed(() => {
       </span>
       <span class="topbar-divider" aria-hidden="true"></span>
       <h1>{{ activeTabLabel }}</h1>
+      <div class="topbar-health-row">
+        <FreshnessBadge :freshness="freshness" />
+        <span v-if="queueSummary" :class="queueBadgeClass" :title="queueSummary">
+          <Activity :size="13" />
+          <span>{{ queueSummary }}</span>
+        </span>
+        <button
+          v-if="workerIndicator"
+          :class="workerIndicator.className"
+          type="button"
+          :title="workerIndicator.tooltip"
+          @click="workerIndicator.label === 'Worker 离线' ? emit('restart-worker') : undefined"
+        >
+          <span class="worker-dot-pulse" aria-hidden="true"></span>
+          <span>{{ workerIndicator.label }}</span>
+        </button>
+      </div>
     </div>
 
     <div class="global-command">
@@ -183,19 +214,30 @@ const workerIndicator = computed(() => {
         placeholder="搜索页面、功能或工作流"
         aria-label="全局页面搜索"
         aria-controls="global-command-results"
+        aria-autocomplete="list"
+        role="combobox"
         :aria-expanded="commandOpen"
+        :aria-activedescendant="commandOpen && filteredTabs[commandActiveIndex] ? `command-${filteredTabs[commandActiveIndex].key}` : undefined"
         @focus="commandOpen = true"
         @blur="closeCommandMenu"
-        @keydown.esc="commandOpen = false"
+        @input="commandActiveIndex = 0"
+        @keydown.esc.prevent="commandOpen = false"
+        @keydown.down.prevent="moveCommand(1)"
+        @keydown.up.prevent="moveCommand(-1)"
+        @keydown.enter.prevent="activateCommand"
       />
       <kbd>Ctrl K</kbd>
       <div v-if="commandOpen && filteredTabs.length" id="global-command-results" class="global-command-results" role="listbox">
         <button
-          v-for="tab in filteredTabs"
+          v-for="(tab, index) in filteredTabs"
+          :id="`command-${tab.key}`"
           :key="tab.key"
           type="button"
           role="option"
+          :aria-selected="index === commandActiveIndex"
+          :class="{ 'is-active': index === commandActiveIndex }"
           @mousedown.prevent="navigateTo(tab.key)"
+          @mousemove="commandActiveIndex = index"
         >
           <component :is="tab.icon" :size="16" />
           <span>{{ tab.label }}</span>
@@ -224,22 +266,5 @@ const workerIndicator = computed(() => {
       <span :class="['topbar-ready', { 'is-live': topbarStatus.isLive }]">{{ topbarStatus.label }}</span>
     </div>
 
-    <div class="topbar-health-row">
-      <FreshnessBadge :freshness="freshness" />
-      <span v-if="queueSummary" :class="queueBadgeClass" :title="queueSummary">
-        <Activity :size="14" />
-        <span>{{ queueSummary }}</span>
-      </span>
-      <button
-        v-if="workerIndicator"
-        :class="workerIndicator.className"
-        type="button"
-        :title="workerIndicator.tooltip"
-        @click="workerIndicator.label === 'Worker 离线' ? emit('restart-worker') : undefined"
-      >
-        <span class="worker-dot-pulse" aria-hidden="true"></span>
-        <span>{{ workerIndicator.label }}</span>
-      </button>
-    </div>
   </header>
 </template>

@@ -138,8 +138,8 @@ function isReviewOutcomeRow(row: unknown): row is ReviewOutcomeRow {
 
 <style scoped>
 .review-outcome-panel {
-  background: #ffffff;
-  border: 1px solid #d9e2ec;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 12px;
@@ -167,7 +167,7 @@ function isReviewOutcomeRow(row: unknown): row is ReviewOutcomeRow {
 }
 
 .review-outcome-title svg {
-  color: #7c3aed;
+  color: var(--apple-purple);
   flex: 0 0 auto;
 }
 
@@ -175,12 +175,12 @@ function isReviewOutcomeRow(row: unknown): row is ReviewOutcomeRow {
 .review-outcome-card span,
 .review-outcome-card small,
 .outcome-cell small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .review-outcome-title strong {
-  color: #0f172a;
+  color: var(--apple-label);
   display: block;
   font-size: 15px;
   margin-top: 2px;
@@ -200,8 +200,8 @@ function isReviewOutcomeRow(row: unknown): row is ReviewOutcomeRow {
 
 .review-outcome-kpis :deep(.el-statistic),
 .review-outcome-card {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   min-width: 0;
   padding: 9px 10px;
@@ -213,13 +213,13 @@ function isReviewOutcomeRow(row: unknown): row is ReviewOutcomeRow {
 }
 
 .review-outcome-kpis :deep(.el-statistic__head) {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .review-outcome-kpis :deep(.el-statistic__content),
 .review-outcome-card strong {
-  color: #0f172a;
+  color: var(--apple-label);
   display: block;
   font-size: 20px;
   font-weight: 800;
@@ -245,7 +245,7 @@ function isReviewOutcomeRow(row: unknown): row is ReviewOutcomeRow {
 }
 
 .share-cell strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-variant-numeric: tabular-nums;
 }
 
@@ -261,7 +261,7 @@ function isReviewOutcomeRow(row: unknown): row is ReviewOutcomeRow {
 }
 
 .review-outcome-panel :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 
 .review-outcome-panel :deep(.el-table) {
@@ -273,8 +273,8 @@ function isReviewOutcomeRow(row: unknown): row is ReviewOutcomeRow {
 }
 
 .review-outcome-mobile-row {
-  background: #ffffff;
-  border: 1px solid #d9e2ec;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 8px;
@@ -293,7 +293,7 @@ function isReviewOutcomeRow(row: unknown): row is ReviewOutcomeRow {
 
 .review-outcome-mobile-row b,
 .review-outcome-mobile-head strong {
-  color: #0f172a;
+  color: var(--apple-label);
 }
 
 .review-outcome-mobile-row b {
@@ -303,7 +303,7 @@ function isReviewOutcomeRow(row: unknown): row is ReviewOutcomeRow {
 }
 
 .review-outcome-mobile-row small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: -webkit-box;
   font-size: 12px;
   line-height: 1.4;
@@ -339,6 +339,20 @@ function isReviewOutcomeRow(row: unknown): row is ReviewOutcomeRow {
 @media (max-width: 560px) {
   .review-outcome-kpis {
     grid-template-columns: 1fr;
+  }
+
+  .review-outcome-panel :deep(.el-table) {
+    display: none;
+  }
+
+  .review-outcome-mobile-list {
+    display: grid;
+    gap: 10px;
+  }
+}
+@container action-rail (max-width: 620px) {
+  .review-outcome-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .review-outcome-panel :deep(.el-table) {

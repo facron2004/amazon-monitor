@@ -140,16 +140,16 @@ function createMetricRow(label = "", unit = ""): MetricRow {
 
 <style scoped>
 .execution-dialog { display: grid; gap: 18px; }
-.execution-context { color: #667085; display: flex; font-size: 12px; gap: 8px; }
-.execution-context span + span { border-left: 1px solid #d0d5dd; padding-left: 8px; }
+.execution-context { color: var(--apple-label-secondary); display: flex; font-size: 12px; gap: 8px; }
+.execution-context span + span { border-left: 1px solid var(--apple-separator-opaque); padding-left: 8px; }
 .execution-field { display: grid; gap: 7px; }
-.execution-field > span, .metric-section header span { color: #667085; font-size: 12px; }
-.execution-field > span { color: #344054; font-weight: 700; }
-.metric-section { border-top: 1px solid #eaecf0; display: grid; gap: 8px; padding-top: 14px; }
+.execution-field > span, .metric-section header span { color: var(--apple-label-secondary); font-size: 12px; }
+.execution-field > span { color: var(--apple-label); font-weight: 700; }
+.metric-section { border-top: 1px solid var(--apple-separator); display: grid; gap: 8px; padding-top: 14px; }
 .metric-section header { align-items: center; display: flex; justify-content: space-between; }
 .metric-section header > div { display: grid; gap: 3px; }
 .metric-head, .metric-row { display: grid; gap: 8px; grid-template-columns: minmax(120px, 1.2fr) repeat(3, minmax(88px, 1fr)) 30px; }
-.metric-head { color: #667085; font-size: 11px; padding: 0 4px; }
+.metric-head { color: var(--apple-label-secondary); font-size: 11px; padding: 0 4px; }
 .metric-row :deep(.el-button) { min-width: 30px; padding: 0; }
 @media (max-width: 640px) {
   .metric-head { display: none; }

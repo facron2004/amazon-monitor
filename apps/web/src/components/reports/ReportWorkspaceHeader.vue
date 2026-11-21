@@ -152,7 +152,7 @@ function selectDailyExport(value: string | number | object): void {
 }
 
 .reports-head > div:first-child > span {
-  color: #667085;
+  color: var(--apple-label-tertiary);
   font-size: 12px;
 }
 

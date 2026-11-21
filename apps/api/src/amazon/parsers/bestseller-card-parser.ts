@@ -44,6 +44,26 @@ export function extractBestSellerCards(input: { categoryName: string; categoryUr
       }
       return "";
     },
+    priceTextOf(root: ParentNode, selectors: string[]): string {
+      for (const selector of selectors) {
+        const price = root.querySelector(selector);
+        if (!price) continue;
+
+        const whole = price.querySelector(".a-price-whole")?.textContent?.trim();
+        const fraction = price.querySelector(".a-price-fraction")?.textContent?.trim();
+        if (whole && fraction && /^\d{1,2}$/.test(fraction)) {
+          // Amazon can hide the separator when cents are displayed as superscript.
+          const wholeAmount = whole.replace(/[.,]$/, "");
+          const separator = whole.match(/[.,]$/)?.[0] ?? (wholeAmount.includes(".") ? "," : ".");
+          const symbol = price.querySelector(".a-price-symbol")?.textContent?.trim() ?? "";
+          return `${symbol}${wholeAmount}${separator}${fraction}`;
+        }
+
+        const value = price.querySelector(".a-offscreen")?.textContent?.trim() || price.textContent?.trim();
+        if (value && h.parsePrice(value) !== null) return value;
+      }
+      return "";
+    },
     firstHref(root: ParentNode, selectors: string[]): string {
       for (const selector of selectors) {
         const value = root.querySelector<HTMLAnchorElement>(selector)?.getAttribute("href")?.trim();
@@ -295,8 +315,12 @@ export function extractBestSellerCards(input: { categoryName: string; categoryUr
       ]) ||
       image?.alt?.trim() ||
       asin;
-    const priceText = h.textOf(card, [".a-price .a-offscreen", "._cDEzb_p13n-sc-price_3mJ9Z", ".p13n-sc-price"]);
-    const originalPriceText = h.textOf(card, [".a-price.a-text-price .a-offscreen", ".a-text-price .a-offscreen"]);
+    const priceText = h.priceTextOf(card, [
+      ".a-price:not(.a-text-price):not(.basisPrice)",
+      "._cDEzb_p13n-sc-price_3mJ9Z",
+      ".p13n-sc-price"
+    ]);
+    const originalPriceText = h.priceTextOf(card, [".a-price.a-text-price", ".a-text-price"]);
     const couponText = h.findCouponText(card);
     const dealBadge = h.findDealBadge(card);
     const ratingText = h.textOf(card, ["i.a-icon-star-small span.a-icon-alt", "i.a-icon-star span.a-icon-alt", '[aria-label*="out of 5 stars"]']);

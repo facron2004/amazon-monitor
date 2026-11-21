@@ -28,6 +28,34 @@ const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SESSION_COOKIE = "amazon_monitor_session";
 const OVERFLOW_TOLERANCE = 4;
 const MIN_CONTRAST_RATIO = 2.5;
+
+/**
+ * Pro density budget (v4). The shell, the panels and the data tables must
+ * stay inside these bounds, otherwise a view silently regresses into the
+ * pre-upgrade spacing.
+ */
+const DENSITY_LIMITS = {
+  rowHeight: 30,
+  // Rows that carry a thumbnail or a stacked cell need two text lines plus
+  // a 28px thumbnail; 52px is the measured floor for that layout.
+  mediaRowHeight: 52,
+  panelPadding: 14,
+  topbarHeight: 48
+};
+
+/**
+ * The density budget applies to the views rebuilt for v4. The remaining
+ * views keep their legacy layout and are only checked for overflow and
+ * contrast until they are reworked.
+ */
+const DENSITY_SCOPE = new Set([
+  "overview",
+  "categories",
+  "keywords",
+  "competitors",
+  "action-center",
+  "tasks"
+]);
 const ROLE_PRIORITY = ["admin", "owner", "developer", "operator", "viewer"];
 
 export function parseArgs(argv) {
@@ -327,6 +355,62 @@ const CONTRAST_AUDIT = (minRatio) => {
   return findings;
 };
 
+const DENSITY_AUDIT = (limits) => {
+  const findings = [];
+
+  const rows = Array.from(document.querySelectorAll("table tbody tr"));
+  for (const row of rows) {
+    const style = getComputedStyle(row);
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    const rect = row.getBoundingClientRect();
+    if (rect.height === 0) continue;
+    // A rank matrix is a grid of context cells, not a data table.
+    if (row.closest(".rank-matrix-table")) continue;
+    // Rows that carry a thumbnail or a stacked cell are allowed to be taller.
+    const isMedia = row.querySelector("img, .ap-cell--stack") !== null;
+    const budget = isMedia ? limits.mediaRowHeight : limits.rowHeight;
+    if (rect.height > budget) {
+      findings.push({
+        kind: "row-height",
+        element: "tr",
+        actual: Math.round(rect.height),
+        limit: budget,
+        detail: (row.innerText || "").replace(/\s+/g, " ").trim().slice(0, 60)
+      });
+    }
+  }
+
+  const panels = Array.from(document.querySelectorAll(".panel, .ap-panel"));
+  for (const panel of panels) {
+    const style = getComputedStyle(panel);
+    if (style.display === "none" || style.visibility === "hidden") continue;
+    const worst = Math.max(parseFloat(style.paddingTop) || 0, parseFloat(style.paddingBottom) || 0);
+    if (worst > limits.panelPadding) {
+      findings.push({
+        kind: "panel-padding",
+        element: String(panel.className || "panel").split(" ").slice(0, 2).join("."),
+        actual: Math.round(worst),
+        limit: limits.panelPadding
+      });
+    }
+  }
+
+  const topbar = document.querySelector(".topbar");
+  if (topbar) {
+    const rect = topbar.getBoundingClientRect();
+    if (rect.height > limits.topbarHeight) {
+      findings.push({
+        kind: "topbar-height",
+        element: ".topbar",
+        actual: Math.round(rect.height),
+        limit: limits.topbarHeight
+      });
+    }
+  }
+
+  return findings;
+};
+
 async function openView(page, label) {
   const span = page
     .locator(".sidebar nav button span")
@@ -382,12 +466,15 @@ async function main() {
     for (const tab of tabs) {
       const opened = await openView(page, tab.label).catch(() => false);
       if (!opened) {
-        report.views.push({ key: tab.key, label: tab.label, skipped: true, overflow: [], contrast: [] });
+        report.views.push({ key: tab.key, label: tab.label, skipped: true, overflow: [], contrast: [], density: [] });
         continue;
       }
       const overflow = await page.evaluate(OVERFLOW_AUDIT, OVERFLOW_TOLERANCE);
       const contrast = await page.evaluate(CONTRAST_AUDIT, MIN_CONTRAST_RATIO);
-      report.views.push({ key: tab.key, label: tab.label, overflow, contrast });
+      const density = DENSITY_SCOPE.has(tab.key)
+        ? await page.evaluate(DENSITY_AUDIT, DENSITY_LIMITS)
+        : [];
+      report.views.push({ key: tab.key, label: tab.label, overflow, contrast, density });
     }
   } catch (error) {
     report.error = error instanceof Error ? error.message : String(error);
@@ -401,9 +488,10 @@ async function main() {
     (acc, view) => {
       acc.overflow += view.overflow.length;
       acc.contrast += view.contrast.length;
+      acc.density += view.density.length;
       return acc;
     },
-    { overflow: 0, contrast: 0 }
+    { overflow: 0, contrast: 0, density: 0 }
   );
 
   if (args.json) {
@@ -417,7 +505,7 @@ async function main() {
         console.log("- " + view.label + ": skipped");
         continue;
       }
-      console.log("- " + view.label + ": overflow=" + view.overflow.length + " contrast=" + view.contrast.length);
+      console.log("- " + view.label + ": overflow=" + view.overflow.length + " contrast=" + view.contrast.length + " density=" + view.density.length);
       for (const finding of view.overflow) {
         console.log("    [overflow] +" + finding.overflowBy + "px " + finding.element + " | " + finding.cell);
       }
@@ -426,12 +514,17 @@ async function main() {
           "    [contrast] ratio=" + finding.ratio + " " + finding.element + " | " + finding.label + " | " + finding.color + " on " + finding.background
         );
       }
+      for (const finding of view.density) {
+        console.log(
+          "    [density] " + finding.kind + "=" + finding.actual + "px (limit " + finding.limit + "px) " + finding.element + (finding.detail ? " | " + finding.detail : "")
+        );
+      }
     }
     console.log("");
-    console.log("FINDINGS overflow=" + totals.overflow + " contrast=" + totals.contrast);
+    console.log("FINDINGS overflow=" + totals.overflow + " contrast=" + totals.contrast + " density=" + totals.density);
   }
 
-  process.exitCode = totals.overflow + totals.contrast > 0 || report.error ? 1 : 0;
+  process.exitCode = totals.overflow + totals.contrast + totals.density > 0 || report.error ? 1 : 0;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {

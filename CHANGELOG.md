@@ -16,6 +16,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-11-21
+
+### Added
+
+- **设计令牌唯一真源**：新增 `apps/web/src/styles/tokens.css`（161 项声明），在 `main.ts` 中**最先**加载；原先分散在 8 个样式文件里的 `:root` 令牌声明（`--ops-*` / `--ops3-*` / `--workspace-*` / `--bg-*` / `--text-*` / `--color-*` 六套家族）收敛到一处，legacy 别名统一在此映射一次。
+- **Pro 密度尺度**：新增 15 项 `--density-*` 令牌（表格行高 28px / 带图行 44px、表头 28px、单元格 6px/10px、面板 12px/14px、页面 14px/16px、控件 28px、按钮 26px、图标按钮 24px、侧栏项 26px、状态标签 18px、工具条 36px），并新增 `.ap-page` / `.ap-toolbar` / `.ap-kpi-strip` / `.ap-panel` / `.ap-table` / `.ap-cell--num` / `.ap-cell--stack` / `.ap-pill` / `.ap-empty` 密度原语类。
+- **色值闸门**：新增 `npm run verify:web-tokens`（`scripts/check-web-tokens.mjs`）扫描 `apps/web/src/**/*.{vue,css}` 的裸色值，配合 `scripts/web-token-baseline.json` 基线，新增硬编码色值即失败；已挂进 `npm run verify` 链。
+- **视觉审计密度预算**：`npm run audit:web-visual` 新增行高 / 面板内边距 / 顶栏高度三项断言，覆盖总览、类目情报、关键词、竞品池、运营行动中心、任务六个重建视图；22 视图全量审计当前为 `overflow=0 contrast=0 density=0`。
+- **运行时数据修剪**：新增 `apps/api/src/store/runtime-pruner.ts`，按 task_type 保留队列表终态行、清理任务日志与过期 worker 心跳，挂在 `startServer`（桌面端 `ENABLE_CRON=false` 同样生效），修复长时间运行后切菜单聚合查询变慢。
+- **VOC 窗口级聚合**：`review-voc-service` 新增 `ReviewVocWindowStats`，情绪比例、均分与话题改为取整窗口统计而非展示采样，避免被截断的样本被误读为全量。
+
+### Changed
+
+- **界面按 Apple 极简 + Pro 密度重排**：总览去掉 hero 块改为 context strip、9 张经营指标卡合并为单行 KPI 条；类目情报头部收为单行工具条、BSR 看板行高 137px → 49px；关键词新增表单收进抽屉、表格 8 列并成 6 列；竞品池 5 项 KPI 合并为指标条、商品图 52px → 28px、行高 78px → 45px（同屏 7 行 → 13 行）；运营行动中心 4 个头部块合并为工具条 + KPI 条并去重 1 项重复指标、主次列宽改为 1.25 / 0.75；任务页头改单行工具条、看板列头与卡片行高压到 24px。
+- **外壳压缩**：顶栏由 94px 两行改为 **36px 单行**，队列 / Worker / 新鲜度状态并入标题区（新鲜度明细收进 tooltip）；侧栏 248px → 216px、项高 37px → 26px；视图容器内边距 24/28px → 14/16px。
+- **Element Plus 深度重 skin**：基准字号 13px → 12px、圆角 10px → 6px，表格单元格 5px、输入框 28px、标签 18px、按钮 26px、圆形图标按钮 24px，弹层与抽屉内边距同步压缩；组件库本身不替换。
+- **形状与字号收敛**：圆角由 6 档（6/10/14/18/22/28px）收敛为 4 档（6/8/10/12px），字号由 8 档（含 26/28/30/32px 巨型数字）收敛为 6 档（11/12/12.5/13/15/17px）。
+- **色值治理**：清理 713 处硬编码色值与 `var(--x, #fallback)` 兜底，全部映射到 `var(--apple-*)`；剩余 170 处历史遗留进入闸门基线，待各视图重排时逐屏清理。
+- **VOC 前端工作台**：review VOC / 采集中心 / 复盘证据等前端视图补齐窗口级统计、只读守卫与可访问性反馈。
+
+### Fixed
+
+- **圆形图标按钮越界**：`.el-button` 全局 `padding: 0 10px` 把 Element Plus 圆形按钮撑到 46px，竞品池操作列每行溢出 8px（合计 1183 处），改为 `.el-button.is-circle` 固定 24px 宽高。
+- **密度内边距被旧规则压制**：`.compact-scroll td`（特异性 0,1,1）压过裸 `td` 规则，表格行高未按 Pro 尺度下降，已用同特异性覆盖修正。
+- **Element Plus 内层输入框被撑高**：全局 `input { min-height: 28px }` 被 select 内层 input 继承，select 涨到 36px 并连带撑高所在行，已让内层 input 交回 wrapper 控制高度。
+- **Worker 重启弹黑窗**：`/api/collectors/worker-restart` 通过 `shell: true` 拉起 `cmd.exe`（npm 是 .cmd shim）却没有设 `windowsHide`，Windows 上每次重启 worker 都会弹出一个黑色控制台窗口，并随 worker 存活一直挂着；补上 `windowsHide: true`（映射到 `CREATE_NO_WINDOW`），同时抽出 `workerSpawnOptions()` 并加回归断言。
+- **令牌自引用防护**：设计系统契约测试新增两条断言——令牌不得声明为自身（`--apple-label: var(--apple-label)` 会让整套配色静默失效），且色板令牌必须是字面色值。
+
 ## [1.3.0] - 2026-11-17
 
 ### Added

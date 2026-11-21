@@ -180,22 +180,22 @@ function changeLabel(type: CategorySnapshotDiffType): string {
 .diff-head { align-items: flex-end; }
 .diff-controls { display: grid; gap: 8px; grid-template-columns: auto 150px minmax(150px, 220px); margin-bottom: 10px; }
 .diff-controls input, .diff-controls select { background: #fff; border: 1px solid var(--border-color); border-radius: 6px; color: var(--text-primary); font: inherit; font-size: 12px; padding: 6px 9px; }
-.diff-periods { background: #f1f5f9; border-radius: 7px; display: inline-flex; padding: 3px; }
+.diff-periods { background: var(--apple-canvas-sunken); border-radius: 7px; display: inline-flex; padding: 3px; }
 .diff-periods button { background: transparent; border: 0; border-radius: 5px; color: var(--text-muted); cursor: pointer; font-size: 12px; font-weight: 600; padding: 5px 10px; }
 .diff-periods button.active { background: #fff; box-shadow: 0 1px 2px rgb(15 23 42 / 12%); color: var(--text-primary); }
 .diff-summary { align-items: center; border-bottom: 1px solid var(--border-color); border-top: 1px solid var(--border-color); display: flex; flex-wrap: wrap; gap: 8px 22px; margin-bottom: 8px; padding: 8px 2px; }
 .diff-summary span { color: var(--text-muted); font-size: 11.5px; }
 .diff-summary b { color: var(--text-primary); font-size: 14px; margin-right: 3px; }
 .diff-state { color: var(--text-muted); font-size: 12.5px; margin: 0; padding: 22px 8px; text-align: center; }
-.diff-state--error { color: #b91c1c; }
+.diff-state--error { color: var(--apple-red-text); }
 .diff-table-wrap { max-height: 520px; }
 .diff-table-wrap table { min-width: 1040px; }
 .diff-row { cursor: pointer; }
 .diff-types { max-width: 150px; }
 .diff-tag { border-radius: 4px; display: inline-block; font-size: 10px; font-weight: 600; margin: 1px 3px 1px 0; padding: 2px 5px; white-space: nowrap; }
-.diff-tag--new_entry, .diff-tag--rank_up, .diff-tag--review_growth { background: #ecfdf5; color: #047857; }
-.diff-tag--dropped, .diff-tag--rank_down { background: #fef2f2; color: #b91c1c; }
-.diff-tag--price_changed, .diff-tag--coupon_changed, .diff-tag--deal_changed { background: #fff7ed; color: #b45309; }
+.diff-tag--new_entry, .diff-tag--rank_up, .diff-tag--review_growth { background: var(--apple-green-tint); color: var(--apple-green-text); }
+.diff-tag--dropped, .diff-tag--rank_down { background: var(--apple-red-tint); color: var(--apple-red-text); }
+.diff-tag--price_changed, .diff-tag--coupon_changed, .diff-tag--deal_changed { background: var(--apple-orange-tint); color: var(--apple-orange-text); }
 .diff-product { align-items: center; display: flex; gap: 8px; min-width: 270px; }
 .diff-product img { height: 38px; object-fit: contain; width: 38px; }
 .diff-product div, .diff-value { align-items: flex-start; display: flex; flex-direction: column; gap: 2px; }
@@ -204,8 +204,8 @@ function changeLabel(type: CategorySnapshotDiffType): string {
 .diff-product small, .diff-promo small { color: var(--text-muted); font-size: 10.5px; }
 .diff-value span { font-size: 11.5px; white-space: nowrap; }
 .diff-value b { align-items: center; color: var(--text-secondary); display: inline-flex; font-size: 10.5px; gap: 2px; }
-.diff-value .up { color: #15803d; }
-.diff-value .down { color: #b91c1c; }
+.diff-value .up { color: var(--apple-green-text); }
+.diff-value .down { color: var(--apple-red-text); }
 .diff-promo { max-width: 230px; }
 .diff-promo small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 720px) {

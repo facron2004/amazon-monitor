@@ -113,25 +113,25 @@ async function copyArtifact(): Promise<void> {
 .voc-artifact__actions { gap: 7px; }
 .voc-artifact__actions :deep(.el-tag__content) { align-items: center; display: flex; gap: 4px; }
 .voc-artifact__summary { display: flex; flex-wrap: wrap; gap: 6px; }
-.voc-artifact__summary strong { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 5px; color: #9a3412; font-size: 10px; padding: 4px 7px; }
-.voc-artifact__section { border-top: 1px solid #e5e7eb; display: grid; gap: 7px; padding-top: 10px; }
-.voc-artifact h4 { color: #1d1d1f; font-size: 12px; gap: 6px; }
+.voc-artifact__summary strong { background: var(--apple-orange-tint); border: 1px solid var(--apple-orange-tint); border-radius: 5px; color: var(--apple-orange-text); font-size: 10px; padding: 4px 7px; }
+.voc-artifact__section { border-top: 1px solid var(--apple-separator); display: grid; gap: 7px; padding-top: 10px; }
+.voc-artifact h4 { color: var(--apple-label); font-size: 12px; gap: 6px; }
 .voc-artifact__section article,
-.voc-artifact__section ul { background: #fbfbfd; border: 1px solid #e5e7eb; border-radius: 7px; margin: 0; padding: 9px 10px; }
+.voc-artifact__section ul { background: var(--apple-canvas-sunken); border: 1px solid var(--apple-separator); border-radius: 7px; margin: 0; padding: 9px 10px; }
 .voc-artifact__section article > div { gap: 6px; }
-.voc-artifact__section article strong { color: #1d1d1f; font-size: 11px; }
+.voc-artifact__section article strong { color: var(--apple-label); font-size: 11px; }
 .voc-artifact__section article p,
-.voc-artifact__section li { color: #4b5563; font-size: 11px; line-height: 1.5; }
+.voc-artifact__section li { color: var(--apple-label-secondary); font-size: 11px; line-height: 1.5; }
 .voc-artifact__section article p { margin-top: 4px; }
-.voc-artifact__section article small { color: #86868b; display: block; font-size: 9.5px; line-height: 1.45; margin-top: 5px; }
+.voc-artifact__section article small { color: var(--apple-label-tertiary); display: block; font-size: 9.5px; line-height: 1.45; margin-top: 5px; }
 .voc-artifact__section ul { display: grid; gap: 5px; padding-left: 26px; }
 .voc-artifact__columns { display: grid; gap: 10px; grid-template-columns: 1fr; }
 .voc-artifact__comparison { display: grid; gap: 7px; }
 .voc-artifact__comparison article { display: grid; gap: 3px; }
-.voc-artifact__comparison span { color: #4b5563; font-size: 10px; }
-.voc-artifact__risks { background: #fff9ed; border: 1px solid #f5d89a; border-radius: 7px; padding: 10px 12px; }
-.voc-artifact__risks h4 { color: #8a4b08; }
-.voc-artifact__risks ul { color: #713f12; font-size: 10px; line-height: 1.5; margin: 6px 0 0; padding-left: 18px; }
+.voc-artifact__comparison span { color: var(--apple-label-secondary); font-size: 10px; }
+.voc-artifact__risks { background: var(--apple-orange-tint); border: 1px solid var(--apple-orange-tint); border-radius: 7px; padding: 10px 12px; }
+.voc-artifact__risks h4 { color: var(--apple-orange-text); }
+.voc-artifact__risks ul { color: var(--apple-orange-text); font-size: 10px; line-height: 1.5; margin: 6px 0 0; padding-left: 18px; }
 @media (max-width: 760px) {
   .voc-artifact__header { align-items: stretch; flex-direction: column; }
   .voc-artifact__actions { justify-content: space-between; }

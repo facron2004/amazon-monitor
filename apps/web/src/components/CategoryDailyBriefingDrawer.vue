@@ -250,7 +250,7 @@ function closeDrawer(): void {
 
 .drawer {
   background: #ffffff;
-  border-left: 1px solid #d9e2ec;
+  border-left: 1px solid var(--apple-separator);
   bottom: 0;
   box-shadow: -12px 0 32px rgba(15, 23, 42, 0.14);
   overflow-y: auto;
@@ -277,7 +277,7 @@ function closeDrawer(): void {
 }
 
 .drawer-product img {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   height: 96px;
   object-fit: contain;
@@ -285,13 +285,13 @@ function closeDrawer(): void {
 }
 
 .drawer-product h3 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 18px;
   margin: 4px 0;
 }
 
 .drawer-product p {
-  color: #475569;
+  color: var(--apple-label-secondary);
   font-size: 13px;
   line-height: 1.5;
   margin: 0;
@@ -302,13 +302,13 @@ function closeDrawer(): void {
 }
 
 .drawer-title h3 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 22px;
   margin: 6px 0;
 }
 
 .drawer-title p {
-  color: #475569;
+  color: var(--apple-label-secondary);
   font-size: 13px;
   line-height: 1.6;
   margin: 0;
@@ -322,33 +322,33 @@ function closeDrawer(): void {
 }
 
 .drawer-stats article {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   padding: 10px;
 }
 
 .drawer-stats span {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   display: block;
   font-size: 12px;
 }
 
 .drawer-stats strong {
-  color: #0f172a;
+  color: var(--apple-label);
   display: block;
   font-size: 14px;
   margin-top: 4px;
 }
 
 .drawer-ai {
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--apple-separator);
   margin-top: 18px;
   padding-top: 16px;
 }
 
 .drawer-ai h4 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 13px;
   margin: 12px 0 4px;
 }
@@ -358,7 +358,7 @@ function closeDrawer(): void {
 }
 
 .drawer-ai p {
-  color: #475569;
+  color: var(--apple-label-secondary);
   font-size: 13px;
   line-height: 1.7;
   margin: 0;
@@ -366,10 +366,10 @@ function closeDrawer(): void {
 
 .drawer-image-fallback {
   align-items: center;
-  background: #eef2f7;
-  border: 1px solid #dbe3ed;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   display: flex;
   font-size: 12px;
   justify-content: center;
@@ -381,9 +381,9 @@ function closeDrawer(): void {
 }
 
 .drawer-tag {
-  background: #e0f2fe;
+  background: var(--apple-blue-tint);
   border-radius: 999px;
-  color: #075985;
+  color: var(--apple-blue-active);
   font-size: 11px;
   font-weight: 600;
   line-height: 1;
@@ -400,11 +400,11 @@ function closeDrawer(): void {
 }
 
 .icon-button:hover {
-  background: #f1f5f9;
+  background: var(--apple-canvas-sunken);
 }
 
 .primary.drawer-action {
-  background: #0f172a;
+  background: var(--apple-label);
   border-radius: 8px;
   color: #ffffff;
   cursor: pointer;

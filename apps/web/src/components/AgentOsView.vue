@@ -173,23 +173,23 @@ async function ignoreSignal(signal: import("../api-agent-os").AgentOsSignal): Pr
 .agent-os-toolbar { gap: 18px; justify-content: space-between; }
 .agent-os-toolbar h2 { margin: 2px 0 0; }
 .agent-os-toolbar .eyebrow { gap: 6px; margin-bottom: 2px; }
-.agent-os-toolbar__hint { color: #64748b; font-size: 12px; margin: 7px 0 0; }
+.agent-os-toolbar__hint { color: var(--apple-label-tertiary); font-size: 12px; margin: 7px 0 0; }
 .agent-os-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .agent-os-metrics span { gap: 5px; }
 .agent-os-grid,
 .agent-os-detail-grid { display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .agent-os-detail-grid { align-items: start; }
-.agent-os-error { color: #b45309; gap: 7px; margin: 0; }
+.agent-os-error { color: var(--apple-orange-text); gap: 7px; margin: 0; }
 .agent-os-list-card { min-width: 0; padding: 16px; }
 .agent-os-list-card > header { align-items: center; display: flex; justify-content: space-between; }
 .agent-os-list-card h3 { margin: 2px 0 0; }
 .agent-os-list { display: grid; gap: 10px; list-style: none; margin: 16px 0 0; padding: 0; }
-.agent-os-list li { border-top: 1px solid #e2e8f0; display: grid; gap: 4px; min-width: 0; padding-top: 10px; }
-.agent-os-list strong { color: #0f172a; font-size: 13px; }
-.agent-os-list span { color: #475569; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-os-list li { border-top: 1px solid var(--apple-separator); display: grid; gap: 4px; min-width: 0; padding-top: 10px; }
+.agent-os-list strong { color: var(--apple-label); font-size: 13px; }
+.agent-os-list span { color: var(--apple-label-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-os-list small,
 .agent-os-muted,
-.agent-os-empty-note { color: #64748b; font-size: 12px; }
+.agent-os-empty-note { color: var(--apple-label-tertiary); font-size: 12px; }
 .agent-os-muted { margin: 16px 0 0; }
 .agent-os-empty-note { margin: 0; text-align: center; }
 @media (max-width: 980px) {

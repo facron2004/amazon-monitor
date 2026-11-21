@@ -127,18 +127,18 @@ function authType(status: CommerceStoreAuthStatus): "success" | "warning" | "dan
 .store-accounts__head, .store-accounts__actions, .store-account, .store-accounts__empty { align-items: center; display: flex; }
 .store-accounts__head { justify-content: space-between; gap: 20px; margin-bottom: 14px; }
 .store-accounts__head h2 { font-size: 18px; margin: 2px 0 3px; }
-.store-accounts__head > div:first-child > span, .store-accounts__actions { color: #667085; font-size: 12px; }
+.store-accounts__head > div:first-child > span, .store-accounts__actions { color: var(--apple-label-tertiary); font-size: 12px; }
 .store-accounts__actions { gap: 9px; }
 .store-accounts__grid { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.store-account { background: #fff; border: 1px solid #e4e7ec; border-radius: 6px; color: #344054; gap: 10px; min-width: 0; padding: 12px; text-align: left; }
+.store-account { background: #fff; border: 1px solid #e4e7ec; border-radius: 6px; color: var(--apple-label-secondary); gap: 10px; min-width: 0; padding: 12px; text-align: left; }
 .store-account > span { display: grid; flex: 1; min-width: 0; }
 .store-account strong, .store-account small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.store-account small { color: #667085; margin-top: 3px; }
-.store-accounts__empty { background: #f8fafc; color: #667085; gap: 9px; justify-content: center; min-height: 72px; }
-.store-accounts__error { color: #b42318; }
+.store-account small { color: var(--apple-label-tertiary); margin-top: 3px; }
+.store-accounts__empty { background: var(--apple-canvas-sunken); color: var(--apple-label-tertiary); gap: 9px; justify-content: center; min-height: 72px; }
+.store-accounts__error { color: var(--apple-red-text); }
 .store-form { display: grid; gap: 14px; }
 .store-form label { display: grid; gap: 6px; }
-.store-form label > span { color: #475467; font-size: 12px; font-weight: 600; }
+.store-form label > span { color: var(--apple-label-secondary); font-size: 12px; font-weight: 600; }
 @media (max-width: 900px) { .store-accounts__grid { grid-template-columns: 1fr; } }
 @media (max-width: 640px) { .store-accounts__head { align-items: flex-start; flex-direction: column; } .store-accounts__actions { flex-wrap: wrap; } }
 </style>

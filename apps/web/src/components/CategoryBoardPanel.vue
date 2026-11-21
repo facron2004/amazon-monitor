@@ -201,18 +201,19 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
                 </small>
               </div>
             </td>
-            <td class="product-cell">
+            <td
+              class="product-cell"
+              :title="item.firstListedDate ? `上榜 ${item.daysListed} 天 · 首登 ${item.firstListedDate}` : undefined"
+            >
               <div class="product-cell-content">
                 <img :src="item.imageUrl" :alt="item.title" loading="lazy" decoding="async" @error="imgFallback" />
-                <div>
-                  <strong>{{ item.asin }}</strong>
-                  <span>{{ item.title }}</span>
-                  <small v-if="promoText(item) !== '-'" class="promo-inline" :title="promoText(item)">Deal/Coupon：{{ promoText(item) }}</small>
-                  <small v-if="item.firstListedDate" class="listing-meta">
-                    <b v-if="item.isNewListing">新品</b>
-                    <span>上榜 {{ item.daysListed }} 天</span>
-                    <span>首登 {{ item.firstListedDate }}</span>
-                  </small>
+                <div class="bsr-product-copy">
+                  <div class="bsr-product-head">
+                    <strong>{{ item.asin }}</strong>
+                    <small v-if="promoText(item) !== '-'" class="promo-inline" :title="promoText(item)">{{ promoText(item) }}</small>
+                    <b v-if="item.isNewListing" class="bsr-new-badge">新品</b>
+                  </div>
+                  <span class="bsr-product-title">{{ item.title }}</span>
                 </div>
               </div>
             </td>
@@ -303,10 +304,10 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
 
 .bsr-board-refresh {
   align-items: center;
-  background: #f8fafc;
+  background: var(--apple-canvas-sunken);
   border: 1px solid var(--border-color);
   border-radius: 8px;
-  color: var(--text-secondary, #475569);
+  color: var(--text-secondary);
   cursor: pointer;
   display: inline-flex;
   font-size: 12px;
@@ -316,48 +317,97 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
 }
 
 .bsr-board-refresh:hover {
-  background: #f1f5f9;
+  background: var(--apple-canvas-sunken);
 }
 
 .bsr-board-empty {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   font-size: 12.5px;
   padding: 24px 12px;
   text-align: center;
 }
 
 .rank-cell {
-  align-items: flex-start;
+  align-items: baseline;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 66px;
+  flex-direction: row;
+  gap: 6px;
+  min-width: 92px;
+  white-space: nowrap;
 }
 
 .rank-cell > strong {
-  color: var(--text-primary, #0f172a);
-  font-size: 15px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 
 .rank-cell > small {
-  color: var(--text-muted, #64748b);
-  font-size: 10.5px;
+  color: var(--text-muted);
+  font-size: 10px;
   white-space: nowrap;
 }
 
 .rank-cell > .rank-history--up {
-  color: #15803d;
+  color: var(--apple-green-text);
   font-weight: 600;
 }
 
 .rank-cell > .rank-history--down {
-  color: #b91c1c;
+  color: var(--apple-red-text);
   font-weight: 600;
+}
+
+.bsr-product-copy {
+  min-width: 0;
+}
+
+.bsr-product-head {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bsr-product-head strong {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bsr-product-head .promo-inline {
+  flex: 0 0 auto;
+  margin-top: 0;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.bsr-new-badge {
+  flex: 0 0 auto;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--apple-orange-tint);
+  color: var(--apple-orange-text);
+  font-size: 10px;
+}
+
+.bsr-board-scroll .product-cell .bsr-product-title {
+  display: -webkit-box;
+  overflow: hidden;
+  margin-top: 0;
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
 }
 
 .listing-meta {
   align-items: center;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   display: flex;
   flex-wrap: wrap;
   font-size: 10.5px;
@@ -366,19 +416,19 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
 }
 
 .listing-meta b {
-  background: #fff7ed;
-  border: 1px solid #fed7aa;
+  background: var(--apple-orange-tint);
+  border: 1px solid var(--apple-orange-tint);
   border-radius: 4px;
-  color: #b45309;
+  color: var(--apple-orange-text);
   font-size: 10px;
   padding: 1px 4px;
 }
 
 .bsr-board-error {
-  background: #fff7ed;
-  border: 1px solid #fed7aa;
+  background: var(--apple-orange-tint);
+  border: 1px solid var(--apple-orange-tint);
   border-radius: 6px;
-  color: #9a3412;
+  color: var(--apple-orange-text);
   font-size: 12px;
   margin: 0 0 8px;
   padding: 7px 10px;
@@ -394,36 +444,37 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
 }
 
 .pool-status-stack {
-  align-items: flex-start;
+  align-items: center;
   display: inline-flex;
-  flex-direction: column;
-  gap: 3px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .pool-breakout {
-  color: #b45309;
+  color: var(--apple-orange-text);
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .pool-status--active {
-  color: #15803d;
+  color: var(--apple-green-text);
   font-weight: 600;
 }
 
 .pool-add-button {
   background: #ffffff;
-  border: 1px solid #bfdbfe;
+  border: 1px solid var(--apple-blue-tint-strong);
   border-radius: 6px;
-  color: #1d4ed8;
+  color: var(--apple-blue);
   cursor: pointer;
   font-weight: 600;
   padding: 5px 8px;
 }
 
 .pool-add-button:hover:not(:disabled) {
-  background: #eff6ff;
+  background: var(--apple-blue-tint);
 }
 
 .pool-add-button:disabled {
@@ -450,7 +501,7 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
   background: #ffffff;
   border: 1px solid var(--border-color);
   border-radius: 6px;
-  color: var(--text-secondary, #475569);
+  color: var(--text-secondary);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
@@ -464,18 +515,18 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
 
 .pager-num:hover,
 .pager-nav:hover:not(:disabled) {
-  background: #f1f5f9;
-  color: var(--color-primary, #2563eb);
+  background: var(--apple-canvas-sunken);
+  color: var(--color-primary);
 }
 
 .pager-num--active {
-  background: var(--color-primary, #2563eb);
-  border-color: var(--color-primary, #2563eb);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
   color: #ffffff;
 }
 
 .pager-num--active:hover {
-  background: var(--color-primary, #2563eb);
+  background: var(--color-primary);
   color: #ffffff;
 }
 
@@ -513,7 +564,7 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
 }
 
 .pager-meta {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   font-size: 12px;
 }
 

@@ -105,7 +105,7 @@ function jumpToBoard(brand: string | null): void {
 <style scoped>
 .insight-strip {
   align-items: stretch;
-  background: var(--bg-surface, #ffffff);
+  background: var(--bg-surface);
   border: 1px solid var(--border-color);
   border-radius: 14px;
   display: grid;
@@ -132,11 +132,11 @@ function jumpToBoard(brand: string | null): void {
 }
 
 .insight-strip-item:hover {
-  background: #f8fafc;
+  background: var(--apple-canvas-sunken);
 }
 
 .insight-strip-item:focus-visible {
-  outline: 2px solid var(--color-primary, #2563eb);
+  outline: 2px solid var(--color-primary);
   outline-offset: -2px;
 }
 
@@ -153,22 +153,22 @@ function jumpToBoard(brand: string | null): void {
   width: 28px;
 }
 
-.insight-strip-icon.is-rise { background: #dcfce7; color: #166534; }
-.insight-strip-icon.is-price { background: #fef3c7; color: #92400e; }
-.insight-strip-icon.is-risk { background: #fee2e2; color: #991b1b; }
+.insight-strip-icon.is-rise { background: var(--apple-green-tint); color: var(--apple-green-text); }
+.insight-strip-icon.is-price { background: var(--apple-orange-tint); color: var(--apple-orange-text); }
+.insight-strip-icon.is-risk { background: var(--apple-red-tint); color: var(--apple-red-text); }
 
 .insight-strip-body {
   min-width: 0;
 }
 
 .insight-strip-body small {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   display: block;
   font-size: 11px;
 }
 
 .insight-strip-body strong {
-  color: var(--text-primary, #0f172a);
+  color: var(--text-primary);
   display: block;
   font-size: 12.5px;
   font-weight: 600;
@@ -179,7 +179,7 @@ function jumpToBoard(brand: string | null): void {
 }
 
 .insight-strip-arrow {
-  color: var(--text-muted, #94a3b8);
+  color: var(--text-muted);
 }
 
 @media (max-width: 880px) {

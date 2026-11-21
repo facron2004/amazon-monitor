@@ -153,7 +153,7 @@ function progressStatus(tone: BrandPlaybookTacticTone): "success" | "warning" | 
 
 .brand-playbook-card > header {
   align-items: center;
-  color: #0f172a;
+  color: var(--apple-label);
   display: flex;
   gap: 8px;
 }
@@ -167,7 +167,7 @@ function progressStatus(tone: BrandPlaybookTacticTone): "success" | "warning" | 
 .muted,
 .playbook-facts dt,
 .strong-asins em {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
@@ -182,8 +182,8 @@ function progressStatus(tone: BrandPlaybookTacticTone): "success" | "warning" | 
 }
 
 .playbook-grid span {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 4px;
@@ -192,14 +192,14 @@ function progressStatus(tone: BrandPlaybookTacticTone): "success" | "warning" | 
 }
 
 .playbook-grid svg {
-  color: #0f766e;
+  color: var(--apple-blue);
 }
 
 .playbook-grid strong,
 .playbook-facts dd,
 .playbook-tactic strong,
 .strong-asins strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-weight: 700;
 }
 
@@ -209,8 +209,8 @@ function progressStatus(tone: BrandPlaybookTacticTone): "success" | "warning" | 
 }
 
 .activity-mix {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 8px;
@@ -227,12 +227,12 @@ function progressStatus(tone: BrandPlaybookTacticTone): "success" | "warning" | 
 }
 
 .activity-mix-head strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 13px;
 }
 
 .activity-stack {
-  background: #e2e8f0;
+  background: var(--apple-separator);
   border-radius: 999px;
   display: flex;
   height: 12px;
@@ -246,7 +246,7 @@ function progressStatus(tone: BrandPlaybookTacticTone): "success" | "warning" | 
 }
 
 .activity-empty {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   margin: 0;
 }
@@ -259,7 +259,7 @@ function progressStatus(tone: BrandPlaybookTacticTone): "success" | "warning" | 
 
 .activity-legend span {
   align-items: center;
-  color: #475569;
+  color: var(--apple-label-secondary);
   display: grid;
   font-size: 12px;
   gap: 6px;
@@ -282,13 +282,13 @@ function progressStatus(tone: BrandPlaybookTacticTone): "success" | "warning" | 
 }
 
 .activity-legend strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-weight: 700;
 }
 
 .playbook-tactic {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 6px;
@@ -311,13 +311,13 @@ function progressStatus(tone: BrandPlaybookTacticTone): "success" | "warning" | 
 }
 
 .playbook-tactic small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   line-height: 1.35;
 }
 
 .playbook-tactic :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 
 .playbook-facts {
@@ -342,8 +342,8 @@ function progressStatus(tone: BrandPlaybookTacticTone): "success" | "warning" | 
 
 .strong-asins a {
   align-items: center;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   color: inherit;
   display: grid;

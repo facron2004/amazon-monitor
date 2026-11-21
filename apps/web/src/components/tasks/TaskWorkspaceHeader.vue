@@ -33,58 +33,62 @@ const metrics: Array<{ key: keyof TaskWorkspaceSummary; label: string }> = [
 </script>
 
 <template>
+  <!-- 单行工具条（.ap-toolbar）+ 一条 KPI 条（.ap-kpi-strip） -->
   <header class="task-workspace-header">
-    <div class="task-workspace-header__title">
-      <div>
-        <span class="task-workspace-header__eyebrow">运营</span>
-        <h1>任务中心</h1>
+    <div class="ap-toolbar task-workspace-toolbar">
+      <div class="task-workspace-header__title">
+        <div class="task-workspace-header__id">
+          <span class="task-workspace-header__eyebrow">运营</span>
+          <h1>任务中心</h1>
+        </div>
+        <span class="ap-toolbar__meta">共 {{ summary.total }} 个任务</span>
       </div>
-      <strong>{{ summary.total }}</strong>
+
+      <div class="task-workspace-toolbar__actions">
+        <ElSelect v-model="status" aria-label="筛选任务状态" placeholder="状态">
+          <ElOption label="全部状态" value="all" />
+          <ElOption
+            v-for="item in taskStatusOrder"
+            :key="item"
+            :label="taskStatusLabels[item]"
+            :value="item"
+          />
+        </ElSelect>
+        <ElSelect
+          v-model="priority"
+          aria-label="筛选任务优先级"
+          placeholder="优先级"
+        >
+          <ElOption label="全部优先级" value="all" />
+          <ElOption
+            v-for="item in taskPriorities"
+            :key="item"
+            :label="item"
+            :value="item"
+          />
+        </ElSelect>
+        <TaskExecutionExportButton v-if="canExport" :priority="priority" />
+        <ElButton
+          :loading="loading"
+          aria-label="刷新任务"
+          @click="emit('refresh')"
+        >
+          <template #icon><RefreshCw :size="14" /></template>
+          刷新
+        </ElButton>
+      </div>
     </div>
 
-    <dl class="task-workspace-metrics">
+    <dl class="ap-kpi-strip task-workspace-metrics">
       <div
         v-for="metric in metrics"
         :key="metric.key"
-        :class="{ 'is-alert': metric.key === 'overdue' && summary.overdue > 0 }"
+        class="ap-kpi-strip__item task-workspace-metrics__item"
+        :class="{ 'ap-kpi-strip__item--risk': metric.key === 'overdue' && summary.overdue > 0 }"
       >
-        <dt>{{ metric.label }}</dt>
-        <dd>{{ summary[metric.key] }}</dd>
+        <dt class="ap-kpi-strip__label">{{ metric.label }}</dt>
+        <dd class="ap-kpi-strip__value">{{ summary[metric.key] }}</dd>
       </div>
     </dl>
-
-    <div class="task-workspace-toolbar">
-      <ElSelect v-model="status" aria-label="筛选任务状态" placeholder="状态">
-        <ElOption label="全部状态" value="all" />
-        <ElOption
-          v-for="item in taskStatusOrder"
-          :key="item"
-          :label="taskStatusLabels[item]"
-          :value="item"
-        />
-      </ElSelect>
-      <ElSelect
-        v-model="priority"
-        aria-label="筛选任务优先级"
-        placeholder="优先级"
-      >
-        <ElOption label="全部优先级" value="all" />
-        <ElOption
-          v-for="item in taskPriorities"
-          :key="item"
-          :label="item"
-          :value="item"
-        />
-      </ElSelect>
-      <TaskExecutionExportButton v-if="canExport" :priority="priority" />
-      <ElButton
-        :loading="loading"
-        aria-label="刷新任务"
-        @click="emit('refresh')"
-      >
-        <template #icon><RefreshCw :size="15" /></template>
-        刷新
-      </ElButton>
-    </div>
   </header>
 </template>

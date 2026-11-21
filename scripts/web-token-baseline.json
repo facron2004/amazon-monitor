@@ -1,0 +1,1025 @@
+{
+  "updatedAt": "2026-11-21T04:06:57.081Z",
+  "findings": [
+    {
+      "file": "apps/web/src/components/agent-os/AgentOsIntelligencePanel.vue",
+      "line": 245,
+      "value": "#edf2f7",
+      "text": ".agent-os-intelligence__list li { border-top: 1px solid #edf2f7; display: grid; gap: 5px; min-width: 0; padding-top: 9px"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/AgentOsIntelligencePanel.vue",
+      "line": 259,
+      "value": "#edf2f7",
+      "text": ".agent-os-quality__sources li { border-top: 1px solid #edf2f7; gap: 8px; padding-top: 7px; }"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/GoalSummaryCard.vue",
+      "line": 263,
+      "value": "#eaf0f8",
+      "text": "background: #eaf0f8;"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/GoalSummaryCard.vue",
+      "line": 366,
+      "value": "#fdba74",
+      "text": "border: 1px solid #fdba74;"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/GoalSummaryCard.vue",
+      "line": 382,
+      "value": "#fffaf5",
+      "text": "background: #fffaf5;"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/WorkflowRunTimeline.vue",
+      "line": 319,
+      "value": "#dbe4f0",
+      "text": "background: #dbe4f0;"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/WorkflowRunTimeline.vue",
+      "line": 337,
+      "value": "#cbd5e1",
+      "text": "box-shadow: 0 0 0 1px #cbd5e1;"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/WorkflowRunTimeline.vue",
+      "line": 354,
+      "value": "#60a5fa",
+      "text": "box-shadow: 0 0 0 1px #60a5fa;"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/WorkflowRunTimeline.vue",
+      "line": 361,
+      "value": "#fb923c",
+      "text": "box-shadow: 0 0 0 1px #fb923c;"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/WorkflowRunTimeline.vue",
+      "line": 362,
+      "value": "#c2410c",
+      "text": "color: #c2410c;"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/WorkflowRunTimeline.vue",
+      "line": 370,
+      "value": "#ecfdf3",
+      "text": "background: #ecfdf3;"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/WorkflowRunTimeline.vue",
+      "line": 371,
+      "value": "#4ade80",
+      "text": "box-shadow: 0 0 0 1px #4ade80;"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/WorkflowRunTimeline.vue",
+      "line": 377,
+      "value": "#f87171",
+      "text": "box-shadow: 0 0 0 1px #f87171;"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/WorkflowRunTimeline.vue",
+      "line": 390,
+      "value": "#93c5fd",
+      "text": "border-color: #93c5fd;"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/WorkflowRunTimeline.vue",
+      "line": 459,
+      "value": "#fecaca",
+      "text": "border-color: #fecaca;"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/WorkflowRunTimeline.vue",
+      "line": 658,
+      "value": "#fdba74",
+      "text": "border: 1px solid #fdba74;"
+    },
+    {
+      "file": "apps/web/src/components/agent-os/WorkflowRunTimeline.vue",
+      "line": 674,
+      "value": "#fffaf5",
+      "text": "background: #fffaf5;"
+    },
+    {
+      "file": "apps/web/src/components/ai-agents/AgentDataFreshness.vue",
+      "line": 67,
+      "value": "#fff8ed",
+      "text": "background: #fff8ed;"
+    },
+    {
+      "file": "apps/web/src/components/ai-agents/AgentQualityPanel.vue",
+      "line": 271,
+      "value": "#3a3a3c",
+      "text": "color: #3a3a3c;"
+    },
+    {
+      "file": "apps/web/src/components/ai-agents/AgentRunList.vue",
+      "line": 110,
+      "value": "#f5f9ff",
+      "text": "background: #f5f9ff;"
+    },
+    {
+      "file": "apps/web/src/components/ai-agents/DesktopAgentSettings.vue",
+      "line": 375,
+      "value": "#767c74",
+      "text": ".active-summary small { color: #767c74; }"
+    },
+    {
+      "file": "apps/web/src/components/ai-agents/DesktopAgentSettings.vue",
+      "line": 383,
+      "value": "#f7f8f6",
+      "text": ".active-summary { background: #f7f8f6; border-radius: 10px; padding: 10px 12px; }"
+    },
+    {
+      "file": "apps/web/src/components/ai-agents/DesktopAgentSettings.vue",
+      "line": 384,
+      "value": "#315c46",
+      "text": ".active-summary code { color: #315c46; }"
+    },
+    {
+      "file": "apps/web/src/components/ai-agents/DesktopAgentSettings.vue",
+      "line": 391,
+      "value": "#61675f",
+      "text": ".form-field > span { color: #61675f; font-size: 12px; font-weight: 600; }"
+    },
+    {
+      "file": "apps/web/src/components/ai-agents/DesktopAgentSettings.vue",
+      "line": 395,
+      "value": "#9a5b13",
+      "text": ".settings-message { color: #9a5b13; margin: 0; }"
+    },
+    {
+      "file": "apps/web/src/components/AiAgentsView.vue",
+      "line": 170,
+      "value": "#c2410c",
+      "text": ".agent-error { color: #c2410c; margin: 0; }"
+    },
+    {
+      "file": "apps/web/src/components/data-sources/SpApiConnectionPanel.vue",
+      "line": 225,
+      "value": "#eff8ff",
+      "text": ".sp-api-panel__step-index { align-items: center; background: #eff8ff; border-radius: 50%; color: #175cd3; display: inlin"
+    },
+    {
+      "file": "apps/web/src/components/data-sources/SpApiConnectionPanel.vue",
+      "line": 225,
+      "value": "#175cd3",
+      "text": ".sp-api-panel__step-index { align-items: center; background: #eff8ff; border-radius: 50%; color: #175cd3; display: inlin"
+    },
+    {
+      "file": "apps/web/src/components/data-sources/StoreAccountsPanel.vue",
+      "line": 126,
+      "value": "#e4e7ec",
+      "text": ".store-accounts { border-bottom: 1px solid #e4e7ec; padding: 4px 0 22px; }"
+    },
+    {
+      "file": "apps/web/src/components/data-sources/StoreAccountsPanel.vue",
+      "line": 133,
+      "value": "#e4e7ec",
+      "text": ".store-account { background: #fff; border: 1px solid #e4e7ec; border-radius: 6px; color: var(--apple-label-secondary); g"
+    },
+    {
+      "file": "apps/web/src/components/NotificationDashboardPanel.vue",
+      "line": 163,
+      "value": "#cbd5e1",
+      "text": "border-left: 3px solid #cbd5e1;"
+    },
+    {
+      "file": "apps/web/src/components/NotificationDashboardPanel.vue",
+      "line": 172,
+      "value": "#3b82f6",
+      "text": ".kpi-total { border-left-color: #3b82f6; }"
+    },
+    {
+      "file": "apps/web/src/components/NotificationDashboardPanel.vue",
+      "line": 173,
+      "value": "#10b981",
+      "text": ".kpi-success { border-left-color: #10b981; }"
+    },
+    {
+      "file": "apps/web/src/components/NotificationDashboardPanel.vue",
+      "line": 174,
+      "value": "#ef4444",
+      "text": ".kpi-failed { border-left-color: #ef4444; }"
+    },
+    {
+      "file": "apps/web/src/components/NotificationDashboardPanel.vue",
+      "line": 175,
+      "value": "#10b981",
+      "text": ".kpi-rate-good { border-left-color: #10b981; }"
+    },
+    {
+      "file": "apps/web/src/components/NotificationDashboardPanel.vue",
+      "line": 177,
+      "value": "#ef4444",
+      "text": ".kpi-rate-bad { border-left-color: #ef4444; }"
+    },
+    {
+      "file": "apps/web/src/components/NotificationDashboardPanel.vue",
+      "line": 178,
+      "value": "#8b5cf6",
+      "text": ".kpi-active { border-left-color: #8b5cf6; }"
+    },
+    {
+      "file": "apps/web/src/components/ReadOnlyNotice.vue",
+      "line": 18,
+      "value": "#3a3a3c",
+      "text": "color: #3a3a3c;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportArchivePanel.vue",
+      "line": 109,
+      "value": "#172033",
+      "text": "color: #172033;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportArchivePanel.vue",
+      "line": 120,
+      "value": "#e6e9ee",
+      "text": "border-bottom: 1px solid #e6e9ee;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportArchivePanel.vue",
+      "line": 138,
+      "value": "#e6e9ee",
+      "text": "border-left: 1px solid #e6e9ee;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportArchivePanel.vue",
+      "line": 142,
+      "value": "#111827",
+      "text": "color: #111827;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportArchivePanel.vue",
+      "line": 170,
+      "value": "#f6f7f9",
+      "text": "background: #f6f7f9;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportArchivePanel.vue",
+      "line": 171,
+      "value": "#e1e5ea",
+      "text": "border-color: #e1e5ea;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportArchivePanel.vue",
+      "line": 175,
+      "value": "#f0f5ff",
+      "text": "background: #f0f5ff;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportArchivePanel.vue",
+      "line": 176,
+      "value": "#b9cff7",
+      "text": "border-color: #b9cff7;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportArchivePanel.vue",
+      "line": 187,
+      "value": "#172033",
+      "text": "color: #172033;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportArchivePanel.vue",
+      "line": 192,
+      "value": "#7b8494",
+      "text": "color: #7b8494;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportReadinessPanel.vue",
+      "line": 118,
+      "value": "#172033",
+      "text": "color: #172033;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportReadinessPanel.vue",
+      "line": 141,
+      "value": "#172033",
+      "text": "color: #172033;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportReadinessPanel.vue",
+      "line": 146,
+      "value": "#e6e9ee",
+      "text": "border-top: 1px solid #e6e9ee;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportReadinessPanel.vue",
+      "line": 150,
+      "value": "#e6e9ee",
+      "text": "border-bottom: 1px solid #e6e9ee;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportReadinessPanel.vue",
+      "line": 169,
+      "value": "#253043",
+      "text": "color: #253043;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportReadinessPanel.vue",
+      "line": 190,
+      "value": "#8a93a2",
+      "text": "color: #8a93a2;"
+    },
+    {
+      "file": "apps/web/src/components/reports/DailyReportReadinessPanel.vue",
+      "line": 211,
+      "value": "#027a48",
+      "text": "color: #027a48;"
+    },
+    {
+      "file": "apps/web/src/components/reports/PeriodReportArchivePanel.vue",
+      "line": 102,
+      "value": "#172033",
+      "text": "color: #172033;"
+    },
+    {
+      "file": "apps/web/src/components/reports/PeriodReportArchivePanel.vue",
+      "line": 113,
+      "value": "#e6e9ee",
+      "text": "border-bottom: 1px solid #e6e9ee;"
+    },
+    {
+      "file": "apps/web/src/components/reports/PeriodReportArchivePanel.vue",
+      "line": 130,
+      "value": "#e6e9ee",
+      "text": "border-left: 1px solid #e6e9ee;"
+    },
+    {
+      "file": "apps/web/src/components/reports/PeriodReportArchivePanel.vue",
+      "line": 134,
+      "value": "#111827",
+      "text": "color: #111827;"
+    },
+    {
+      "file": "apps/web/src/components/reports/PeriodReportArchivePanel.vue",
+      "line": 160,
+      "value": "#f0f5ff",
+      "text": "background: #f0f5ff;"
+    },
+    {
+      "file": "apps/web/src/components/reports/PeriodReportArchivePanel.vue",
+      "line": 161,
+      "value": "#b9cff7",
+      "text": "border-color: #b9cff7;"
+    },
+    {
+      "file": "apps/web/src/components/reports/PeriodReportArchivePanel.vue",
+      "line": 176,
+      "value": "#172033",
+      "text": "color: #172033;"
+    },
+    {
+      "file": "apps/web/src/components/reports/PeriodReportArchivePanel.vue",
+      "line": 181,
+      "value": "#7b8494",
+      "text": "color: #7b8494;"
+    },
+    {
+      "file": "apps/web/src/components/reports/ReportReaderCard.vue",
+      "line": 107,
+      "value": "#e4e7ec",
+      "text": "border: 1px solid #e4e7ec;"
+    },
+    {
+      "file": "apps/web/src/components/reports/ReportReaderCard.vue",
+      "line": 109,
+      "value": "#253043",
+      "text": "color: #253043;"
+    },
+    {
+      "file": "apps/web/src/components/reports/ReportSignalSidebar.vue",
+      "line": 145,
+      "value": "#172033",
+      "text": "color: #172033;"
+    },
+    {
+      "file": "apps/web/src/components/reports/ReportSignalSidebar.vue",
+      "line": 195,
+      "value": "#172033",
+      "text": "color: #172033;"
+    },
+    {
+      "file": "apps/web/src/components/reports/ReportSignalSidebar.vue",
+      "line": 207,
+      "value": "#98a2b3",
+      "text": "color: #98a2b3;"
+    },
+    {
+      "file": "apps/web/src/components/reports/ReportWorkspaceHeader.vue",
+      "line": 164,
+      "value": "#172033",
+      "text": "color: #172033;"
+    },
+    {
+      "file": "apps/web/src/components/sops/SopDetailPanel.vue",
+      "line": 141,
+      "value": "#101828",
+      "text": "color: #101828;"
+    },
+    {
+      "file": "apps/web/src/components/sops/SopLibraryList.vue",
+      "line": 136,
+      "value": "#f3f8ff",
+      "text": "background: #f3f8ff;"
+    },
+    {
+      "file": "apps/web/src/components/sops/SopLibraryList.vue",
+      "line": 137,
+      "value": "#1677ff",
+      "text": "border-left-color: #1677ff;"
+    },
+    {
+      "file": "apps/web/src/components/sops/SopLibraryList.vue",
+      "line": 163,
+      "value": "#1d2939",
+      "text": "color: #1d2939;"
+    },
+    {
+      "file": "apps/web/src/components/SopsView.vue",
+      "line": 270,
+      "value": "#1677ff",
+      "text": "color: #1677ff;"
+    },
+    {
+      "file": "apps/web/src/components/SopsView.vue",
+      "line": 277,
+      "value": "#101828",
+      "text": "color: #101828;"
+    },
+    {
+      "file": "apps/web/src/components/SopsView.vue",
+      "line": 323,
+      "value": "#fff1f0",
+      "text": "background: #fff1f0;"
+    },
+    {
+      "file": "apps/web/src/styles/ads.css",
+      "line": 211,
+      "value": "#d8dee8",
+      "text": "border: 1px solid #d8dee8;"
+    },
+    {
+      "file": "apps/web/src/styles/ads.css",
+      "line": 213,
+      "value": "#536171",
+      "text": "color: #536171;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 14,
+      "value": "#e8e9e5",
+      "text": "border-bottom: 1px solid #e8e9e5;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 27,
+      "value": "#343732",
+      "text": "color: #343732;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 34,
+      "value": "#f5f5f1",
+      "text": ".agent-session:hover { background: #f5f5f1; }"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 36,
+      "value": "#1f2a24",
+      "text": "background: #1f2a24;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 39,
+      "value": "#8b9089",
+      "text": ".agent-session time { color: #8b9089; font-size: 11px; }"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 48,
+      "value": "#f3f6ed",
+      "text": "background: #f3f6ed;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 49,
+      "value": "#dce6d2",
+      "text": "border: 1px solid #dce6d2;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 51,
+      "value": "#4c6544",
+      "text": "color: #4c6544;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 67,
+      "value": "#858b83",
+      "text": ".agent-message > span { color: #858b83; font-size: 11px; text-transform: uppercase; }"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 69,
+      "value": "#f3f3ef",
+      "text": "background: #f3f3ef;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 77,
+      "value": "#27342d",
+      "text": "background: #27342d;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 82,
+      "value": "#fbfbf8",
+      "text": "background: #fbfbf8;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 83,
+      "value": "#e4e7df",
+      "text": "border: 1px solid #e4e7df;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 94,
+      "value": "#edf7ef",
+      "text": "background: #edf7ef;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 95,
+      "value": "#377247",
+      "text": "color: #377247;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 101,
+      "value": "#fff4df",
+      "text": ".agent-freshness-strip[data-status=\"failed\"] { background: #fff4df; color: #9a6517; }"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 101,
+      "value": "#9a6517",
+      "text": ".agent-freshness-strip[data-status=\"failed\"] { background: #fff4df; color: #9a6517; }"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 103,
+      "value": "#e7e9e3",
+      "text": ".agent-conclusions article { border-top: 1px solid #e7e9e3; padding-top: 10px; }"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 105,
+      "value": "#7a8079",
+      "text": ".agent-conclusions small { color: #7a8079; }"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 106,
+      "value": "#52724e",
+      "text": ".agent-confidence { color: #52724e; font-family: ui-monospace, monospace; font-size: 12px; }"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 107,
+      "value": "#6e746d",
+      "text": ".agent-running { align-items: center; color: #6e746d; display: flex; gap: 9px; margin: auto; }"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 110,
+      "value": "#6c8c62",
+      "text": "background: #6c8c62;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 115,
+      "value": "#e4e6e0",
+      "text": ".agent-composer { border-top: 1px solid #e4e6e0; padding: 14px 18px 18px; }"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 135,
+      "value": "#eef0ea",
+      "text": "background: #eef0ea;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 145,
+      "value": "#8a8f88",
+      "text": "color: #8a8f88;"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 151,
+      "value": "#e5e7e1",
+      "text": ".agent-proposals { border-top: 1px solid #e5e7e1; display: grid; gap: 10px; padding: 14px; }"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 152,
+      "value": "#fafaf6",
+      "text": ".agent-proposal { background: #fafaf6; border: 1px solid #e3e5de; border-radius: 12px; padding: 12px; }"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 152,
+      "value": "#e3e5de",
+      "text": ".agent-proposal { background: #fafaf6; border: 1px solid #e3e5de; border-radius: 12px; padding: 12px; }"
+    },
+    {
+      "file": "apps/web/src/styles/agent-workspace.css",
+      "line": 156,
+      "value": "#b94a35",
+      "text": ".agent-workspace-error { color: #b94a35; font-size: 12px; margin: 8px 0 0; }"
+    },
+    {
+      "file": "apps/web/src/styles/auth.css",
+      "line": 61,
+      "value": "#111827",
+      "text": "color: #111827;"
+    },
+    {
+      "file": "apps/web/src/styles/auth.css",
+      "line": 101,
+      "value": "#7dd3fc",
+      "text": "color: #7dd3fc;"
+    },
+    {
+      "file": "apps/web/src/styles/auth.css",
+      "line": 137,
+      "value": "#7dd3fc",
+      "text": "color: #7dd3fc;"
+    },
+    {
+      "file": "apps/web/src/styles/auth.css",
+      "line": 337,
+      "value": "#e9edf2",
+      "text": "background: linear-gradient(180deg, var(--apple-canvas-sunken) 0%, #e9edf2 100%);"
+    },
+    {
+      "file": "apps/web/src/styles/auth.css",
+      "line": 373,
+      "value": "#f8fbff",
+      "text": "color: #f8fbff;"
+    },
+    {
+      "file": "apps/web/src/styles/auth.css",
+      "line": 439,
+      "value": "#f8fbff",
+      "text": "color: #f8fbff;"
+    },
+    {
+      "file": "apps/web/src/styles/auth.css",
+      "line": 734,
+      "value": "#f8fbff",
+      "text": "color: #f8fbff;"
+    },
+    {
+      "file": "apps/web/src/styles/auth.css",
+      "line": 832,
+      "value": "#0369a1",
+      "text": "color: #0369a1;"
+    },
+    {
+      "file": "apps/web/src/styles/auth.css",
+      "line": 921,
+      "value": "#e11d48",
+      "text": "background: linear-gradient(90deg, #e11d48, #fb7185);"
+    },
+    {
+      "file": "apps/web/src/styles/auth.css",
+      "line": 921,
+      "value": "#fb7185",
+      "text": "background: linear-gradient(90deg, #e11d48, #fb7185);"
+    },
+    {
+      "file": "apps/web/src/styles/auth.css",
+      "line": 925,
+      "value": "#fb7185",
+      "text": "background: linear-gradient(90deg, var(--apple-red-text), #fb7185);"
+    },
+    {
+      "file": "apps/web/src/styles/auth.css",
+      "line": 930,
+      "value": "#14b8a6",
+      "text": "background: linear-gradient(90deg, #14b8a6, #2dd4bf);"
+    },
+    {
+      "file": "apps/web/src/styles/auth.css",
+      "line": 930,
+      "value": "#2dd4bf",
+      "text": "background: linear-gradient(90deg, #14b8a6, #2dd4bf);"
+    },
+    {
+      "file": "apps/web/src/styles/inventory.css",
+      "line": 174,
+      "value": "#fffaf0",
+      "text": "background: #fffaf0;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-apple.css",
+      "line": 14,
+      "value": "#fbfcfe",
+      "text": "background: #fbfcfe;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-apple.css",
+      "line": 37,
+      "value": "#243c60",
+      "text": "background: #243c60;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-apple.css",
+      "line": 91,
+      "value": "#edf1f6",
+      "text": "background: #edf1f6;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-apple.css",
+      "line": 97,
+      "value": "#e7eefb",
+      "text": "background: #e7eefb;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-apple.css",
+      "line": 368,
+      "value": "#fff8f7",
+      "text": "background: #fff8f7;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-apple.css",
+      "line": 373,
+      "value": "#fffbf2",
+      "text": "background: #fffbf2;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-apple.css",
+      "line": 432,
+      "value": "#f7faff",
+      "text": "background: #f7faff;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-polish.css",
+      "line": 48,
+      "value": "#111827",
+      "text": "background: #111827;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-polish.css",
+      "line": 66,
+      "value": "#a1a1aa",
+      "text": "color: #a1a1aa;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-polish.css",
+      "line": 84,
+      "value": "#f0f1f3",
+      "text": "background: #f0f1f3;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-polish.css",
+      "line": 90,
+      "value": "#eaf3ff",
+      "text": "background: #eaf3ff;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-polish.css",
+      "line": 91,
+      "value": "#075fca",
+      "text": "color: #075fca;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-polish.css",
+      "line": 182,
+      "value": "#f4f4f5",
+      "text": "background: #f4f4f5;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-polish.css",
+      "line": 190,
+      "value": "#f0f0f2",
+      "text": "border-top: 1px solid #f0f0f2;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-polish.css",
+      "line": 246,
+      "value": "#fafafa",
+      "text": "background: #fafafa;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-polish.css",
+      "line": 256,
+      "value": "#fafafa",
+      "text": "background: #fafafa;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-polish.css",
+      "line": 263,
+      "value": "#f7faff",
+      "text": "tbody tr:hover { background: #f7faff; }"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v2.css",
+      "line": 30,
+      "value": "#fbfbfc",
+      "text": "background: #fbfbfc;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v2.css",
+      "line": 68,
+      "value": "#9a9ba1",
+      "text": "color: #9a9ba1;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v2.css",
+      "line": 82,
+      "value": "#5d5e63",
+      "text": "color: #5d5e63;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v2.css",
+      "line": 88,
+      "value": "#f0f0f2",
+      "text": "background: #f0f0f2;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v2.css",
+      "line": 94,
+      "value": "#005dbb",
+      "text": "color: #005dbb;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v2.css",
+      "line": 135,
+      "value": "#f3f3f5",
+      "text": "background: #f3f3f5;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v2.css",
+      "line": 152,
+      "value": "#fafafa",
+      "text": "background: #fafafa;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v2.css",
+      "line": 164,
+      "value": "#f6f6f8",
+      "text": "background: #f6f6f8;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v2.css",
+      "line": 330,
+      "value": "#717278",
+      "text": "color: #717278;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v2.css",
+      "line": 335,
+      "value": "#f6f8fb",
+      "text": "background: #f6f8fb;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v2.css",
+      "line": 394,
+      "value": "#f3f3f5",
+      "text": "background: #f3f3f5;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v2.css",
+      "line": 400,
+      "value": "#ebebee",
+      "text": "background: #ebebee;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v3.css",
+      "line": 34,
+      "value": "#172033",
+      "text": "background: #172033;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v3.css",
+      "line": 56,
+      "value": "#9a9ea5",
+      "text": "color: #9a9ea5;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v3.css",
+      "line": 70,
+      "value": "#555a61",
+      "text": "color: #555a61;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v3.css",
+      "line": 76,
+      "value": "#f0f2f5",
+      "text": "background: #f0f2f5;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v3.css",
+      "line": 117,
+      "value": "#f1f3f5",
+      "text": "background: #f1f3f5;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v3.css",
+      "line": 160,
+      "value": "#f6f7f9",
+      "text": "background: #f6f7f9;"
+    },
+    {
+      "file": "apps/web/src/styles/operations-workspace-v3.css",
+      "line": 173,
+      "value": "#747980",
+      "text": "color: #747980;"
+    },
+    {
+      "file": "apps/web/src/styles/profit.css",
+      "line": 155,
+      "value": "#fffaf0",
+      "text": "background: #fffaf0;"
+    },
+    {
+      "file": "apps/web/src/styles/reports.css",
+      "line": 26,
+      "value": "#172033",
+      "text": "color: #172033;"
+    },
+    {
+      "file": "apps/web/src/styles/review-voc.css",
+      "line": 76,
+      "value": "#fffbeb",
+      "text": "background: #fffbeb;"
+    },
+    {
+      "file": "apps/web/src/styles/review-voc.css",
+      "line": 77,
+      "value": "#fde68a",
+      "text": "border: 1px solid #fde68a;"
+    },
+    {
+      "file": "apps/web/src/styles/review-voc.css",
+      "line": 83,
+      "value": "#fecaca",
+      "text": "border: 1px solid #fecaca;"
+    },
+    {
+      "file": "apps/web/src/styles/rules.css",
+      "line": 176,
+      "value": "#8e8e93",
+      "text": "border-left: 3px solid #8e8e93;"
+    },
+    {
+      "file": "apps/web/src/styles/rules.css",
+      "line": 184,
+      "value": "#f2faf5",
+      "text": "background: #f2faf5;"
+    },
+    {
+      "file": "apps/web/src/styles/rules.css",
+      "line": 185,
+      "value": "#248a4b",
+      "text": "border-left-color: #248a4b;"
+    },
+    {
+      "file": "apps/web/src/styles/theme-overrides.css",
+      "line": 56,
+      "value": "#f8fbff",
+      "text": "color: #f8fbff;"
+    },
+    {
+      "file": "apps/web/src/styles/theme-overrides.css",
+      "line": 136,
+      "value": "#f8fbff",
+      "text": "color: #f8fbff;"
+    },
+    {
+      "file": "apps/web/src/styles/theme-overrides.css",
+      "line": 220,
+      "value": "#111827",
+      "text": "color: #111827;"
+    },
+    {
+      "file": "apps/web/src/styles/theme-overrides.css",
+      "line": 343,
+      "value": "#f5f8fc",
+      "text": "background: #f5f8fc;"
+    },
+    {
+      "file": "apps/web/src/styles/topbar-health.css",
+      "line": 56,
+      "value": "#22c55e",
+      "text": "background: #22c55e;"
+    }
+  ]
+}

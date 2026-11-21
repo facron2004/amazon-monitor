@@ -185,7 +185,7 @@ function updateWatchLevel(value: unknown): void {
 }
 
 .watch-reason {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   font-size: 12px;
   margin: 8px 0 0;
 }

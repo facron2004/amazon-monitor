@@ -93,8 +93,8 @@ function isStrategyFocusRow(row: unknown): row is StrategyFocusRow {
 
 <style scoped>
 .strategy-focus-panel {
-  background: #ffffff;
-  border: 1px solid #d9e2ec;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 12px;
@@ -116,18 +116,18 @@ function isStrategyFocusRow(row: unknown): row is StrategyFocusRow {
 }
 
 .strategy-focus-title svg {
-  color: #0f766e;
+  color: var(--apple-blue);
   flex: 0 0 auto;
 }
 
 .strategy-focus-title span,
 .strategy-cell small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .strategy-focus-title strong {
-  color: #0f172a;
+  color: var(--apple-label);
   display: block;
   font-size: 15px;
   margin-top: 2px;
@@ -153,12 +153,12 @@ function isStrategyFocusRow(row: unknown): row is StrategyFocusRow {
 }
 
 .score-flow-cell strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-variant-numeric: tabular-nums;
 }
 
 .strategy-focus-panel :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 
 .strategy-focus-panel :deep(.el-table) {

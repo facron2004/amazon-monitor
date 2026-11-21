@@ -67,7 +67,7 @@ function formatTime(value: string): string {
 
 <style scoped>
 .note-timeline {
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--apple-separator);
   display: grid;
   gap: 12px;
   margin-top: 18px;
@@ -83,13 +83,13 @@ function formatTime(value: string): string {
 
 .section-head span,
 .section-head small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   font-weight: 600;
 }
 
 .section-head h3 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 15px;
   margin: 3px 0 0;
 }
@@ -99,12 +99,12 @@ function formatTime(value: string): string {
 }
 
 .timeline :deep(.el-timeline-item__timestamp) {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .timeline p {
-  color: #334155;
+  color: var(--apple-label-secondary);
   line-height: 1.55;
   margin: 0;
   overflow-wrap: anywhere;

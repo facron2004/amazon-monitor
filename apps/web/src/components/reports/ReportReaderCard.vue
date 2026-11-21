@@ -103,7 +103,7 @@ const emit = defineEmits<{
 }
 
 pre.report {
-  background: #f8fafc;
+  background: var(--apple-canvas-sunken);
   border: 1px solid #e4e7ec;
   border-radius: 6px;
   color: #253043;

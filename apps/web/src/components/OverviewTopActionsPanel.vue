@@ -165,7 +165,7 @@ function feedbackLoadingKey(actionIndex: number): string | null {
     <ol v-else class="top-actions-list">
       <li class="top-actions-table-head" aria-hidden="true">
         <span>序号</span>
-        <span>类型</span>
+        <span>图标</span>
         <span>事项 / 原因 / 建议</span>
         <span>操作</span>
       </li>
@@ -177,10 +177,12 @@ function feedbackLoadingKey(actionIndex: number): string | null {
             <span :class="['level-pill', `level-pill-${event.eventLevel}`]">{{ event.eventLevel }}</span>
             <span class="event-type">{{ insightEventTypeLabels[event.eventType] }}</span>
             <InsightScoreBadge :score="event.scoreTotal" :level="event.scoreLevel" compact />
+            <h3>{{ event.brand || "未知品牌" }} · {{ event.asin || "品牌事件" }}</h3>
           </div>
-          <h3>{{ event.brand || "未知品牌" }} · {{ event.asin || "品牌事件" }}</h3>
-          <p v-if="describeOverviewEvent(event)">{{ describeOverviewEvent(event) }}</p>
-          <p v-if="event.suggestedAction" class="suggested">建议：{{ event.suggestedAction }}</p>
+          <p v-if="describeOverviewEvent(event) || event.suggestedAction" class="action-reason">
+            <span>{{ describeOverviewEvent(event) }}</span>
+            <span v-if="event.suggestedAction" class="suggested">建议：{{ event.suggestedAction }}</span>
+          </p>
         </div>
         <div class="action-buttons">
           <button class="action-button action-button-detail" type="button" title="查看事件详情" @click="emit('open-asin', event)">

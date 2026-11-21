@@ -188,7 +188,7 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 
 .signal-flow-header span {
   align-items: center;
-  color: #0f172a;
+  color: var(--apple-label);
   display: inline-flex;
   font-size: 13px;
   font-weight: 800;
@@ -197,12 +197,12 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 }
 
 .signal-flow-header small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .signal-flow-header strong {
-  color: #0f766e;
+  color: var(--apple-blue);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -216,8 +216,8 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 
 .signal-flow-metrics :deep(.el-statistic),
 .signal-flow-metric {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   min-width: 0;
   padding: 9px 10px;
@@ -226,13 +226,13 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 .signal-flow-metrics :deep(.el-statistic__head),
 .signal-flow-metric span,
 .signal-flow-metric small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .signal-flow-metrics :deep(.el-statistic__content),
 .signal-flow-metric strong {
-  color: #0f172a;
+  color: var(--apple-label);
   display: block;
   font-size: 20px;
   font-weight: 800;
@@ -252,8 +252,8 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 }
 
 .signal-flow-item {
-  background: #ffffff;
-  border: 1px solid #d9e2ec;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   cursor: pointer;
   display: grid;
@@ -266,8 +266,8 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 }
 
 .signal-flow-item:hover {
-  border-color: #14b8a6;
-  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+  border-color: var(--apple-blue);
+  box-shadow: var(--shadow-md);
 }
 
 .signal-flow-title {
@@ -288,7 +288,7 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 }
 
 .signal-flow-title svg {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   flex: 0 0 auto;
 }
 
@@ -299,13 +299,13 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 }
 
 .signal-flow-item strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 14px;
   line-height: 1.35;
 }
 
 .signal-flow-item small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: -webkit-box;
   font-size: 12px;
   line-height: 1.45;
@@ -315,8 +315,8 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 }
 
 .signal-next-action {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 3px;
@@ -325,7 +325,7 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 }
 
 .signal-next-action b {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 12px;
   line-height: 1.35;
   overflow: hidden;
@@ -334,7 +334,7 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 }
 
 .signal-next-action em {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: -webkit-box;
   font-size: 12px;
   font-style: normal;
@@ -345,10 +345,10 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 }
 
 .signal-flow-meta em {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 999px;
-  color: #475569;
+  color: var(--apple-label-secondary);
   font-size: 11px;
   font-style: normal;
   line-height: 1;
@@ -367,17 +367,17 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 }
 
 .signal-score b {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
 .signal-score :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 
 .signal-flow-metric :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 
 .signal-stage-board {
@@ -387,8 +387,8 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 }
 
 .signal-stage-row {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   color: inherit;
   cursor: pointer;
@@ -402,8 +402,8 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 
 .signal-stage-row:hover:not(:disabled),
 .signal-stage-row.is-active {
-  border-color: #14b8a6;
-  box-shadow: 0 10px 22px rgba(15, 23, 42, 0.08);
+  border-color: var(--apple-blue);
+  box-shadow: var(--shadow-md);
 }
 
 .signal-stage-row:disabled {
@@ -420,14 +420,14 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 }
 
 .signal-stage-main strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 16px;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
 
 .signal-stage-row small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 11px;
   line-height: 1.35;
   overflow: hidden;
@@ -436,7 +436,7 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
 }
 
 .signal-stage-row :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 
 @media (max-width: 760px) {

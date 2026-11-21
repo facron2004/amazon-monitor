@@ -125,21 +125,15 @@ export async function runReviewVocCollectionForProduct(
       );
     }
 
-    // ── Freshness skip: within TTL the job completes without a page visit.
+    // ── Freshness skip: within TTL the job completes without a page visit
+    // and without a task log. A success log here is noise — nothing was
+    // collected — and a failed log would make the queue retry a fresh product.
     const syncState = store.getProductReviewSyncState(productId, options.organizationId);
     if (options.forceRefresh !== true) {
       if (syncStateFresh(syncState)) {
-        return writeReviewTaskLog(store, {
-          orgId: product.orgId,
-          productSku,
-          productMarketplace,
-          status: "success",
-          startTime,
-          pageCount: 0,
-          successCount: 0,
-          errorMessage: null,
-          skipped: `synced ${formatHoursAgo(syncState?.lastSuccessAt ?? "")} ago, within TTL`
-        });
+        const skipped = `synced ${formatHoursAgo(syncState?.lastSuccessAt ?? "")} ago, within TTL`;
+        console.log(`[${ts()}] [ReviewVoc] - sku=${productSku} skipped: ${skipped}`);
+        return skippedReviewResult(product.orgId, productSku, productMarketplace, startTime, skipped);
       }
       const blockedForMs = syncStateBlockedForMs(syncState);
       if (blockedForMs > 0) {
@@ -178,6 +172,8 @@ export async function runReviewVocCollectionForProduct(
     const nextDueAt = new Date(Date.now() + reviewSyncTtlMs()).toISOString();
     // We visited a page, were not blocked, but stored nothing while the page
     // did show review cards — that is a parse-quality gap, not a success.
+    // The queue only retries a failed task log, so partial must be failed and
+    // retryable; otherwise the gap is recorded as a completed job.
     const syncStatus = !zeroReviewPage && usableReviews.length === 0 && pages.length > 0 ? "partial" : "success";
 
     store.runInTransaction(() => {
@@ -202,11 +198,11 @@ export async function runReviewVocCollectionForProduct(
       store.upsertProductReviewSyncState({
         productId,
         lastAttemptAt: syncedAt,
-        lastSuccessAt: syncedAt,
-        nextDueAt,
-        reviewCount: store.listProductReviews({ productId, limit: 1000 }).length,
+        lastSuccessAt: syncStatus === "success" ? syncedAt : null,
+        nextDueAt: syncStatus === "success" ? nextDueAt : null,
+        reviewCount: countStoredProductReviews(store, productId),
         syncStatus,
-        syncError: null,
+        syncError: syncStatus === "partial" ? "No storable reviews extracted from a page that showed review cards" : null,
         blockedCount: 0,
         blockedUntil: null
       });
@@ -218,8 +214,25 @@ export async function runReviewVocCollectionForProduct(
     if (zeroReviewPage) summaryParts.push("product has no reviews");
     if (skippedDateCount > 0) summaryParts.push(`${skippedDateCount} skipped (unparseable date)`);
     if (syncStatus === "partial") summaryParts.push("no storable reviews extracted");
+    const summary = summaryParts.join("; ");
+    if (syncStatus === "partial") {
+      console.error(
+        `[${ts()}] [ReviewVoc] ✗ sku=${productSku} partial after ${formatDuration(Date.now() - t0)} — ${summary}`
+      );
+      return writeReviewTaskLog(store, {
+        orgId: product.orgId,
+        productSku,
+        productMarketplace,
+        status: "failed",
+        startTime,
+        pageCount: pages.length,
+        successCount: 0,
+        errorMessage: summary,
+        retryable: true
+      });
+    }
     console.log(
-      `[${ts()}] [ReviewVoc] ✓ sku=${productSku} done in ${formatDuration(Date.now() - t0)} — ${summaryParts.join(", ")}`
+      `[${ts()}] [ReviewVoc] ✓ sku=${productSku} done in ${formatDuration(Date.now() - t0)} — ${summary}`
     );
 
     return writeReviewTaskLog(store, {
@@ -230,8 +243,7 @@ export async function runReviewVocCollectionForProduct(
       startTime,
       pageCount: pages.length,
       successCount: usableReviews.length,
-      errorMessage: summaryParts.join("; "),
-      skipped: null
+      errorMessage: skippedDateCount > 0 ? summary : null
     });
   } catch (error) {
     const abortError = abortErrorIfSignaled(options.signal);
@@ -273,7 +285,6 @@ export async function runReviewVocCollectionForProduct(
         pageCount: 0,
         successCount: 0,
         errorMessage: message,
-        skipped: null,
         retryable: true,
         retryAfterMs: cooldownMs
       });
@@ -289,7 +300,6 @@ export async function runReviewVocCollectionForProduct(
         pageCount: 0,
         successCount: 0,
         errorMessage: error.message,
-        skipped: null,
         retryable: true,
         retryAfterMs: error.retryAfterMs
       });
@@ -313,7 +323,6 @@ export async function runReviewVocCollectionForProduct(
       pageCount: 0,
       successCount: 0,
       errorMessage: message,
-      skipped: null,
       retryable: !terminal
     });
   }
@@ -322,6 +331,52 @@ export async function runReviewVocCollectionForProduct(
 function resolveLogOrgId(store: Store, productId: number, options: ReviewVocCollectionOptions): number {
   if (options.organizationId !== undefined) return options.organizationId;
   return store.getProduct(productId)?.orgId ?? 1;
+}
+
+/**
+ * Stored review rows for one product. `listProductReviews` clamps its limit
+ * at 1000, so a single page cannot count a larger history. Pages of exactly
+ * that size are summed until a short page, which is the true total.
+ */
+function countStoredProductReviews(store: Store, productId: number): number {
+  const pageSize = 1000;
+  let total = 0;
+  for (let offset = 0; ; offset += pageSize) {
+    const page = store.listProductReviews({ productId, limit: pageSize, offset });
+    total += page.length;
+    if (page.length < pageSize) return total;
+  }
+}
+
+/**
+ * TTL skip is a completed no-op: the queue treats any non-failed result as
+ * done, and the task-log schema has no skipped status. Returning a log-shaped
+ * result without inserting a row keeps the skip out of the task history.
+ */
+function skippedReviewResult(
+  orgId: number,
+  productSku: string,
+  productMarketplace: string | null,
+  startTime: string,
+  reason: string
+): CollectJobResult {
+  return {
+    id: 0,
+    orgId,
+    taskType: REVIEW_TASK_LOG_TYPE,
+    keywordId: null,
+    keyword: productSku,
+    marketplace: productMarketplace,
+    status: "success",
+    startTime,
+    endTime: new Date().toISOString(),
+    pageCount: 0,
+    successCount: 0,
+    failCount: 0,
+    errorMessage: reason,
+    retryCount: 0,
+    createdAt: startTime
+  };
 }
 
 function formatHoursAgo(iso: string): string {
@@ -338,15 +393,11 @@ interface ReviewTaskLogInput {
   pageCount: number;
   successCount: number;
   errorMessage: string | null;
-  skipped: string | null;
   retryable?: boolean;
   retryAfterMs?: number;
 }
 
 function writeReviewTaskLog(store: Store, input: ReviewTaskLogInput): CollectJobResult {
-  if (input.skipped) {
-    console.log(`[${ts()}] [ReviewVoc] - sku=${input.productSku} skipped: ${input.skipped}`);
-  }
   const log = store.insertTaskLog({
     orgId: input.orgId,
     taskType: REVIEW_TASK_LOG_TYPE,
@@ -362,9 +413,19 @@ function writeReviewTaskLog(store: Store, input: ReviewTaskLogInput): CollectJob
     errorMessage: input.errorMessage,
     retryCount: 0
   });
+  if (input.status !== "failed") return log;
+  // The queue retries a failed log unless retryable is explicitly false, and
+  // only honours a delay when retryAfterMs is finite — otherwise it falls
+  // through to the generic backoff. A failed result always states retryable.
+  // A retry delay is attached only for a retryable failure that supplied one,
+  // so a terminal failure can never carry a delay the queue would ignore.
+  const retryable = input.retryable !== false;
+  const retryAfterMs = retryable && input.retryAfterMs !== undefined && Number.isFinite(input.retryAfterMs)
+    ? Math.max(0, input.retryAfterMs)
+    : undefined;
   return {
     ...log,
-    ...(input.retryable === undefined ? {} : { retryable: input.retryable }),
-    ...(input.retryAfterMs === undefined ? {} : { retryAfterMs: input.retryAfterMs })
+    retryable,
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs })
   };
 }

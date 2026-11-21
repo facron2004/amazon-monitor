@@ -66,8 +66,8 @@ function rankDelta(event: InsightEvent): string {
 
 <style scoped>
 .event-list-panel {
-  background: #ffffff;
-  border: 1px solid #d9e2ec;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   padding: 16px;
 }
@@ -81,13 +81,13 @@ function rankDelta(event: InsightEvent): string {
 }
 
 .panel-title span {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: block;
   font-size: 12px;
 }
 
 .panel-title h3 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 18px;
   line-height: 1.2;
   margin: 3px 0 0;
@@ -100,8 +100,8 @@ function rankDelta(event: InsightEvent): string {
 
 .event-row {
   align-items: center;
-  background: #f8fafc;
-  border: 1px solid #dbe3ed;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   cursor: pointer;
   display: grid;
@@ -113,8 +113,8 @@ function rankDelta(event: InsightEvent): string {
 
 .event-row img,
 .event-image-fallback {
-  background: #eef2f7;
-  border: 1px solid #dbe3ed;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   height: 72px;
   object-fit: contain;
@@ -123,7 +123,7 @@ function rankDelta(event: InsightEvent): string {
 
 .event-image-fallback {
   align-items: center;
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: flex;
   font-size: 12px;
   justify-content: center;
@@ -150,23 +150,23 @@ function rankDelta(event: InsightEvent): string {
 }
 
 .event-row-topline span {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--apple-red-tint);
+  color: var(--apple-red-text);
 }
 
 .event-row-topline b {
-  background: #e0f2fe;
-  color: #075985;
+  background: var(--apple-blue-tint);
+  color: var(--apple-blue);
   font-weight: 600;
 }
 
 .event-row-topline small {
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--apple-canvas-sunken);
+  color: var(--apple-label-secondary);
 }
 
 .event-main h4 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 15px;
   line-height: 1.35;
   margin: 8px 0 3px;
@@ -176,13 +176,13 @@ function rankDelta(event: InsightEvent): string {
 }
 
 .event-main p {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 13px;
   margin: 0 0 8px;
 }
 
 .event-metrics {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: grid;
   gap: 4px;
   justify-items: end;
@@ -190,11 +190,11 @@ function rankDelta(event: InsightEvent): string {
 }
 
 .event-metrics strong {
-  color: #0f172a;
+  color: var(--apple-label);
 }
 
 .empty-copy {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   margin: 0;
 }
 

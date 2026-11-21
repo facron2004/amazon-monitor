@@ -56,8 +56,8 @@ function submit(): void {
 </template>
 
 <style scoped>
-.review-evidence { border: 1px solid #e4e7ed; border-radius: 6px; color: #606266; margin-bottom: 12px; padding: 10px 12px; }
-.review-evidence strong { color: #303133; font-size: 12px; }
+.review-evidence { border: 1px solid var(--apple-separator); border-radius: 6px; color: var(--apple-label-secondary); margin-bottom: 12px; padding: 10px 12px; }
+.review-evidence strong { color: var(--apple-label); font-size: 12px; }
 .review-evidence p { line-height: 1.55; margin: 6px 0; white-space: pre-wrap; }
-.review-evidence small { color: #909399; }
+.review-evidence small { color: var(--apple-label-tertiary); }
 </style>

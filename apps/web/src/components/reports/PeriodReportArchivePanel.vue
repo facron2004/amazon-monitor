@@ -118,7 +118,7 @@ function formatUpdatedAt(value: string): string {
 }
 
 .period-archive-metrics div {
-  color: #667085;
+  color: var(--apple-label-tertiary);
   display: grid;
   font-size: 11px;
   gap: 3px;

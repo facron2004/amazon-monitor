@@ -111,7 +111,7 @@ function selectCard(eventKey: string): void {
 
 <style scoped>
 .lane-panel {
-  background: var(--bg-surface, #ffffff);
+  background: var(--bg-surface);
   border: 1px solid var(--border-color);
   border-radius: 14px;
   display: flex;
@@ -122,13 +122,13 @@ function selectCard(eventKey: string): void {
   padding: 12px 14px;
 }
 
-.lane-panel--movers { border-top: 3px solid #1d4ed8; }
-.lane-panel--promotions { border-top: 3px solid #b45309; }
-.lane-panel--fading { border-top: 3px solid #991b1b; }
+.lane-panel--movers { border-top: 3px solid var(--apple-blue); }
+.lane-panel--promotions { border-top: 3px solid var(--apple-orange-text); }
+.lane-panel--fading { border-top: 3px solid var(--apple-red-text); }
 
 .lane-panel-head h3 {
   align-items: center;
-  color: var(--text-primary, #0f172a);
+  color: var(--text-primary);
   display: inline-flex;
   font-size: 14px;
   gap: 6px;
@@ -136,16 +136,16 @@ function selectCard(eventKey: string): void {
 }
 
 .lane-panel-count {
-  background: #f1f5f9;
+  background: var(--apple-canvas-sunken);
   border-radius: 999px;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   font-size: 11px;
   font-weight: 700;
   padding: 2px 8px;
 }
 
 .lane-panel-head p {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   font-size: 11.5px;
   margin: 4px 0 0;
 }
@@ -157,7 +157,7 @@ function selectCard(eventKey: string): void {
 
 .lane-card {
   align-items: center;
-  background: #f8fafc;
+  background: var(--apple-canvas-sunken);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   color: inherit;
@@ -172,17 +172,17 @@ function selectCard(eventKey: string): void {
 }
 
 .lane-card:hover {
-  background: #eef2ff;
+  background: var(--apple-blue-tint);
   border-color: var(--color-primary-border, rgba(96, 165, 250, 0.5));
 }
 
 .lane-card:focus-visible {
-  outline: 2px solid var(--color-primary, #2563eb);
+  outline: 2px solid var(--color-primary);
   outline-offset: -2px;
 }
 
 .lane-card-meta strong {
-  color: var(--text-primary, #0f172a);
+  color: var(--text-primary);
   display: block;
   font-size: 12px;
   overflow: hidden;
@@ -191,7 +191,7 @@ function selectCard(eventKey: string): void {
 }
 
 .lane-card-meta small {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   display: block;
   font-size: 11px;
   font-weight: 500;
@@ -205,13 +205,13 @@ function selectCard(eventKey: string): void {
   padding: 2px 6px;
 }
 
-.lane-card-delta.is-up { background: #dcfce7; color: #166534; }
-.lane-card-delta.is-down { background: #fee2e2; color: #991b1b; }
-.lane-card-delta.is-flat { background: #f1f5f9; color: #475569; }
-.lane-card-delta.is-neutral { background: #f1f5f9; color: #64748b; }
+.lane-card-delta.is-up { background: var(--apple-green-tint); color: var(--apple-green-text); }
+.lane-card-delta.is-down { background: var(--apple-red-tint); color: var(--apple-red-text); }
+.lane-card-delta.is-flat { background: var(--apple-canvas-sunken); color: var(--apple-label-secondary); }
+.lane-card-delta.is-neutral { background: var(--apple-canvas-sunken); color: var(--apple-label-tertiary); }
 
 .lane-card-tag {
-  color: var(--text-secondary, #475569);
+  color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
 }
@@ -221,7 +221,7 @@ function selectCard(eventKey: string): void {
   background: #ffffff;
   border: 1px solid var(--border-color);
   border-radius: 6px;
-  color: var(--text-secondary, #475569);
+  color: var(--text-secondary);
   cursor: pointer;
   display: inline-flex;
   height: 22px;
@@ -231,12 +231,12 @@ function selectCard(eventKey: string): void {
 }
 
 .lane-card-open:hover {
-  background: #f1f5f9;
-  color: var(--color-primary, #2563eb);
+  background: var(--apple-canvas-sunken);
+  color: var(--color-primary);
 }
 
 .lane-panel-empty {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   font-size: 12px;
   padding: 12px 0;
   text-align: center;
@@ -254,12 +254,12 @@ function selectCard(eventKey: string): void {
 }
 
 .lane-panel-table strong {
-  color: var(--text-secondary, #475569);
+  color: var(--text-secondary);
   font-size: 12px;
 }
 
 .lane-panel-table small {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   font-size: 11px;
 }
 
@@ -278,16 +278,16 @@ function selectCard(eventKey: string): void {
 }
 
 .lane-panel-table li span {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
 }
 
 .lane-panel-table li strong {
-  color: var(--text-primary, #0f172a);
+  color: var(--text-primary);
   font-size: 12px;
 }
 
 .lane-panel-table-empty {
-  color: var(--text-muted, #94a3b8);
+  color: var(--text-muted);
   justify-content: center !important;
 }
 </style>

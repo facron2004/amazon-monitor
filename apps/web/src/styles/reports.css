@@ -29,7 +29,7 @@
 }
 
 .report-kpi span {
-  color: #667085;
+  color: var(--apple-label-tertiary);
   font-size: 12px;
 }
 

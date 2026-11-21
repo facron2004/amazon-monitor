@@ -141,8 +141,8 @@ function isOwnershipLoadRow(row: unknown): row is OwnershipLoadRow {
 
 <style scoped>
 .ownership-panel {
-  background: #ffffff;
-  border: 1px solid #d9e2ec;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 12px;
@@ -164,17 +164,17 @@ function isOwnershipLoadRow(row: unknown): row is OwnershipLoadRow {
 }
 
 .ownership-title svg {
-  color: #2563eb;
+  color: var(--apple-blue);
   flex: 0 0 auto;
 }
 
 .ownership-title span {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .ownership-title strong {
-  color: #0f172a;
+  color: var(--apple-label);
   display: block;
   font-size: 15px;
   margin-top: 2px;
@@ -193,8 +193,8 @@ function isOwnershipLoadRow(row: unknown): row is OwnershipLoadRow {
 
 .ownership-metrics :deep(.el-statistic),
 .ownership-metric {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   min-width: 0;
   padding: 9px 10px;
@@ -203,13 +203,13 @@ function isOwnershipLoadRow(row: unknown): row is OwnershipLoadRow {
 .ownership-metrics :deep(.el-statistic__head),
 .ownership-metric span,
 .ownership-metric small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .ownership-metrics :deep(.el-statistic__content),
 .ownership-metric strong {
-  color: #0f172a;
+  color: var(--apple-label);
   display: block;
   font-size: 20px;
   font-weight: 800;
@@ -234,11 +234,11 @@ function isOwnershipLoadRow(row: unknown): row is OwnershipLoadRow {
 }
 
 .owner-cell svg {
-  color: #64748b;
+  color: var(--apple-label-secondary);
 }
 
 .owner-cell strong {
-  color: #0f172a;
+  color: var(--apple-label);
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -246,7 +246,7 @@ function isOwnershipLoadRow(row: unknown): row is OwnershipLoadRow {
 }
 
 .owner-cell small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: block;
   font-size: 12px;
   margin-top: 2px;
@@ -257,12 +257,12 @@ function isOwnershipLoadRow(row: unknown): row is OwnershipLoadRow {
 }
 
 .load-cell strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-variant-numeric: tabular-nums;
 }
 
 .ownership-panel :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 
 .ownership-panel :deep(.el-table) {
@@ -274,8 +274,8 @@ function isOwnershipLoadRow(row: unknown): row is OwnershipLoadRow {
 }
 
 .ownership-mobile-row {
-  background: #ffffff;
-  border: 1px solid #d9e2ec;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   color: inherit;
   cursor: pointer;
@@ -288,7 +288,7 @@ function isOwnershipLoadRow(row: unknown): row is OwnershipLoadRow {
 }
 
 .ownership-mobile-row:hover {
-  border-color: #93c5fd;
+  border-color: var(--apple-blue-tint-strong);
 }
 
 .ownership-mobile-head,
@@ -301,14 +301,14 @@ function isOwnershipLoadRow(row: unknown): row is OwnershipLoadRow {
 }
 
 .ownership-mobile-head strong {
-  color: #0f172a;
+  color: var(--apple-label);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .ownership-mobile-row small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: -webkit-box;
   font-size: 12px;
   line-height: 1.4;
@@ -323,7 +323,7 @@ function isOwnershipLoadRow(row: unknown): row is OwnershipLoadRow {
 }
 
 .ownership-mobile-load b {
-  color: #0f172a;
+  color: var(--apple-label);
   font-variant-numeric: tabular-nums;
 }
 
@@ -350,6 +350,20 @@ function isOwnershipLoadRow(row: unknown): row is OwnershipLoadRow {
 @media (max-width: 560px) {
   .ownership-metrics {
     grid-template-columns: 1fr;
+  }
+}
+@container action-rail (max-width: 620px) {
+  .ownership-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ownership-panel :deep(.el-table) {
+    display: none;
+  }
+
+  .ownership-mobile-list {
+    display: grid;
+    gap: 10px;
   }
 }
 </style>

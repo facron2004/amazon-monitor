@@ -72,41 +72,23 @@ function handleUpdateEventStatus(event: InsightEvent, status: "FOLLOWED" | "IGNO
 
 <template>
   <section class="overview-shell">
-    <section class="overview-hero panel">
-      <div class="overview-hero-copy">
-        <span class="overview-kicker">运营总览</span>
-        <h1>今日运营态势</h1>
-        <p><span aria-hidden="true"></span>实时汇总经营指标、风险与待办动作</p>
-      </div>
-
-      <div class="overview-hero-metrics" aria-label="今日运营脉冲">
-        <div class="hero-metric">
-          <BellRing :size="15" />
-          <div>
-            <span>关注事件</span>
-            <strong>{{ topSummary.length }}</strong>
-            <small>优先级事件</small>
-          </div>
-        </div>
-        <div class="hero-metric">
-          <ShieldAlert :size="15" />
-          <div>
-            <span>待处理预警</span>
-            <strong>{{ pendingAlertsCount }}</strong>
-            <small>需要确认</small>
-          </div>
-        </div>
-        <div class="hero-metric">
-          <SearchCheck :size="15" />
-          <div>
-            <span>监控关键词</span>
-            <strong>{{ keywords.length }}</strong>
-            <small>持续监控</small>
-          </div>
-        </div>
-      </div>
-    </section>
-
+    <div class="overview-context-strip">
+      <span class="overview-context-strip__title">今日运营态势</span>
+      <span class="overview-context-strip__meta">实时汇总经营指标、风险与待办动作</span>
+      <span class="overview-context-strip__spacer"></span>
+      <span class="overview-context-strip__metric">
+        <BellRing :size="13" aria-hidden="true" />
+        关注事件 <strong>{{ topSummary.length }}</strong>
+      </span>
+      <span class="overview-context-strip__metric">
+        <ShieldAlert :size="13" aria-hidden="true" />
+        待处理预警 <strong>{{ pendingAlertsCount }}</strong>
+      </span>
+      <span class="overview-context-strip__metric">
+        <SearchCheck :size="13" aria-hidden="true" />
+        监控关键词 <strong>{{ keywords.length }}</strong>
+      </span>
+    </div>
     <OverviewOperationsPanel :summary="summary?.operations ?? null" :major-event-count="majorEventCount" />
 
     <div class="overview-command-grid">

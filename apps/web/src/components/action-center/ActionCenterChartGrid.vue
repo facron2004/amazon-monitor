@@ -279,10 +279,10 @@ function rectTarget(event: MouseEvent): DOMRect | null {
 
 <style scoped>
 .action-chart-grid { row-gap: 12px; }
-.action-chart-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; display: grid; gap: 8px; min-width: 0; padding: 10px; }
+.action-chart-card { background: var(--apple-canvas-sunken); border: 1px solid var(--apple-separator); border-radius: 8px; display: grid; gap: 8px; min-width: 0; padding: 10px; }
 .chart-heading { display: grid; gap: 3px; min-width: 0; }
-.chart-title { align-items: center; color: #0f172a; display: flex; font-size: 12px; font-weight: 800; gap: 8px; }
-.chart-heading small { color: #64748b; font-size: 11px; font-weight: 600; line-height: 1.35; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chart-title { align-items: center; color: var(--apple-label); display: flex; font-size: 12px; font-weight: 800; gap: 8px; }
+.chart-heading small { color: var(--apple-label-secondary); font-size: 11px; font-weight: 600; line-height: 1.35; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .action-chart { height: 210px; min-width: 0; width: 100%; }
 [data-chart="action-trend"] { height: 230px; }
 [data-chart]:not([data-chart="action-trend"]) { cursor: pointer; }

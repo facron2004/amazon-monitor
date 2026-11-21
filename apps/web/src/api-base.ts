@@ -82,10 +82,65 @@ export function clearRequestCache(prefix?: string): void {
 
 registerSessionBoundaryListener(() => clearRequestCache());
 
+function notifyUnauthorized(): void {
+  const target = globalThis as typeof globalThis & {
+    dispatchEvent?: (event: Event) => boolean;
+    CustomEvent?: typeof CustomEvent;
+  };
+  if (typeof target.dispatchEvent !== "function" || typeof target.CustomEvent !== "function") return;
+  target.dispatchEvent(new target.CustomEvent("amazon-monitor-unauthorized"));
+}
+
 function createSessionBoundaryAbortError(): Error {
   const error = new Error("The session changed before the request completed.");
   error.name = "AbortError";
   return error;
+}
+
+const NETWORK_ERROR_MESSAGE = "网络连接失败，请检查网络后重试";
+const UNAUTHORIZED_ERROR_MESSAGE = "登录已失效，请重新登录";
+const TIMEOUT_ERROR_MESSAGE = "请求超时，请稍后重试";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function readErrorMessage(value: unknown): string | null {
+  if (!isRecord(value)) return null;
+  const message = value.message;
+  return typeof message === "string" && message.trim() ? message.trim() : null;
+}
+
+function looksLikeHtml(value: string): boolean {
+  const trimmed = value.trimStart().toLowerCase();
+  return trimmed.startsWith("<!doctype") || trimmed.startsWith("<html") || trimmed.startsWith("<");
+}
+
+async function readResponseErrorMessage(response: Response): Promise<string> {
+  if (response.status === 401) return UNAUTHORIZED_ERROR_MESSAGE;
+  const text = await response.text().catch(() => "");
+  const trimmed = text.trim();
+  if (!trimmed || looksLikeHtml(trimmed)) {
+    return response.statusText.trim() || `请求失败（${response.status}）`;
+  }
+  try {
+    return readErrorMessage(JSON.parse(trimmed)) ?? (response.statusText.trim() || `请求失败（${response.status}）`);
+  } catch {
+    return trimmed;
+  }
+}
+
+function timeoutError(): Error {
+  const error = new Error(TIMEOUT_ERROR_MESSAGE);
+  error.name = "TimeoutError";
+  return error;
+}
+
+function normalizeTransportError(error: unknown, timedOut: boolean): never {
+  if (timedOut && isAbortError(error)) throw timeoutError();
+  if (isAbortError(error)) throw error;
+  if (error instanceof TypeError) throw new Error(NETWORK_ERROR_MESSAGE);
+  throw error;
 }
 
 function assertCurrentSession(namespace: string): void {
@@ -112,12 +167,14 @@ export async function request<T>(path: string, init?: RequestOptions): Promise<T
     }
   }
 
-  // Build a timeout-aware AbortSignal
   const timeoutMs = init?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
 
-  // If the caller already provided a signal, forward its abort to our controller
   const forwardAbort = () => controller.abort(init?.signal?.reason);
   init?.signal?.addEventListener("abort", forwardAbort, { once: true });
 
@@ -135,10 +192,9 @@ export async function request<T>(path: string, init?: RequestOptions): Promise<T
       assertCurrentSession(namespace);
       if (!response.ok) {
         if (response.status === 401) {
-          window.dispatchEvent(new CustomEvent("amazon-monitor-unauthorized"));
+          notifyUnauthorized();
         }
-        const error = await response.json().catch(() => ({ message: response.statusText }));
-        throw new Error(error.message ?? response.statusText);
+        throw new Error(await readResponseErrorMessage(response));
       }
 
       if (response.status === 204) {
@@ -161,7 +217,8 @@ export async function request<T>(path: string, init?: RequestOptions): Promise<T
     }
 
     return await requestPromise;
-
+  } catch (error) {
+    return normalizeTransportError(error, timedOut);
   } finally {
     clearTimeout(timeoutId);
     init?.signal?.removeEventListener("abort", forwardAbort);
@@ -182,10 +239,9 @@ export async function downloadFile(path: string, filename: string): Promise<void
     });
     if (!response.ok) {
       if (response.status === 401) {
-        window.dispatchEvent(new CustomEvent("amazon-monitor-unauthorized"));
+        notifyUnauthorized();
       }
-      const error = await response.json().catch(() => ({ message: response.statusText }));
-      throw new Error(error.message ?? response.statusText);
+      throw new Error(await readResponseErrorMessage(response));
     }
 
     const blobUrl = URL.createObjectURL(await response.blob());

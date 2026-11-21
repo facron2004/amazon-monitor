@@ -60,7 +60,7 @@ function handleCloseManagement(): void {
 </script>
 
 <template>
-  <header class="category-header">
+  <header class="ap-toolbar category-header">
     <div class="category-header-title">
       <h1>类目情报</h1>
       <span class="category-header-subtitle">
@@ -182,7 +182,7 @@ function handleCloseManagement(): void {
 <style scoped>
 .category-header {
   align-items: center;
-  background: var(--bg-surface, #ffffff);
+  background: var(--bg-surface);
   border: 1px solid var(--border-color);
   border-radius: 14px;
   display: flex;
@@ -207,7 +207,7 @@ function handleCloseManagement(): void {
 
 .category-header-subtitle {
   align-items: center;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   display: inline-flex;
   flex-wrap: wrap;
   font-size: 12.5px;
@@ -216,10 +216,10 @@ function handleCloseManagement(): void {
 
 .category-data-pill {
   align-items: center;
-  background: #f1f5f9;
+  background: var(--apple-canvas-sunken);
   border: 1px solid var(--border-color);
   border-radius: 999px;
-  color: var(--text-secondary, #475569);
+  color: var(--text-secondary);
   display: inline-flex;
   font-weight: 600;
   gap: 4px;
@@ -227,13 +227,13 @@ function handleCloseManagement(): void {
 }
 
 .category-data-pill.is-fallback {
-  background: #fef3c7;
-  border-color: #f59e0b;
-  color: #92400e;
+  background: var(--apple-orange-tint);
+  border-color: var(--apple-orange);
+  color: var(--apple-orange-text);
 }
 
 .category-header-hint {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
 }
 
 .category-header-controls {
@@ -257,10 +257,10 @@ function handleCloseManagement(): void {
 .category-header-collect-all,
 .category-header-manage {
   align-items: center;
-  background: #f8fafc;
+  background: var(--apple-canvas-sunken);
   border: 1px solid var(--border-color);
   border-radius: 8px;
-  color: var(--text-secondary, #475569);
+  color: var(--text-secondary);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
@@ -271,8 +271,8 @@ function handleCloseManagement(): void {
 }
 
 .category-header-collect {
-  background: var(--color-primary, #2563eb);
-  border-color: var(--color-primary, #2563eb);
+  background: var(--color-primary);
+  border-color: var(--color-primary);
   color: #ffffff;
 }
 
@@ -289,13 +289,13 @@ function handleCloseManagement(): void {
 
 .category-header-collect-all:hover:not(:disabled),
 .category-header-manage:hover:not(:disabled) {
-  background: #f1f5f9;
+  background: var(--apple-canvas-sunken);
 }
 
 .category-header-manage[aria-pressed="true"] {
-  background: #e0f2fe;
-  border-color: #38bdf8;
-  color: #075985;
+  background: var(--apple-blue-tint);
+  border-color: var(--apple-blue);
+  color: var(--apple-blue-active);
 }
 
 .category-manage-backdrop {
@@ -336,7 +336,7 @@ function handleCloseManagement(): void {
 }
 
 .category-manage-modal header small {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   font-size: 12px;
 }
 
@@ -347,20 +347,20 @@ function handleCloseManagement(): void {
 }
 
 .category-manage-summary article {
-  background: #f8fafc;
+  background: var(--apple-canvas-sunken);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   padding: 8px 10px;
 }
 
 .category-manage-summary span {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   display: block;
   font-size: 11.5px;
 }
 
 .category-manage-summary strong {
-  color: var(--text-primary, #0f172a);
+  color: var(--text-primary);
   display: block;
   font-size: 16px;
   margin-top: 2px;
@@ -403,8 +403,8 @@ function handleCloseManagement(): void {
 }
 
 .category-manage-list th {
-  background: #f8fafc;
-  color: var(--text-muted, #64748b);
+  background: var(--apple-canvas-sunken);
+  color: var(--text-muted);
   font-weight: 600;
 }
 
@@ -413,21 +413,21 @@ function handleCloseManagement(): void {
 }
 
 .category-manage-list td small {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   display: block;
   font-size: 11px;
   margin-top: 2px;
 }
 
 .category-manage-list .empty {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   text-align: center;
 }
 
 .category-manage-list .link {
   background: transparent;
   border: none;
-  color: var(--color-primary, #2563eb);
+  color: var(--color-primary);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -436,8 +436,8 @@ function handleCloseManagement(): void {
 }
 
 .primary.compact {
-  background: var(--color-primary, #2563eb);
-  border: 1px solid var(--color-primary, #2563eb);
+  background: var(--color-primary);
+  border: 1px solid var(--color-primary);
   border-radius: 8px;
   color: #ffffff;
   cursor: pointer;
@@ -462,7 +462,7 @@ function handleCloseManagement(): void {
 }
 
 .icon-button:hover {
-  background: #f1f5f9;
+  background: var(--apple-canvas-sunken);
 }
 
 @media (max-width: 760px) {
@@ -483,5 +483,59 @@ function handleCloseManagement(): void {
   .category-manage-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+/* v4 density: the category header is one toolbar row, not a card. */
+.category-header {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--apple-separator);
+  border-radius: 0;
+  gap: 10px;
+  padding: 0 2px 8px;
+}
+
+.category-header-title h1 {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.category-header-subtitle {
+  font-size: var(--text-xs);
+}
+
+.category-data-pill {
+  min-height: 20px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.category-header-select select {
+  min-height: var(--density-control-h);
+  min-width: 200px;
+  padding: 0 8px;
+  border-radius: var(--radius-control);
+  font-size: var(--text-sm);
+}
+
+.category-header-collect,
+.category-header-collect-all,
+.category-header-manage {
+  min-height: var(--density-button-h);
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  font-size: var(--text-xs);
+}
+
+.category-manage-modal {
+  padding: 16px;
+  border-radius: var(--radius-panel);
+}
+
+.category-manage-list th,
+.category-manage-list td {
+  padding: 5px 10px;
 }
 </style>

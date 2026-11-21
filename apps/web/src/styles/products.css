@@ -164,7 +164,7 @@
 }
 
 .product-access-note {
-  border-left: 2px solid #f79009;
+  border-left: 2px solid var(--apple-orange);
   color: var(--text-muted);
   font-size: 11px;
   margin: 0;
@@ -197,7 +197,7 @@
 }
 
 .product-health-row:hover {
-  background: #f9fafb;
+  background: var(--apple-canvas-sunken);
 }
 
 .product-health-row > span:nth-child(2) {
@@ -241,7 +241,7 @@
 
 .product-score-evidence__row {
   align-items: center;
-  border-bottom: 1px solid #f2f4f7;
+  border-bottom: 1px solid var(--apple-canvas-sunken);
   display: grid;
   gap: 8px;
   grid-template-columns: 74px 28px minmax(0, 1fr);
@@ -345,7 +345,7 @@
 }
 
 .products-table-wrap tbody tr.selected {
-  background: #eef2ff;
+  background: var(--apple-blue-tint);
 }
 
 .products-error {
@@ -364,7 +364,7 @@
 .product-score-grid article {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
-  background: #f8fafc;
+  background: var(--apple-canvas-sunken);
   padding: 12px;
   display: grid;
   gap: 5px;

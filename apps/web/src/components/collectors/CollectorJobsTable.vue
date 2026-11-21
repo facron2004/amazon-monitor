@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { storeToRefs } from "pinia";
 import { ElButton, ElInput, ElOption, ElSelect } from "element-plus";
 import { FilterX, Search } from "@lucide/vue";
@@ -7,19 +8,62 @@ import { formatLocalDateTime } from "../../utils/formatters";
 import {
   collectorJobStatusLabels,
   collectorTaskTypeLabels,
-  formatCollectorDuration
+  formatCollectorDuration,
+  matchCollectorLog,
+  reviewVocEvidence,
+  type CollectorCatalog
 } from "./collector-display";
 
 const store = useCollectorsStore();
-const { filteredJobs, jobs, taskTypeFilter, statusFilter, sort, query, loading } = storeToRefs(store);
+const {
+  filteredJobs,
+  jobs,
+  logs,
+  keywords,
+  categories,
+  products,
+  taskTypeFilter,
+  statusFilter,
+  sort,
+  query,
+  loading,
+  refreshing,
+  loadedAt,
+  refreshFailed
+} = storeToRefs(store);
+
+const catalog = computed<CollectorCatalog>(() => ({
+  keywords: keywords.value,
+  categories: categories.value,
+  products: products.value
+}));
+
+const jobEvidence = computed(() => {
+  const rows = new Map<number, ReturnType<typeof reviewVocEvidence>>();
+  for (const job of filteredJobs.value) {
+    rows.set(job.id, reviewVocEvidence(job, catalog.value, matchCollectorLog(job, logs.value, catalog.value)));
+  }
+  return rows;
+});
+
+const emptyMessage = computed(() => {
+  if (loading.value && !loadedAt.value) return "正在读取任务队列...";
+  if (refreshFailed.value && jobs.value.length === 0) return "队列刷新失败，当前没有可展示的任务。请重试刷新。";
+  if (jobs.value.length === 0) return "队列为空。选择采集范围并点击「运行采集」后，任务会显示在这里。";
+  return "没有符合当前筛选的任务。清除筛选或改用其他条件。";
+});
 </script>
 
 <template>
-  <section class="panel collector-table-panel">
+  <section class="panel collector-table-panel" :aria-busy="refreshing">
     <header class="collector-section-head collector-table-head">
       <div>
         <p class="eyebrow">队列</p>
         <h3>任务队列</h3>
+        <span v-if="refreshing" class="collector-refresh-note" role="status">正在刷新队列...</span>
+        <span v-else-if="refreshFailed" class="collector-refresh-note is-failed" role="status">刷新失败，下面仍是上次成功读到的队列。</span>
+        <span v-else-if="loadedAt" class="collector-refresh-note">队列已更新 {{ formatLocalDateTime(loadedAt) }}</span>
+        <span v-else class="collector-refresh-note">队列尚未刷新</span>
       </div>
       <div class="collector-filters">
         <ElInput v-model="query" clearable placeholder="任务 ID、目标或错误" class="collector-search">
@@ -29,6 +73,7 @@ const { filteredJobs, jobs, taskTypeFilter, statusFilter, sort, query, loading }
           <ElOption label="全部类型" value="all" />
           <ElOption label="关键词" value="keyword" />
           <ElOption label="类目榜单" value="category" />
+          <ElOption label="数据源同步" value="data_source_sync" />
           <ElOption label="Review VOC" value="review_voc" />
         </ElSelect>
         <ElSelect v-model="statusFilter" aria-label="任务状态" class="collector-filter-select">
@@ -51,27 +96,42 @@ const { filteredJobs, jobs, taskTypeFilter, statusFilter, sort, query, loading }
       <table>
         <thead>
           <tr>
-            <th>任务</th><th>类型</th><th>目标</th><th>业务日期</th><th>入队时间</th><th>耗时</th><th>重试</th><th>下次尝试</th><th>状态</th><th>异常原因</th>
+            <th>任务</th><th>类型</th><th>目标</th><th>页数</th><th>业务日期</th><th>入队时间</th><th>耗时</th><th>重试</th><th>下次尝试</th><th>状态</th><th>失败原因</th><th>可否重试</th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="job in filteredJobs" :key="job.id">
             <td class="collector-sticky-cell"><strong>#{{ job.id }}</strong></td>
             <td>{{ collectorTaskTypeLabels[job.taskType] }}</td>
-            <td>#{{ job.targetId }}</td>
+            <td class="collector-target-cell">
+              <strong>{{ jobEvidence.get(job.id)?.target.label }}</strong>
+              <span>{{ jobEvidence.get(job.id)?.target.detail }}</span>
+            </td>
+            <td>{{ job.taskType === "review_voc" ? jobEvidence.get(job.id)?.pages : "-" }}</td>
             <td>{{ job.date }}</td>
             <td>{{ formatLocalDateTime(job.createdAt) }}</td>
             <td>{{ formatCollectorDuration(job.startedAt, job.completedAt) }}</td>
             <td>{{ job.retryCount }}</td>
             <td>{{ job.nextAttemptAt ? formatLocalDateTime(job.nextAttemptAt) : "-" }}</td>
             <td><span :class="['collector-status', `is-${job.status}`]">{{ collectorJobStatusLabels[job.status] }}</span></td>
-            <td class="collector-error-cell"><span :title="job.errorMessage ?? undefined">{{ job.errorMessage || "-" }}</span></td>
+            <td class="collector-error-cell">
+              <span :title="job.taskType === 'review_voc' ? jobEvidence.get(job.id)?.failure : (job.errorMessage ?? undefined)">
+                {{ job.taskType === "review_voc" ? jobEvidence.get(job.id)?.failure : (job.errorMessage || "-") }}
+              </span>
+            </td>
+            <td>
+              <span
+                v-if="job.taskType === 'review_voc'"
+                :class="['collector-retry', jobEvidence.get(job.id)?.retryable === true ? 'is-yes' : jobEvidence.get(job.id)?.retryable === false ? 'is-no' : 'is-unknown']"
+              >{{ jobEvidence.get(job.id)?.retry }}</span>
+              <span v-else>-</span>
+            </td>
           </tr>
         </tbody>
       </table>
     </div>
-    <div v-else class="empty-state collector-empty-state">
-      <p>{{ loading ? "正在读取任务队列..." : jobs.length ? "没有符合当前筛选的任务，请调整筛选条件。" : "暂无任务。选择采集范围并点击运行即可创建第一批任务。" }}</p>
+    <div v-else class="empty-state collector-empty-state" role="status">
+      <p>{{ emptyMessage }}</p>
     </div>
   </section>
 </template>

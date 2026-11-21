@@ -30,6 +30,12 @@ export const useReviewDocumentsStore = defineStore("reviewDocuments", () => {
   const coverageError = ref<string | null>(null);
   let coverageSequence = 0;
   let searchSequence = 0;
+  const isoDate = /^\d{4}-\d{2}-\d{2}$/u;
+  function orderedWindow(start: string, end: string, label: string): string | null {
+    if (!start && !end) return null;
+    if (!isoDate.test(start) || !isoDate.test(end) || start > end) return `${label}须同时填写，且开始日期不能晚于结束日期。`;
+    return null;
+  }
   watch([sourceType, marketplace, asin, query, queryVector, from, to], () => {
     searchSequence += 1; result.value = null; lastSearch.value = null; searching.value = false;
   }, { flush: "sync" });
@@ -46,8 +52,10 @@ export const useReviewDocumentsStore = defineStore("reviewDocuments", () => {
   async function loadCoverage(offset = 0): Promise<void> {
     const sequence = ++coverageSequence;
     coverageLoading.value = true; coverageError.value = null;
+    const windowError = orderedWindow(from.value, to.value, "覆盖日期");
+    if (windowError) { coverageError.value = windowError; coverageLoading.value = false; return; }
     const end = to.value || new Date().toISOString().slice(0, 10);
-    const start = from.value || new Date(Date.parse(end) - 29 * 86_400_000).toISOString().slice(0, 10);
+    const start = from.value || new Date(Date.parse(`${end}T00:00:00.000Z`) - 29 * 86_400_000).toISOString().slice(0, 10);
     try {
       const response = await reviewDocumentsApi.coverage({ from: start, to: end, marketplace: marketplace.value,
         asins: [asin.value.trim().toUpperCase()], reviewSourceType: sourceType.value, limit: 25, offset });
@@ -68,6 +76,9 @@ export const useReviewDocumentsStore = defineStore("reviewDocuments", () => {
 
   async function importDocuments(): Promise<void> {
     if (importing.value) return;
+    if (sourceType.value === "authorized_import" && !authorizationReference.value.trim()) {
+      error.value = "已授权导入必须填写授权依据。"; importResult.value = null; return;
+    }
     importing.value = true; error.value = null; importResult.value = null;
     try {
       const provenance = { sourceType: sourceType.value, sourceReference: sourceReference.value, authorizationReference: authorizationReference.value.trim() || null };
@@ -87,10 +98,14 @@ export const useReviewDocumentsStore = defineStore("reviewDocuments", () => {
   async function search(): Promise<void> {
     const sequence = ++searchSequence;
     searching.value = true; error.value = null; result.value = null;
+    const windowError = orderedWindow(from.value, to.value, "评论日期");
+    if (windowError || !query.value.trim()) {
+      error.value = windowError ?? "请填写检索问题。"; searching.value = false; return;
+    }
     try {
       const embedding = queryVector.value.trim() ? JSON.parse(queryVector.value) as unknown : undefined;
       // The API validates the supplied vector, model, and dimensions before searching.
-      const body = { marketplace: marketplace.value, asins: [asin.value.trim().toUpperCase()], query: query.value,
+      const body = { marketplace: marketplace.value, asins: [asin.value.trim().toUpperCase()], query: query.value.trim(),
         sourceType: sourceType.value, mode: "hybrid" as const, from: from.value || undefined, to: to.value || undefined,
         ...(embedding ? { queryEmbedding: embedding } : {}) };
       const input = body as Parameters<typeof reviewDocumentsApi.search>[0];

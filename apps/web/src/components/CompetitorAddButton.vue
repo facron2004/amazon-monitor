@@ -177,19 +177,19 @@ function downloadTemplate(): void {
 }
 
 .file-name {
-  color: var(--text-secondary, #475569);
+  color: var(--text-secondary);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
 
 .import-result {
-  border-top: 1px solid var(--border-soft, #e2e8f0);
+  border-top: 1px solid var(--border-soft);
   margin-top: 18px;
   padding-top: 16px;
 }
 
 .import-errors {
-  color: var(--color-danger, #dc2626);
+  color: var(--color-danger);
   font-size: 12px;
   line-height: 1.6;
   margin: 12px 0 0;

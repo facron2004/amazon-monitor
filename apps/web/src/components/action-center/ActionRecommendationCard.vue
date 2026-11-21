@@ -63,7 +63,7 @@ const summary = computed(() => buildActionRecommendationSummary(props.event, pro
 
 .recommendation-meta {
   align-items: center;
-  color: #475569;
+  color: var(--apple-label-secondary);
   display: inline-flex;
   gap: 6px;
 }

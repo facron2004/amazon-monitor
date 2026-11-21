@@ -63,7 +63,7 @@ function clearAll(): void {
       <div class="filter-depth">
         <span>事件 / 案例</span>
         <strong>{{ summary.eventsPerCase }}</strong>
-        <small>{{ summary.asinCaseCount ? "Grouped pressure" : "No matching cases" }}</small>
+        <small>{{ summary.asinCaseCount ? "按 ASIN 案卷聚合" : "暂无匹配案例" }}</small>
       </div>
     </div>
 
@@ -88,8 +88,8 @@ function clearAll(): void {
 
 <style scoped>
 .filter-summary {
-  background: #f8fafc;
-  border: 1px solid #d9e2ec;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 12px;
@@ -104,12 +104,12 @@ function clearAll(): void {
 }
 
 .filter-summary-title svg {
-  color: #2563eb;
+  color: var(--apple-blue);
   flex: 0 0 auto;
 }
 
 .filter-summary-title strong {
-  color: #0f172a;
+  color: var(--apple-label);
   display: block;
   font-size: 13px;
 }
@@ -128,29 +128,29 @@ function clearAll(): void {
 }
 
 .filter-summary-metrics :deep(.el-statistic) {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   min-width: 0;
   padding: 9px 10px;
 }
 
 .filter-summary-metrics :deep(.el-statistic__head) {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   margin-bottom: 2px;
 }
 
 .filter-summary-metrics :deep(.el-statistic__content) {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 20px;
   font-weight: 800;
   line-height: 1.2;
 }
 
 .filter-depth {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 5px;
@@ -160,18 +160,18 @@ function clearAll(): void {
 
 .filter-depth span,
 .filter-depth small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .filter-depth strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 20px;
   line-height: 1.2;
 }
 
 .filter-depth :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 
 .filter-chip-row {

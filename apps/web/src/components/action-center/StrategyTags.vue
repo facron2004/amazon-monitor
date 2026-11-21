@@ -38,10 +38,10 @@ const emit = defineEmits<{
 
 .strategy-tag {
   align-items: center;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
+  background: var(--apple-blue-tint);
+  border: 1px solid var(--apple-blue-tint);
   border-radius: 999px;
-  color: #065f46;
+  color: var(--apple-green-text);
   display: inline-flex;
   font-size: 12px;
   gap: 4px;

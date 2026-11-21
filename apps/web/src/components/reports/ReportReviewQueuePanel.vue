@@ -104,7 +104,7 @@ function dueLabel(event: InsightEvent): string {
 
 .panel-title {
   align-items: center;
-  color: #0f172a;
+  color: var(--apple-label);
   display: flex;
   font-size: 13px;
   font-weight: 800;
@@ -131,13 +131,13 @@ function dueLabel(event: InsightEvent): string {
 }
 
 .target-cell strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 12px;
 }
 
 .target-cell small,
 .action-text {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   font-size: 12px;
 }
 .action-text {

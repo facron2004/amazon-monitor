@@ -1,20 +1,56 @@
 /* Responsive Media Queries */
-@media (max-width: 1120px) {
+
+.nav button:focus-visible,
+.sidebar-close:focus-visible,
+.topbar-toggle:focus-visible,
+.sidebar-backdrop:focus-visible,
+.global-command-results button:focus-visible,
+.global-command input:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.global-command-results button.is-active {
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+}
+@media (max-width: 1180px) {
   .shell {
     grid-template-columns: 1fr;
   }
 
-  .sidebar {
-    position: static;
-    height: auto;
-    border-right: none;
-    border-bottom: 1px solid var(--border-color);
+  .shell > .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 90;
+    width: min(320px, calc(100vw - 24px));
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: auto;
+    border-right: 1px solid var(--border-color);
+    border-bottom: none;
+    border-radius: 0 16px 16px 0;
+    transform: translateX(-110%);
+    transition: transform 0.2s ease;
+  }
+
+  .shell > .sidebar.sidebar-open {
+    transform: translateX(0);
+  }
+
+  .sidebar-backdrop {
+    z-index: 80;
+  }
+
+  .sidebar-close,
+  .topbar-toggle {
+    display: inline-flex;
   }
 
   .nav,
   .side-tools {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    align-items: end;
+    grid-template-columns: 1fr;
+    align-items: stretch;
   }
 
   .side-tools {
@@ -68,6 +104,39 @@
   .rank-box,
   .price-box {
     grid-column: 2;
+  }
+}
+
+@media (max-width: 1180px) {
+  .shell > aside.sidebar {
+    position: fixed !important;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 90;
+    width: min(320px, calc(100vw - 24px));
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: auto;
+    border-bottom: none;
+    transform: translateX(-110%);
+  }
+
+  .shell > aside.sidebar.sidebar-open {
+    transform: translateX(0) !important;
+  }
+
+  .shell > .sidebar-backdrop {
+    z-index: 80;
+  }
+
+  .shell .sidebar-close,
+  .shell .topbar-toggle {
+    display: inline-flex;
+  }
+
+  .shell > aside.sidebar .nav {
+    grid-template-columns: 1fr;
   }
 }
 

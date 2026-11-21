@@ -69,6 +69,12 @@ const summaryMetrics = computed(() => {
   ];
 });
 
+function toneClass(tone: string): string {
+  if (tone === "danger") return "ap-kpi-strip__item--risk";
+  if (tone === "positive") return "ap-kpi-strip__item--good";
+  return "";
+}
+
 function formatRate(value: number | null, sampleCount: number): string {
   return value === null ? "样本不足" : `${value}% · ${sampleCount} 单`;
 }
@@ -107,17 +113,18 @@ function formatCycle(member: TaskTeamPerformanceMember): string {
     </div>
 
     <template v-else-if="performance">
-      <dl class="team-performance__summary">
+      <dl class="ap-kpi-strip team-performance__summary">
         <div
           v-for="metric in summaryMetrics"
           :key="metric.label"
-          :class="`is-${metric.tone}`"
+          class="ap-kpi-strip__item"
+          :class="toneClass(metric.tone)"
         >
-          <dt>
-            <component :is="metric.icon" :size="14" />
+          <dt class="ap-kpi-strip__label">
+            <component :is="metric.icon" :size="13" />
             {{ metric.label }}
           </dt>
-          <dd>{{ metric.value }}</dd>
+          <dd class="ap-kpi-strip__value">{{ metric.value }}</dd>
         </div>
       </dl>
 

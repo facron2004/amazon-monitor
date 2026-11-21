@@ -103,14 +103,74 @@ describe("review VOC collection pipeline", () => {
     ];
     await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector });
     expect(collector.calls).toHaveLength(1);
+    const logsAfterCollect = store.listTaskLogs(10);
 
     const second = await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector });
 
     expect(second.status).toBe("success");
+    expect(second.id).toBe(0);
+    expect(second.retryable).toBeUndefined();
     expect(collector.calls).toHaveLength(1);
-    expect(store.listTaskLogs({ limit: 10 }).map((log) => log.taskType)).toEqual(
-      expect.arrayContaining(["review_voc_collect"])
-    );
+    // A TTL skip completes the job without another success (or failed) log.
+    expect(store.listTaskLogs(10)).toEqual(logsAfterCollect);
+  });
+
+  it("counts every stored review when the history is larger than one list page", async () => {
+    const product = seedProduct();
+    const storedReviews = Array.from({ length: 1001 }, (_, index) => review({
+      externalReviewId: `R${index}`,
+      reviewDate: "2026-05-15",
+      title: `Review ${index}`,
+      body: `Body ${index}`
+    }));
+    for (const stored of storedReviews.slice(0, 1000)) {
+      store.upsertProductReview({
+        productId: product.id,
+        reviewDate: stored.reviewDate ?? "2026-05-15",
+        externalReviewId: stored.externalReviewId,
+        rating: stored.rating,
+        title: stored.title,
+        body: stored.body,
+        verifiedPurchase: stored.verifiedPurchase,
+        dataSource: "amazon_playwright"
+      });
+    }
+    collector.pagesByAsin[product.asin] = [
+      { pageNo: 1, url: "u", zeroReviewPage: false, reviews: [storedReviews[1000]!] }
+    ];
+
+    await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector });
+
+    expect(store.getProductReviewSyncState(product.id)?.reviewCount).toBe(1001);
+  });
+
+  it("records a partial extraction as a retryable failure without refreshing the TTL", async () => {
+    const product = seedProduct();
+    collector.pagesByAsin[product.asin] = [
+      {
+        pageNo: 1,
+        url: "u",
+        zeroReviewPage: false,
+        reviews: [review({ externalReviewId: "R-NODATE", reviewDate: null })]
+      }
+    ];
+
+    const result = await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector });
+
+    expect(result.status).toBe("failed");
+    expect(result.retryable).toBe(true);
+    expect(result.retryAfterMs).toBeUndefined();
+    expect(result.failCount).toBe(1);
+    const syncState = store.getProductReviewSyncState(product.id);
+    expect(syncState).toMatchObject({ syncStatus: "partial", reviewCount: 0, lastSuccessAt: null, nextDueAt: null });
+    expect(syncState?.syncError).toEqual(expect.any(String));
+
+    collector.pagesByAsin[product.asin] = [
+      { pageNo: 1, url: "u", zeroReviewPage: false, reviews: [review({ externalReviewId: "R-OK" })] }
+    ];
+    const retried = await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector });
+    expect(retried.status).toBe("success");
+    expect(collector.calls).toHaveLength(2);
   });
 
   it("re-collects when the TTL has expired and honours forceRefresh", async () => {
@@ -188,6 +248,7 @@ describe("review VOC collection pipeline", () => {
 
     expect(result.status).toBe("failed");
     expect(result.retryable).toBe(false);
+    expect(result.retryAfterMs).toBeUndefined();
     expect(collector.calls).toHaveLength(0);
   });
 
@@ -196,6 +257,7 @@ describe("review VOC collection pipeline", () => {
 
     expect(result.status).toBe("failed");
     expect(result.retryable).toBe(false);
+    expect(result.retryAfterMs).toBeUndefined();
   });
 
   it("collects only active products with an ASIN in the sweep helper", async () => {

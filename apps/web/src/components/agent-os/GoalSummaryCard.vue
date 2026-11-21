@@ -143,7 +143,7 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
 <style scoped>
 .agent-os-goal-card {
   background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--apple-separator);
   border-radius: 12px;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
   min-width: 0;
@@ -169,7 +169,7 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
 }
 
 .agent-os-eyebrow {
-  color: #2563eb;
+  color: var(--apple-blue);
   font-size: 11px;
   font-weight: 750;
   gap: 5px;
@@ -178,14 +178,14 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
 }
 
 .agent-os-goal-card h3 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 18px;
   line-height: 1.3;
   margin: 6px 0 0;
 }
 
 .agent-os-goal-card__identity p {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   font-size: 12px;
   line-height: 1.55;
   margin: 5px 0 0;
@@ -204,22 +204,22 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
 }
 
 .agent-os-goal-facts div {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   min-width: 0;
   padding: 10px;
 }
 
 .agent-os-goal-facts dt {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   font-size: 11px;
   gap: 4px;
   line-height: 1.4;
 }
 
 .agent-os-goal-facts dd {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 13px;
   font-weight: 700;
   margin: 5px 0 0;
@@ -230,12 +230,12 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
 
 .agent-os-goal-progress,
 .agent-os-constraints {
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--apple-separator);
   padding-top: 14px;
 }
 
 .agent-os-section-heading {
-  color: #475569;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   justify-content: space-between;
   margin-bottom: 9px;
@@ -249,12 +249,12 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
 }
 
 .agent-os-section-heading strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 14px;
 }
 
 .agent-os-section-heading h4 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 13px;
   margin: 0;
 }
@@ -277,7 +277,7 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
 
 .agent-os-constraints li {
   align-items: center;
-  color: #475569;
+  color: var(--apple-label-secondary);
   display: flex;
   font-size: 12px;
   gap: 8px;
@@ -304,14 +304,14 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
 }
 
 .agent-os-state--loading > span {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   flex-basis: 100%;
   font-size: 12px;
 }
 
 .agent-os-skeleton {
   animation: agent-os-pulse 1.3s ease-in-out infinite;
-  background: #e2e8f0;
+  background: var(--apple-separator);
   border-radius: 5px;
 }
 
@@ -331,9 +331,9 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
 }
 
 .agent-os-state--failed {
-  background: #fff7ed;
-  border: 1px solid #fed7aa;
-  color: #9a3412;
+  background: var(--apple-orange-tint);
+  border: 1px solid var(--apple-orange-tint);
+  color: var(--apple-orange-text);
   padding: 12px;
 }
 
@@ -350,12 +350,12 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
 }
 
 .agent-os-state__copy strong {
-  color: #7c2d12;
+  color: var(--apple-orange-text);
   font-size: 13px;
 }
 
 .agent-os-state__copy span {
-  color: #9a3412;
+  color: var(--apple-orange-text);
   font-size: 12px;
   overflow-wrap: anywhere;
 }
@@ -365,7 +365,7 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
   background: #ffffff;
   border: 1px solid #fdba74;
   border-radius: 7px;
-  color: #9a3412;
+  color: var(--apple-orange-text);
   cursor: pointer;
   display: inline-flex;
   flex: 0 0 auto;
@@ -384,7 +384,7 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
 
 .agent-os-state__retry:focus-visible,
 .agent-os-goal-card :deep(button:focus-visible) {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--apple-blue);
   outline-offset: 2px;
 }
 

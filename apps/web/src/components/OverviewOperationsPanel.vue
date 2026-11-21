@@ -82,9 +82,6 @@ const cards = computed<MetricCard[]>(() => {
     }
   ];
 });
-const primaryCards = computed(() => cards.value.slice(0, 4));
-const secondaryCards = computed(() => cards.value.slice(4));
-
 function moneyMetric(key: "salesAmount" | "previousSalesAmount" | "adSpend"): Pick<MetricCard, "value" | "detail"> {
   const available = marketplaces.value.filter((item) => item[key] !== null);
   if (available.length === 0) return { value: "--", detail: "录入当日经营指标后显示" };
@@ -138,28 +135,23 @@ function formatNumber(value: number | null): string {
       <p>{{ coverageText }} · {{ updatedText }}</p>
     </header>
 
-    <div class="overview-operations__primary-grid">
-      <article v-for="(card, index) in primaryCards" :key="card.label" :class="['operations-metric', card.tone && `operations-metric--${card.tone}`]">
-        <div class="operations-metric__label">
-          <component :is="card.icon" :size="15" />
+    <div class="ap-kpi-strip overview-kpi-strip">
+      <article
+        v-for="(card, index) in cards"
+        :key="card.label"
+        :class="['ap-kpi-strip__item', 'operations-metric', card.tone && `operations-metric--${card.tone}`]"
+      >
+        <span class="ap-kpi-strip__label operations-metric__label">
+          <component :is="card.icon" :size="13" aria-hidden="true" />
           <span>{{ card.label }}</span>
+        </span>
+        <div class="overview-kpi-strip__figure">
+          <strong class="ap-kpi-strip__value">{{ card.value }}</strong>
+          <div v-if="index === 0 && salesTrend.length" class="operations-trend" aria-label="近 7 日销售趋势">
+            <i v-for="point in salesTrend" :key="point.date" :style="{ height: `${point.height}px` }" :title="`${point.date}: ${point.salesAmount ?? '--'}`" />
+          </div>
         </div>
-        <strong>{{ card.value }}</strong>
-        <small>{{ card.detail }}</small>
-        <div v-if="index === 0 && salesTrend.length" class="operations-trend" aria-label="近 7 日销售趋势">
-          <i v-for="point in salesTrend" :key="point.date" :style="{ height: `${point.height}px` }" :title="`${point.date}: ${point.salesAmount ?? '--'}`" />
-        </div>
-      </article>
-    </div>
-
-    <div class="overview-operations__secondary-grid">
-      <article v-for="card in secondaryCards" :key="card.label" :class="['operations-metric', card.tone && `operations-metric--${card.tone}`]">
-        <div class="operations-metric__label">
-          <component :is="card.icon" :size="15" />
-          <span>{{ card.label }}</span>
-        </div>
-        <strong>{{ card.value }}</strong>
-        <small>{{ card.detail }}</small>
+        <small class="ap-kpi-strip__note">{{ card.detail }}</small>
       </article>
     </div>
 

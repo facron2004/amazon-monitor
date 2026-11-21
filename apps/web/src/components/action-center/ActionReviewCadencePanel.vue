@@ -190,8 +190,8 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
 
 <style scoped>
 .review-cadence-panel {
-  background: #ffffff;
-  border: 1px solid #d9e2ec;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 12px;
@@ -217,7 +217,7 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
 }
 
 .review-cadence-title svg {
-  color: #0f766e;
+  color: var(--apple-blue);
   flex: 0 0 auto;
 }
 
@@ -225,12 +225,12 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
 .review-bucket p,
 .due-cell small,
 .signal-cell small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .review-cadence-title strong {
-  color: #0f172a;
+  color: var(--apple-label);
   display: block;
   font-size: 15px;
   margin-top: 2px;
@@ -255,8 +255,8 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
 
 .review-cadence-health :deep(.el-statistic),
 .review-health-card {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   min-width: 0;
   padding: 9px 10px;
@@ -265,13 +265,13 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
 .review-cadence-health :deep(.el-statistic__head),
 .review-health-card span,
 .review-health-card small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .review-cadence-health :deep(.el-statistic__content),
 .review-health-card strong {
-  color: #0f172a;
+  color: var(--apple-label);
   display: block;
   font-size: 20px;
   font-weight: 800;
@@ -291,8 +291,8 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
 }
 
 .review-bucket {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   color: inherit;
   cursor: pointer;
@@ -305,7 +305,7 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
 }
 
 .review-bucket:hover {
-  border-color: #93c5fd;
+  border-color: var(--apple-blue-tint-strong);
 }
 
 .review-bucket-head {
@@ -315,7 +315,7 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
 }
 
 .review-bucket-head strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 22px;
   line-height: 1;
 }
@@ -334,7 +334,7 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
 .due-cell strong,
 .signal-cell strong,
 .score-cell {
-  color: #0f172a;
+  color: var(--apple-label);
 }
 
 .signal-cell strong {
@@ -348,7 +348,7 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
 }
 
 .review-cadence-panel :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 
 .review-cadence-panel :deep(.el-table) {
@@ -360,8 +360,8 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
 }
 
 .review-mobile-row {
-  background: #ffffff;
-  border: 1px solid #d9e2ec;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   color: inherit;
   cursor: pointer;
@@ -374,7 +374,7 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
 }
 
 .review-mobile-row:hover {
-  border-color: #93c5fd;
+  border-color: var(--apple-blue-tint-strong);
 }
 
 .review-mobile-head,
@@ -389,7 +389,7 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
 .review-mobile-row b,
 .review-mobile-head strong,
 .review-mobile-score strong {
-  color: #0f172a;
+  color: var(--apple-label);
 }
 
 .review-mobile-row b {
@@ -399,7 +399,7 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
 }
 
 .review-mobile-row small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: -webkit-box;
   font-size: 12px;
   line-height: 1.4;
@@ -444,6 +444,24 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
   }
 
   .review-cadence-health {
+    grid-template-columns: 1fr;
+  }
+
+  .review-cadence-panel :deep(.el-table) {
+    display: none;
+  }
+
+  .review-mobile-list {
+    display: grid;
+    gap: 10px;
+  }
+}
+@container action-rail (max-width: 620px) {
+  .review-cadence-health {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .review-bucket-grid {
     grid-template-columns: 1fr;
   }
 

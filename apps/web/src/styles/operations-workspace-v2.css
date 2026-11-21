@@ -4,36 +4,7 @@
  * This file intentionally loads last so the current feature styles remain
  * intact while the shared shell and information hierarchy stay consistent.
  */
-:root {
-  --ops-bg: #f4f5f7;
-  --ops-surface: #ffffff;
-  --ops-surface-subtle: #f8f8fa;
-  --ops-text: #1d1d1f;
-  --ops-text-secondary: #5f6065;
-  --ops-text-muted: #8b8c92;
-  --ops-line: rgba(29, 29, 31, 0.1);
-  --ops-line-strong: rgba(29, 29, 31, 0.16);
-  --ops-blue: #0674e7;
-  --ops-blue-dark: #005bb8;
-  --ops-blue-soft: #eaf3ff;
-  --ops-green: #18864b;
-  --ops-amber: #a15c00;
-  --ops-red: #c1322b;
-  --bg-base: var(--ops-bg);
-  --bg-surface: var(--ops-surface);
-  --bg-sidebar: #fbfbfc;
-  --text-primary: var(--ops-text);
-  --text-secondary: var(--ops-text-secondary);
-  --text-muted: var(--ops-text-muted);
-  --color-primary: var(--ops-blue);
-  --color-primary-hover: var(--ops-blue-dark);
-  --color-primary-light: var(--ops-blue-soft);
-  --border-color: var(--ops-line);
-  --border-color-hover: var(--ops-line-strong);
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.035);
-  --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.045);
-  --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.07);
-}
+/* Design tokens now live in tokens.css (the single source of truth). */
 
 body {
   overflow: hidden;
@@ -71,7 +42,7 @@ button:active:not(:disabled) {
   width: 32px;
   height: 32px;
   border-radius: 7px;
-  background: #1d1d1f;
+  background: var(--apple-label);
   color: #ffffff;
   box-shadow: none;
 }
@@ -355,7 +326,7 @@ button:active:not(:disabled) {
 }
 
 th {
-  background: #f7f7f9;
+  background: var(--apple-canvas-sunken);
   color: #717278;
   font-size: 11px;
 }

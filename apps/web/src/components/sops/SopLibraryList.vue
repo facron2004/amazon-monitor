@@ -111,14 +111,14 @@ function formatUpdated(value: string): string {
 }
 
 .sop-library-list__rows {
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--apple-separator);
 }
 
 .sop-library-row {
   background: transparent;
   border: 0;
   border-left: 3px solid transparent;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--apple-separator);
   color: inherit;
   cursor: pointer;
   display: grid;
@@ -129,7 +129,7 @@ function formatUpdated(value: string): string {
 }
 
 .sop-library-row:hover {
-  background: #f8fafc;
+  background: var(--apple-canvas-sunken);
 }
 
 .sop-library-row.selected {
@@ -147,7 +147,7 @@ function formatUpdated(value: string): string {
 
 .sop-library-row__top,
 .sop-library-row__footer {
-  color: #667085;
+  color: var(--apple-label-tertiary);
   font-size: 11px;
   gap: 10px;
   justify-content: space-between;
@@ -166,7 +166,7 @@ function formatUpdated(value: string): string {
 }
 
 .sop-library-row__preview {
-  color: #667085;
+  color: var(--apple-label-tertiary);
   display: -webkit-box;
   font-size: 12px;
   line-height: 1.55;
@@ -176,15 +176,15 @@ function formatUpdated(value: string): string {
 }
 
 .sop-library-row__tags > span {
-  background: #f2f4f7;
+  background: var(--apple-canvas-sunken);
   border-radius: 4px;
-  color: #475467;
+  color: var(--apple-label-secondary);
   padding: 2px 5px;
 }
 
 .sop-library-list__pagination {
   align-items: center;
-  color: #667085;
+  color: var(--apple-label-tertiary);
   display: flex;
   font-size: 12px;
   gap: 12px;

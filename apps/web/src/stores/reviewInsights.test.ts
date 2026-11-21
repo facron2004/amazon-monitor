@@ -69,6 +69,12 @@ describe("VOC evidence workbench state", () => {
     store.comparisonFrom = "2026-10-23";
     const analyze = vi.spyOn(reviewInsightsApi, "analyze");
     await store.analyze(); expect(analyze).not.toHaveBeenCalled(); expect(store.error).toContain("完整填写");
+    store.comparisonTo = "2026-11-18";
+    await store.analyze(); expect(analyze).not.toHaveBeenCalled(); expect(store.error).toContain("必须早于本期");
+    store.comparisonFrom = ""; store.comparisonTo = "";
+    useReviewDocumentsStore().from = "2026-11-05"; useReviewDocumentsStore().to = "2026-10-01";
+    await store.analyze(); expect(analyze).not.toHaveBeenCalled(); expect(store.error).toContain("开始日期不能晚于结束日期");
+    expect(store.analyzing).toBe(false);
     store.beginManualAnnotation(annotation.archivedDocument);
     vi.spyOn(reviewInsightsApi, "annotate").mockRejectedValue(new Error("Review content changed"));
     await store.saveAnnotation(); expect(store.error).toBe("Review content changed"); expect(store.saving).toBe(false);

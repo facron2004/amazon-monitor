@@ -25,9 +25,9 @@ defineProps<{
   justify-content: center;
   min-width: 54px;
   padding: 6px;
-  border: 1px solid #d7dee8;
-  background: #f7fafc;
-  color: #263241;
+  border: 1px solid var(--apple-separator);
+  background: var(--apple-canvas-sunken);
+  color: var(--apple-label);
 }
 
 .insight-score-badge strong {
@@ -61,20 +61,20 @@ defineProps<{
 }
 
 .insight-score-badge--s {
-  background: #fee2e2;
-  border-color: #fca5a5;
-  color: #991b1b;
+  background: var(--apple-red-tint);
+  border-color: var(--apple-red-tint);
+  color: var(--apple-red-text);
 }
 
 .insight-score-badge--a {
-  background: #ffedd5;
-  border-color: #fdba74;
-  color: #9a3412;
+  background: var(--apple-orange-tint);
+  border-color: var(--apple-orange-tint);
+  color: var(--apple-orange-text);
 }
 
 .insight-score-badge--b {
-  background: #dcfce7;
-  border-color: #86efac;
-  color: #166534;
+  background: var(--apple-green-tint);
+  border-color: var(--apple-green-tint);
+  color: var(--apple-green-text);
 }
 </style>

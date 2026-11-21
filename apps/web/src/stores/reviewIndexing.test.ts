@@ -61,4 +61,21 @@ describe("semantic index panel state", () => {
     finish({ accepted: true, sourceType: "synthetic", profile, documentCount: 1 }); await pending;
     expect(store.message).toBeNull(); expect(store.status).toBeNull();
   });
+  it("retries one failed document only when that review date is unique on the page", async () => {
+    const store = useReviewIndexingStore();
+    const failed = { documentId: 9, documentContentHash: "b".repeat(64), marketplace: "amazon.com", asin: "B0SYNTH001",
+      documentType: "review" as const, reviewedAt: "2026-11-01", sourceType: "synthetic" as const, state: "failed" as const,
+      chunkCount: 0, errorCode: "embedding_unavailable", updatedAt: null };
+    store.status = { ...status, documents: [failed] };
+    const start = vi.spyOn(reviewIndexingApi, "start").mockResolvedValue({ accepted: true, sourceType: "synthetic", profile, documentCount: 1 });
+    vi.spyOn(reviewIndexingApi, "status").mockResolvedValue(status);
+    await store.startIndexing(9);
+    expect(start.mock.calls[0]?.[0]).toEqual({ marketplace: "amazon.com", asins: ["B0SYNTH001"], sourceType: "synthetic", from: "2026-11-01", to: "2026-11-01", limit: 1, offset: 0 });
+    expect(store.message).toContain("已重试原文 #9"); expect(store.indexing).toBe(false);
+    store.status = { ...status, documents: [failed, { ...failed, documentId: 10, reviewedAt: "2026-11-01" }] };
+    await store.startIndexing(9);
+    expect(start).toHaveBeenCalledTimes(1); expect(store.error).toContain("同一天还有其他原文");
+    await store.startIndexing(99);
+    expect(start).toHaveBeenCalledTimes(1); expect(store.error).toContain("只能重试");
+  });
 });

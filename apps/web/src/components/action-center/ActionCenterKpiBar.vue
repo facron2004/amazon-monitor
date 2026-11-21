@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { CheckCircle2, Clock3, Eye, ListTodo, Send, UserRound } from "@lucide/vue";
-
 type ActionColumnKey = "todo" | "mid" | "closed";
 
 defineProps<{
@@ -23,138 +21,112 @@ const emit = defineEmits<{
 </script>
 
 <template>
+  <!--
+    KPI 条的第一段。根节点 display: contents，
+    每个条目直接渲染成 .ap-kpi-strip__item，
+    由 ActionCenterPanel 的 .ap-kpi-strip 统一承载。
+  -->
   <header class="action-status-kpis">
-    <button type="button" class="status-kpi" @click="emit('select-column', 'todo')">
-      <ListTodo :size="15" />
-      <small>待处理</small>
-      <strong>{{ todoCount }}</strong>
-    </button>
-    <button type="button" class="status-kpi" @click="emit('select-column', 'mid')">
-      <Eye :size="15" />
-      <small>观察 / 待复盘</small>
-      <strong>{{ midCount }}</strong>
-    </button>
-    <button type="button" class="status-kpi" @click="emit('select-column', 'closed')">
-      <CheckCircle2 :size="15" />
-      <small>已跟进 / 已复盘</small>
-      <strong>{{ closedCount }}</strong>
+    <button
+      type="button"
+      class="ap-kpi-strip__item status-kpi"
+      @click="emit('select-column', 'todo')"
+    >
+      <span class="ap-kpi-strip__label">待处理</span>
+      <span class="ap-kpi-strip__value">{{ todoCount }}</span>
     </button>
     <button
       type="button"
-      class="status-kpi"
-      :class="{ 'status-kpi-active': reviewDueActive }"
+      class="ap-kpi-strip__item status-kpi"
+      @click="emit('select-column', 'mid')"
+    >
+      <span class="ap-kpi-strip__label">观察 / 待复盘</span>
+      <span class="ap-kpi-strip__value">{{ midCount }}</span>
+    </button>
+    <button
+      type="button"
+      class="ap-kpi-strip__item status-kpi"
+      @click="emit('select-column', 'closed')"
+    >
+      <span class="ap-kpi-strip__label">已跟进 / 已复盘</span>
+      <span class="ap-kpi-strip__value">{{ closedCount }}</span>
+    </button>
+    <button
+      type="button"
+      class="ap-kpi-strip__item status-kpi"
+      :class="{ 'is-active': reviewDueActive }"
       :aria-pressed="reviewDueActive"
       @click="emit('focus-review-due')"
     >
-      <Clock3 :size="15" />
-      <span class="status-kpi-label">
-        <small>到期复盘</small>
-        <em>{{ reviewDueDetail }}</em>
+      <span class="ap-kpi-strip__label">到期复盘</span>
+      <span class="status-kpi__row">
+        <span class="ap-kpi-strip__value">{{ reviewDueCount }}</span>
+        <span class="ap-kpi-strip__note">{{ reviewDueDetail }}</span>
       </span>
-      <strong>{{ reviewDueCount }}</strong>
     </button>
     <button
       type="button"
-      class="status-kpi"
-      :class="{ 'status-kpi-active': unassignedActive }"
+      class="ap-kpi-strip__item status-kpi"
+      :class="{ 'is-active': unassignedActive }"
       :aria-pressed="unassignedActive"
       @click="emit('focus-unassigned')"
     >
-      <UserRound :size="15" />
-      <small>未分配</small>
-      <strong>{{ unassignedCount }}</strong>
+      <span class="ap-kpi-strip__label">未分配</span>
+      <span class="ap-kpi-strip__value">{{ unassignedCount }}</span>
     </button>
-    <span class="status-kpi status-kpi-static">
-      <Send :size="15" />
-      <small>日期</small>
-      <strong>{{ displayDate }}</strong>
+    <span class="ap-kpi-strip__item status-kpi status-kpi--date">
+      <span class="ap-kpi-strip__label">日期</span>
+      <span class="ap-kpi-strip__value status-kpi__value-text">{{ displayDate }}</span>
     </span>
   </header>
 </template>
 
 <style scoped>
 .action-status-kpis {
-  align-items: stretch;
-  display: grid;
-  gap: 10px;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  display: contents;
 }
 
 .status-kpi {
-  align-items: center;
-  background: #ffffff;
-  border: 1px solid #d9e2ec;
-  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--apple-separator);
+  box-shadow: none;
   cursor: pointer;
-  display: grid;
   font: inherit;
-  gap: 6px;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  min-height: 54px;
-  padding: 9px 12px;
   text-align: left;
 }
 
-.status-kpi svg {
-  color: #64748b;
+.status-kpi:hover {
+  background: var(--apple-fill-tertiary);
 }
 
-.status-kpi small {
-  color: #64748b;
-  font-size: 12px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.status-kpi.is-active {
+  background: var(--apple-blue-tint);
 }
 
-.status-kpi-label {
-  display: grid;
-  gap: 2px;
+.status-kpi.is-active .ap-kpi-strip__value {
+  color: var(--apple-blue);
+}
+
+.status-kpi__row {
+  align-items: baseline;
+  display: flex;
+  gap: 6px;
   min-width: 0;
 }
 
-.status-kpi-label em {
-  color: #94a3b8;
-  font-size: 10px;
-  font-style: normal;
-  line-height: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.status-kpi__value-text {
+  font-size: var(--text-md);
+  font-weight: 600;
 }
 
-.status-kpi strong {
-  color: #0f172a;
-  font-size: 20px;
-  line-height: 1;
-  text-align: right;
-}
-
-.status-kpi-static {
+.status-kpi--date {
+  border-right: 0;
   cursor: default;
+  order: 99;
 }
 
-button.status-kpi:hover,
-.status-kpi-active {
-  background: #ecfdf5;
-  border-color: #99f6e4;
-}
-
-.status-kpi-active svg,
-.status-kpi-active small {
-  color: #0f766e;
-}
-
-@media (max-width: 1180px) {
-  .action-status-kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 760px) {
-  .action-status-kpis {
-    grid-template-columns: 1fr;
-  }
+.status-kpi--date:hover {
+  background: transparent;
 }
 </style>

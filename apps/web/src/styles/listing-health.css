@@ -50,7 +50,7 @@
 }
 
 .listing-table-wrap tbody tr.selected {
-  background: #eef2ff;
+  background: var(--apple-blue-tint);
 }
 
 .listing-product-cell {
@@ -87,15 +87,15 @@
 }
 
 .listing-score.healthy {
-  color: #15803d;
+  color: var(--apple-green-text);
 }
 
 .listing-score.watch {
-  color: #b45309;
+  color: var(--apple-orange-text);
 }
 
 .listing-score.risk {
-  color: #b91c1c;
+  color: var(--apple-red-text);
 }
 
 .listing-title-box,
@@ -128,10 +128,10 @@
 }
 
 .listing-ok {
-  background: #ecfdf5;
-  border: 1px solid #bbf7d0;
+  background: var(--apple-green-tint);
+  border: 1px solid var(--apple-green-tint);
   border-radius: var(--radius-sm);
-  color: #166534;
+  color: var(--apple-green-text);
   font-size: 12px;
   padding: 10px;
 }
@@ -153,7 +153,7 @@
 }
 
 .agent-output {
-  background: #f8fafc;
+  background: var(--apple-canvas-sunken);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   padding: 12px;
@@ -174,7 +174,7 @@
 }
 
 .agent-output li > span {
-  background: #0f766e;
+  background: var(--apple-teal);
   border-radius: 999px;
   color: #ffffff;
   font-size: 11px;

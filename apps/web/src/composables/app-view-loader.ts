@@ -40,6 +40,14 @@ function cacheKey(activeTab: TabKey, namespace: string): string {
   return `${namespace}:${activeTab}`;
 }
 
+function isFreshCacheEntry(entry: CacheEntry | undefined, date: string): boolean {
+  return Boolean(entry && entry.date === date && Date.now() - entry.loadedAt < CACHE_TTL_MS);
+}
+
+export function isAppViewCached(activeTab: TabKey, date: string): boolean {
+  return isFreshCacheEntry(cache.get(cacheKey(activeTab, getSessionCacheNamespace())), date);
+}
+
 /**
  * Load data for the active tab, using a TTL cache keyed by (tab + date).
  * If the same tab+date was loaded within CACHE_TTL_MS and `force` is false, the fetch is skipped.
@@ -57,8 +65,7 @@ export async function loadAppView(
   signal?.throwIfAborted();
   const namespace = getSessionCacheNamespace();
   const key = cacheKey(activeTab, namespace);
-  const entry = cache.get(key);
-  if (!force && entry && entry.date === date && Date.now() - entry.loadedAt < CACHE_TTL_MS) {
+  if (!force && isFreshCacheEntry(cache.get(key), date)) {
     return { cached: true };
   }
 

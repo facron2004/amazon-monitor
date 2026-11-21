@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { storeToRefs } from "pinia";
+import { ElButton } from "element-plus";
 import { Activity, AlertTriangle, Clock3, RefreshCw, Server } from "@lucide/vue";
 import { formatLocalDateTime } from "../../utils/formatters";
 import { useCollectorsStore } from "../../stores/collectors";
@@ -12,7 +13,7 @@ import {
 } from "./collector-display";
 
 const store = useCollectorsStore();
-const { freshness, queueStats, workerStatus, failedJobs, loadedAt, error } = storeToRefs(store);
+const { freshness, queueStats, workerStatus, failedJobs, loadedAt } = storeToRefs(store);
 
 const worker = computed(() => workerDisplay(workerStatus.value));
 const activeQueueCount = computed(() =>
@@ -27,21 +28,16 @@ const oldestWait = computed(() =>
 </script>
 
 <template>
-  <div v-if="error" class="collector-error-banner">
-    <div>
-      <strong>采集状态读取失败</strong>
-      <span>{{ error }}</span>
-    </div>
-    <button class="primary" type="button" @click="store.restartWorker()">
-      <RefreshCw :size="14" />
-      <span>重试</span>
-    </button>
-  </div>
-
   <div class="collector-health-grid">
     <article class="collector-health-card">
       <div :class="['collector-health-icon', `is-${worker.tone}`]"><Server :size="18" /></div>
-      <div><span>采集 Worker</span><strong>{{ worker.label }}</strong><small>{{ worker.detail }}</small></div>
+      <div>
+        <span>采集 Worker</span><strong>{{ worker.label }}</strong><small>{{ worker.detail }}</small>
+        <ElButton v-if="worker.tone === 'danger'" size="small" class="collector-worker-restart" @click="store.restartWorker()">
+          <template #icon><RefreshCw :size="14" /></template>
+          重启 Worker
+        </ElButton>
+      </div>
     </article>
     <article class="collector-health-card">
       <div class="collector-health-icon is-info"><Activity :size="18" /></div>
@@ -84,28 +80,3 @@ const oldestWait = computed(() =>
     </div>
   </section>
 </template>
-
-<style scoped>
-.collector-error-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-  padding: 12px 14px;
-  border: 1px solid rgba(248, 113, 113, 0.28);
-  border-radius: 12px;
-  background: rgba(254, 242, 242, 0.92);
-  color: #991b1b;
-}
-
-.collector-error-banner strong,
-.collector-error-banner span {
-  display: block;
-}
-
-.collector-error-banner span {
-  color: #7f1d1d;
-  font-size: 12px;
-}
-</style>

@@ -58,7 +58,7 @@ const summary = computed(() => buildReviewCheckpointSummary(props.event, props.c
 
 .review-checkpoint-section > header span {
   align-items: center;
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: inline-flex;
   font-size: 12px;
   font-weight: 700;
@@ -67,26 +67,26 @@ const summary = computed(() => buildReviewCheckpointSummary(props.event, props.c
 }
 
 .review-checkpoint-section h3 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 15px;
   margin: 3px 0 0;
 }
 
 .review-checkpoint-section :deep(.el-steps) {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   padding: 12px 12px 2px;
 }
 
 .review-checkpoint-section :deep(.el-step__title) {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 13px;
   font-weight: 800;
 }
 
 .review-checkpoint-section :deep(.el-step__description) {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   line-height: 1.35;
 }

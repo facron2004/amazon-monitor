@@ -18,19 +18,38 @@ const emit = defineEmits<{
 </script>
 
 <template>
+  <!--
+    合并后的单行工具区。根节点使用 display: contents，
+    让 ActionCenterPanel 的 .ap-toolbar 直接承载本组件与
+    ActionCenterFilterBar 的全部子元素，props / emits 保持不变。
+  -->
   <div class="action-center-head">
-    <div>
-      <span>Action Center</span>
-      <h2>运营行动中心</h2>
-      <p>{{ date }} · 洞察事件、归因评分、状态流转和复盘队列</p>
+    <div class="action-center-head__id">
+      <span class="action-center-head__eyebrow">Action Center</span>
+      <h2 class="ap-toolbar__title">运营行动中心</h2>
     </div>
-    <div class="action-center-actions">
-      <button class="secondary" type="button" :disabled="reviewing || reviewDueCount === 0 || !canWrite" @click="emit('evaluate-review-due')">
-        <CheckCircle2 :size="16" :class="{ spinning: reviewing }" />
+
+    <p class="ap-toolbar__meta action-center-head__meta">
+      {{ date }} · 洞察事件、归因评分、状态流转和复盘队列
+    </p>
+
+    <div class="ap-toolbar__actions">
+      <button
+        class="secondary"
+        type="button"
+        :disabled="reviewing || reviewDueCount === 0 || !canWrite"
+        @click="emit('evaluate-review-due')"
+      >
+        <CheckCircle2 :size="14" :class="{ spinning: reviewing }" />
         <span>{{ reviewing ? "复盘中" : "自动复盘" }}</span>
       </button>
-      <button class="primary" type="button" :disabled="generating || !canWrite" @click="emit('generate')">
-        <RefreshCw :size="16" :class="{ spinning: generating }" />
+      <button
+        class="primary"
+        type="button"
+        :disabled="generating || !canWrite"
+        @click="emit('generate')"
+      >
+        <RefreshCw :size="14" :class="{ spinning: generating }" />
         <span>{{ generating ? "生成中" : "生成洞察" }}</span>
       </button>
     </div>
@@ -39,73 +58,67 @@ const emit = defineEmits<{
 
 <style scoped>
 .action-center-head {
-  align-items: center;
+  display: contents;
+}
+
+.action-center-head__id {
+  align-items: baseline;
   display: flex;
-  gap: 16px;
-  justify-content: space-between;
-}
-
-.action-center-head > div:first-child span {
-  color: var(--text-secondary);
-  display: block;
-  font-size: 12px;
-}
-
-.action-center-head h2 {
-  color: var(--text-primary);
-  font-size: 26px;
-  font-weight: 680;
-  letter-spacing: -0.026em;
-  line-height: 1.2;
-  margin: 3px 0 0;
-}
-
-.action-center-head p {
-  color: var(--text-secondary);
-  margin: 6px 0 0;
-}
-
-button {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  font: inherit;
-  padding: 8px 10px;
-}
-
-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.primary {
-  align-items: center;
-  background: var(--color-primary);
-  border-color: transparent;
-  color: #ffffff;
-  display: inline-flex;
   gap: 8px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 113, 227, 0.2);
+  min-width: 0;
+  order: 1;
 }
 
-.primary:hover:not(:disabled) {
-  background: var(--color-primary-hover);
-  border-color: transparent;
-  color: #ffffff;
+.action-center-head__eyebrow {
+  color: var(--apple-label-tertiary);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
 }
 
-.secondary {
+.action-center-head__id h2 {
+  margin: 0;
+}
+
+.action-center-head__meta {
+  flex: 0 1 auto;
+  margin: 0;
+  order: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.action-center-head .ap-toolbar__actions {
+  order: 5;
+}
+
+.action-center-head button {
   align-items: center;
   display: inline-flex;
-  gap: 8px;
+  gap: 6px;
+  height: var(--density-button-h);
+  padding: 0 10px;
+  border-radius: var(--radius-control);
+  font-size: var(--text-xs);
 }
 
-.action-center-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  justify-content: flex-end;
+.action-center-head button.primary {
+  background: var(--apple-blue);
+  border-color: transparent;
+  box-shadow: var(--shadow-sm);
+  color: var(--apple-canvas-raised);
+}
+
+.action-center-head button.primary:hover:not(:disabled) {
+  background: var(--apple-blue-hover);
+  border-color: transparent;
+  color: var(--apple-canvas-raised);
+}
+
+.action-center-head button.secondary:hover:not(:disabled) {
+  background: var(--apple-canvas-sunken);
 }
 
 .spinning {
@@ -115,17 +128,6 @@ button:disabled {
 @keyframes spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@media (max-width: 760px) {
-  .action-center-head {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .action-center-actions {
-    justify-content: flex-start;
   }
 }
 </style>

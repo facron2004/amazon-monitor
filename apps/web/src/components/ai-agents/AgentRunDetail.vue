@@ -189,8 +189,8 @@ defineEmits<{
 }
 
 .agent-detail-grid div {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 4px;
@@ -200,12 +200,12 @@ defineEmits<{
 
 .agent-detail-grid span,
 .agent-output-section small {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   font-size: 12px;
 }
 
 .agent-detail-grid strong {
-  color: #0f172a;
+  color: var(--apple-label);
 }
 
 .agent-failure,
@@ -215,10 +215,10 @@ defineEmits<{
 }
 
 .agent-failure {
-  background: #fff7ed;
-  border: 1px solid #fed7aa;
+  background: var(--apple-orange-tint);
+  border: 1px solid var(--apple-orange-tint);
   border-radius: 8px;
-  color: #9a3412;
+  color: var(--apple-orange-text);
   gap: 8px;
   margin-bottom: 12px;
   padding: 10px;
@@ -230,14 +230,14 @@ defineEmits<{
 }
 
 .agent-output-section {
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--apple-separator);
   display: grid;
   gap: 10px;
   padding: 14px 0;
 }
 
 .agent-output-section h3 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 13px;
   gap: 6px;
   margin: 0;
@@ -245,7 +245,7 @@ defineEmits<{
 }
 
 .agent-output-section ul {
-  color: #475569;
+  color: var(--apple-label-secondary);
   display: grid;
   gap: 6px;
   margin: 0;
@@ -258,7 +258,7 @@ defineEmits<{
 }
 
 .agent-actions article {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 6px;
@@ -266,12 +266,12 @@ defineEmits<{
 }
 
 .agent-actions strong {
-  color: #0f172a;
+  color: var(--apple-label);
 }
 
 .agent-action-feedback {
   align-items: center;
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--apple-separator);
   display: flex;
   gap: 6px;
   margin-top: 2px;
@@ -279,30 +279,30 @@ defineEmits<{
 }
 
 .agent-action-feedback span {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   font-size: 12px;
   margin-right: auto;
 }
 
 .agent-muted {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
 }
 
 .agent-context {
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--apple-separator);
   padding-top: 12px;
 }
 
 .agent-context summary {
-  color: #0f172a;
+  color: var(--apple-label);
   cursor: pointer;
   font-size: 13px;
   font-weight: 700;
 }
 
 .agent-context pre {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   font-size: 12px;
   max-height: 280px;

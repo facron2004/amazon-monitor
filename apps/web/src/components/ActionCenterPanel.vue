@@ -192,115 +192,128 @@ async function selectReviewCadenceEvent(event: InsightEvent): Promise<void> {
 <template>
   <section class="action-center">
     <ReadOnlyNotice v-if="!canWrite" />
-    <ActionCenterHeader
-      :date="props.date"
-      :generating="generating"
-      :reviewing="reviewing"
-      :review-due-count="reviewDueEvents.length"
-      @generate="generate"
-      @evaluate-review-due="evaluateDueReviews"
-    />
+    <!-- 合并后的单行工具区：标题 + 常用筛选 + 动作 -->
+    <div class="ap-toolbar action-toolbar">
+      <ActionCenterHeader
+        :date="props.date"
+        :generating="generating"
+        :reviewing="reviewing"
+        :review-due-count="reviewDueEvents.length"
+        @generate="generate"
+        @evaluate-review-due="evaluateDueReviews"
+      />
 
-    <ActionCenterKpiCards
-      :p0-count="p0Count"
-      :p1-count="p1Count"
-      :todo-count="todoCount"
-      :watching-count="watchingAsinCount"
-      :review-due-count="reviewDueAsinCount"
-      :confirmed-count="reviewedConfirmedCount"
-      :core-risk-count="highRiskCoreCompetitorCount"
-    />
+      <ActionCenterFilterBar
+        v-model:filters="draftFilters"
+        :loading="loading"
+        @apply="applyFilters"
+      />
+    </div>
 
-    <ActionCenterKpiBar
-      :todo-count="todoColumn.length"
-      :mid-count="midColumn.length"
-      :closed-count="closedColumn.length"
-      :review-due-count="reviewDueEvents.length"
-      :review-due-detail="reviewDueKpiDetail"
-      :unassigned-count="unassignedVisibleCount"
-      :display-date="displayDate"
-      :review-due-active="reviewDueFocusActive"
-      :unassigned-active="draftFilters.unassignedOnly"
-      @select-column="pickFirstInColumn"
-      @focus-review-due="focusReviewDueEvents"
-      @focus-unassigned="focusUnassignedEvents"
-    />
+    <!-- 唯一一条 KPI 条：状态队列 + 今日概览 -->
+    <div class="ap-kpi-strip action-kpi-strip">
+      <ActionCenterKpiBar
+        :todo-count="todoColumn.length"
+        :mid-count="midColumn.length"
+        :closed-count="closedColumn.length"
+        :review-due-count="reviewDueEvents.length"
+        :review-due-detail="reviewDueKpiDetail"
+        :unassigned-count="unassignedVisibleCount"
+        :display-date="displayDate"
+        :review-due-active="reviewDueFocusActive"
+        :unassigned-active="draftFilters.unassignedOnly"
+        @select-column="pickFirstInColumn"
+        @focus-review-due="focusReviewDueEvents"
+        @focus-unassigned="focusUnassignedEvents"
+      />
 
-    <ActionReadinessPanel
-      :events="visibleEvents"
-      :current-date="props.date"
-      :review-due-active="reviewDueFocusActive"
-      :unassigned-active="draftFilters.unassignedOnly"
-      :p0-active="draftFilters.level === 'P0'"
-      @focus-review-due="focusReviewDueEvents"
-      @focus-unassigned="focusUnassignedEvents"
-      @focus-level="focusLevelEvents"
-    />
+      <ActionCenterKpiCards
+        :p0-count="p0Count"
+        :p1-count="p1Count"
+        :todo-count="todoCount"
+        :watching-count="watchingAsinCount"
+        :review-due-count="reviewDueAsinCount"
+        :confirmed-count="reviewedConfirmedCount"
+        :core-risk-count="highRiskCoreCompetitorCount"
+      />
+    </div>
 
-    <ActionReviewCadencePanel
-      :events="visibleEvents"
-      :review-due-events="reviewDueEvents"
-      :current-date="props.date"
-      :reviewing="reviewing"
-      @focus-review-due="focusReviewDueEvents"
-      @focus-review-cadence="focusReviewCadenceEvents"
-      @evaluate-review-due="evaluateDueReviews"
-      @select="selectReviewCadenceEvent"
-    />
+    <!-- 主列 / 次列：1.25 / 0.75 -->
+    <div class="action-workspace">
+      <div class="action-workspace__main">
+        <ActionCenterChartsPanel
+          :events="visibleEvents"
+          :review-due-events="reviewDueEvents"
+          :trend="trend"
+          :current-date="props.date"
+          :filters="draftFilters"
+          @focus-brand="focusBrandEvents"
+          @focus-level="focusLevelEvents"
+          @focus-event-type="focusEventTypeEvents"
+          @focus-attribution="focusAttributionEvents"
+          @focus-evidence-movement="focusEvidenceMovementEvents"
+          @focus-review-cadence="focusReviewCadenceEvents"
+          @focus-review-result="focusReviewResultEvents"
+          @focus-score-driver="focusScoreDriverEvents"
+          @focus-review-due="focusReviewDueEvents"
+          @focus-strategy="focusStrategyEvents"
+          @clear-filter="clearChartScopeFilter"
+          @select="selectCaseEvent"
+          @select-workflow="pickFirstInColumn"
+        />
 
-    <ActionReviewOutcomePanel
-      :events="visibleEvents"
-      :current-date="props.date"
-      @focus-review-due="focusReviewDueEvents"
-      @focus-review-result="focusReviewResultEvents"
-      @select="selectCaseEvent"
-    />
+        <ActionSignalFlowPanel
+          :events="visibleEvents"
+          :current-date="props.date"
+          :active-stage="draftFilters.actionStage"
+          @select="selectCaseEvent"
+          @focus-stage="focusSignalStageEvents"
+        />
 
-    <ActionCenterChartsPanel
-      :events="visibleEvents"
-      :review-due-events="reviewDueEvents"
-      :trend="trend"
-      :current-date="props.date"
-      :filters="draftFilters"
-      @focus-brand="focusBrandEvents"
-      @focus-level="focusLevelEvents"
-      @focus-event-type="focusEventTypeEvents"
-      @focus-attribution="focusAttributionEvents"
-      @focus-evidence-movement="focusEvidenceMovementEvents"
-      @focus-review-cadence="focusReviewCadenceEvents"
-      @focus-review-result="focusReviewResultEvents"
-      @focus-score-driver="focusScoreDriverEvents"
-      @focus-review-due="focusReviewDueEvents"
-      @focus-strategy="focusStrategyEvents"
-      @clear-filter="clearChartScopeFilter"
-      @select="selectCaseEvent"
-      @select-workflow="pickFirstInColumn"
-    />
+        <ActionStrategyFocusPanel
+          :events="visibleEvents"
+          :active-tag="draftFilters.strategyTag"
+          @focus-strategy="focusStrategyEvents"
+        />
+      </div>
 
-    <ActionSignalFlowPanel
-      :events="visibleEvents"
-      :current-date="props.date"
-      :active-stage="draftFilters.actionStage"
-      @select="selectCaseEvent"
-      @focus-stage="focusSignalStageEvents"
-    />
+      <aside class="action-workspace__aside">
+        <ActionReadinessPanel
+          :events="visibleEvents"
+          :current-date="props.date"
+          :review-due-active="reviewDueFocusActive"
+          :unassigned-active="draftFilters.unassignedOnly"
+          :p0-active="draftFilters.level === 'P0'"
+          @focus-review-due="focusReviewDueEvents"
+          @focus-unassigned="focusUnassignedEvents"
+          @focus-level="focusLevelEvents"
+        />
 
-    <ActionStrategyFocusPanel
-      :events="visibleEvents"
-      :active-tag="draftFilters.strategyTag"
-      @focus-strategy="focusStrategyEvents"
-    />
+        <ActionReviewCadencePanel
+          :events="visibleEvents"
+          :review-due-events="reviewDueEvents"
+          :current-date="props.date"
+          :reviewing="reviewing"
+          @focus-review-due="focusReviewDueEvents"
+          @focus-review-cadence="focusReviewCadenceEvents"
+          @evaluate-review-due="evaluateDueReviews"
+          @select="selectReviewCadenceEvent"
+        />
 
-    <ActionOwnershipPanel
-      :events="visibleEvents"
-      @focus-assignee="focusAssigneeEvents"
-    />
+        <ActionReviewOutcomePanel
+          :events="visibleEvents"
+          :current-date="props.date"
+          @focus-review-due="focusReviewDueEvents"
+          @focus-review-result="focusReviewResultEvents"
+          @select="selectCaseEvent"
+        />
 
-    <ActionCenterFilterBar
-      v-model:filters="draftFilters"
-      :loading="loading"
-      @apply="applyFilters"
-    />
+        <ActionOwnershipPanel
+          :events="visibleEvents"
+          @focus-assignee="focusAssigneeEvents"
+        />
+      </aside>
+    </div>
 
     <ActionFilterSummary
       v-model:filters="draftFilters"
@@ -393,11 +406,43 @@ async function selectReviewCadenceEvent(event: InsightEvent): Promise<void> {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--density-panel-gap);
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 18px;
+  padding: var(--density-page-pad);
+}
+
+.action-toolbar {
+  gap: 10px;
+}
+
+.action-kpi-strip {
+  flex: 0 0 auto;
+}
+
+/*
+ * 主列 / 次列：1.25 / 0.75。
+ * 主列承载图表与信号流这类宽面板，次列承载就绪度 / 复盘节奏 /
+ * 复盘结果 / 负责人负载这类窄面板（窄容器内自动切换为卡片列表）。
+ */
+.action-workspace {
+  align-items: start;
+  display: grid;
+  gap: var(--density-panel-gap);
+  grid-template-columns: minmax(0, 1.25fr) minmax(360px, 0.75fr);
+}
+
+.action-workspace__main,
+.action-workspace__aside {
+  display: grid;
+  gap: var(--density-panel-gap);
+  min-width: 0;
+}
+
+.action-workspace__aside {
+  container-name: action-rail;
+  container-type: inline-size;
 }
 
 .action-columns {
@@ -416,7 +461,7 @@ async function selectReviewCadenceEvent(event: InsightEvent): Promise<void> {
 }
 
 .action-workview-bar span {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   font-weight: 600;
 }
@@ -426,6 +471,10 @@ async function selectReviewCadenceEvent(event: InsightEvent): Promise<void> {
 }
 
 @media (max-width: 1180px) {
+  .action-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .action-columns {
     grid-template-columns: 1fr;
   }

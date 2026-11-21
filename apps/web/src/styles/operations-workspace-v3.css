@@ -2,22 +2,7 @@
  * Operations workspace v3
  * A restrained desktop-tool layer focused on scan speed and daily actions.
  */
-:root {
-  --ops3-canvas: #f6f7f9;
-  --ops3-surface: #ffffff;
-  --ops3-surface-muted: #fafbfc;
-  --ops3-text: #17181a;
-  --ops3-secondary: #5f6368;
-  --ops3-muted: #8b9097;
-  --ops3-line: #e4e7eb;
-  --ops3-line-strong: #d8dce2;
-  --ops3-blue: #0a6ee8;
-  --ops3-blue-hover: #075fc9;
-  --ops3-blue-soft: #eaf3ff;
-  --ops3-red: #d92d20;
-  --ops3-red-soft: #fff0ef;
-  --ops3-amber-soft: #fff7e8;
-}
+/* Design tokens now live in tokens.css (the single source of truth). */
 
 body {
   background: var(--ops3-canvas);
@@ -94,7 +79,7 @@ body {
 
 .nav button.active {
   background: var(--ops3-blue-soft);
-  color: #075fbd;
+  color: var(--apple-blue-active);
   font-weight: 660;
 }
 
@@ -184,12 +169,12 @@ body {
 }
 
 th {
-  background: #f7f8fa;
+  background: var(--apple-canvas-sunken);
   color: #747980;
 }
 
 tbody tr:hover {
-  background: #f8fafc;
+  background: var(--apple-canvas-sunken);
 }
 
 @media (max-width: 1180px) {

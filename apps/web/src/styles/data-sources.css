@@ -36,7 +36,7 @@
 }
 
 .data-sources-error {
-  color: #b42318;
+  color: var(--apple-red-text);
   margin: 0;
 }
 
@@ -121,7 +121,7 @@
   padding: 12px;
   border: 1px solid rgba(180, 35, 24, 0.24);
   border-radius: 8px;
-  color: #b42318;
+  color: var(--apple-red-text);
   background: rgba(180, 35, 24, 0.06);
 }
 

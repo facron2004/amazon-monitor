@@ -54,10 +54,10 @@ function formatTime(value: string | null): string {
 
 <style scoped>
 .agent-freshness {
-  background: #f3faf6;
-  border: 1px solid #b7dfc7;
+  background: var(--apple-green-tint);
+  border: 1px solid var(--apple-green-tint);
   border-radius: 7px;
-  color: #166534;
+  color: var(--apple-green-text);
   display: grid;
   gap: 9px;
   padding: 10px 12px;
@@ -65,8 +65,8 @@ function formatTime(value: string | null): string {
 
 .agent-freshness--unsafe {
   background: #fff8ed;
-  border-color: #efcf92;
-  color: #8a4b08;
+  border-color: var(--apple-orange-tint);
+  color: var(--apple-orange-text);
 }
 
 .agent-freshness header,
@@ -106,7 +106,7 @@ function formatTime(value: string | null): string {
 }
 
 .agent-freshness__facts strong {
-  color: #1d1d1f;
+  color: var(--apple-label);
   overflow-wrap: anywhere;
 }
 

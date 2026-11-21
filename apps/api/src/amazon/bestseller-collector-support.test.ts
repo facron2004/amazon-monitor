@@ -1,15 +1,31 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Page } from "playwright";
+import type { Browser, BrowserContext, Page } from "playwright";
 import type { BestSellerProductInput, CategoryMonitor } from "@amazon-monitor/shared";
 
 vi.mock("./page-guards.js", () => ({
   assertCategoryNotBlocked: vi.fn(async () => undefined)
 }));
+vi.mock("./context.js", () => ({
+  createAmazonContext: vi.fn()
+}));
 
+import { createAmazonContext } from "./context.js";
 import { assertCategoryNotBlocked } from "./page-guards.js";
-import { extractBestSellerCardsWithScroll, shouldRecoverCriticalMetrics } from "./bestseller-collector-support.js";
+import { createBestSellerContext, extractBestSellerCardsWithScroll, shouldRecoverCriticalMetrics } from "./bestseller-collector-support.js";
 
 describe("bestseller collector support", () => {
+  it("sets an explicit dollar currency for US Best Sellers", async () => {
+    const context = { addCookies: vi.fn(async () => undefined) };
+    const browser = {} as Browser;
+    vi.mocked(createAmazonContext).mockResolvedValue(context as unknown as BrowserContext);
+
+    await createBestSellerContext(browser, "amazon.com");
+    expect(context.addCookies).toHaveBeenCalledWith([{ name: "i18n-prefs", value: "USD", domain: ".amazon.com", path: "/" }]);
+
+    await createBestSellerContext(browser, "amazon.de");
+    expect(context.addCookies).toHaveBeenCalledTimes(1);
+  });
+
   it("scrolls and retries extraction when the current page is still short", async () => {
     const shortProducts = [createBestSellerProduct({ rank: 1, asin: "B0SHORT001" })];
     const fullProducts = [createBestSellerProduct({ rank: 1, asin: "B0SHORT001" }), createBestSellerProduct({ rank: 2, asin: "B0SHORT002" })];

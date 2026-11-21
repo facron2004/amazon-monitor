@@ -110,8 +110,8 @@ const healthCopy = computed(() => {
 
 <style scoped>
 .readiness-panel {
-  background: #ffffff;
-  border: 1px solid #d9e2ec;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 12px;
@@ -133,18 +133,18 @@ const healthCopy = computed(() => {
 }
 
 .readiness-title svg {
-  color: #0f766e;
+  color: var(--apple-blue);
   flex: 0 0 auto;
 }
 
 .readiness-title span,
 .readiness-card small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .readiness-title strong {
-  color: #0f172a;
+  color: var(--apple-label);
   display: block;
   font-size: 15px;
   margin-top: 2px;
@@ -157,8 +157,8 @@ const healthCopy = computed(() => {
 }
 
 .readiness-card {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 9px;
@@ -174,11 +174,11 @@ const healthCopy = computed(() => {
 }
 
 .readiness-card-head svg {
-  color: #64748b;
+  color: var(--apple-label-secondary);
 }
 
 .readiness-card-head span {
-  color: #334155;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   font-weight: 700;
   overflow: hidden;
@@ -187,7 +187,7 @@ const healthCopy = computed(() => {
 }
 
 .readiness-card-head strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 22px;
   line-height: 1;
 }
@@ -202,11 +202,11 @@ const healthCopy = computed(() => {
 }
 
 .readiness-card :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 
 .readiness-card :deep(.el-button.active span) {
-  color: #0f766e;
+  color: var(--apple-blue);
   font-weight: 700;
 }
 
@@ -222,6 +222,11 @@ const healthCopy = computed(() => {
   .priority-row {
     align-items: flex-start;
     flex-direction: column;
+  }
+}
+@container action-rail (max-width: 620px) {
+  .readiness-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>

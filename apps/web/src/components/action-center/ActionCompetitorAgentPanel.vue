@@ -87,7 +87,7 @@ const confidencePercent = computed(() => {
 
 <style scoped>
 .competitor-agent {
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--apple-separator);
   display: grid;
   gap: 12px;
   margin-top: 18px;
@@ -105,13 +105,13 @@ const confidencePercent = computed(() => {
 
 .competitor-agent__head > div > span,
 .competitor-agent__block > span {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   font-weight: 600;
 }
 
 .competitor-agent__head h3 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 15px;
   margin: 3px 0 0;
 }
@@ -121,7 +121,7 @@ const confidencePercent = computed(() => {
   background: var(--color-primary);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  color: #ffffff;
+  color: var(--apple-canvas-raised);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
@@ -138,7 +138,7 @@ const confidencePercent = computed(() => {
 
 .competitor-agent__error,
 .competitor-agent__empty {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 13px;
   line-height: 1.55;
   margin: 0;
@@ -146,7 +146,7 @@ const confidencePercent = computed(() => {
 
 .competitor-agent__error {
   align-items: center;
-  color: #b42318;
+  color: var(--apple-red-text);
   display: flex;
   gap: 7px;
 }
@@ -158,14 +158,14 @@ const confidencePercent = computed(() => {
 
 .competitor-agent__summary {
   align-items: flex-start;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   padding: 10px;
 }
 
 .competitor-agent__summary svg {
-  color: #2563eb;
+  color: var(--apple-blue);
   flex: 0 0 auto;
   margin-top: 2px;
 }
@@ -176,14 +176,14 @@ const confidencePercent = computed(() => {
 
 .competitor-agent__summary strong,
 .competitor-agent__block strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
 
 .competitor-agent__summary p,
 .competitor-agent__block small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: block;
   font-size: 12px;
   line-height: 1.55;
@@ -206,10 +206,10 @@ const confidencePercent = computed(() => {
 
 .competitor-agent__block li {
   align-items: flex-start;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
-  color: #475569;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   line-height: 1.45;
   padding: 9px 10px;

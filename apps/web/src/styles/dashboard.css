@@ -3,7 +3,7 @@
   display: grid;
   grid-template-columns: 292px minmax(0, 1fr);
   min-height: 100vh;
-  background: #f5f5f7;
+  background: var(--apple-canvas);
 }
 
 .main {
@@ -47,13 +47,13 @@
   width: 36px;
   height: 36px;
   border-radius: 8px;
-  background: #e8f2ff;
-  color: #0071e3;
+  background: var(--apple-blue-tint);
+  color: var(--apple-blue);
 }
 
 .brand strong {
   display: block;
-  color: #1d1d1f;
+  color: var(--apple-label);
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 0;
@@ -62,7 +62,7 @@
 .brand span {
   display: block;
   margin-top: 2px;
-  color: #6e6e73;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
@@ -74,13 +74,13 @@
 .sidebar .icon-button {
   background: #ffffff;
   border-color: rgba(0, 0, 0, 0.08);
-  color: #515154;
+  color: var(--apple-label-secondary);
   box-shadow: none;
 }
 
 .sidebar .icon-button:hover {
-  background: #f2f2f7;
-  color: #1d1d1f;
+  background: var(--apple-canvas-sunken);
+  color: var(--apple-label);
 }
 
 .sidebar-nav-group {
@@ -91,7 +91,7 @@
 .sidebar-section-label {
   margin: 0;
   padding: 0 10px;
-  color: #86868b;
+  color: var(--apple-label-tertiary);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0;
@@ -112,20 +112,20 @@
   border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
-  color: #515154;
+  color: var(--apple-label-secondary);
   box-shadow: none;
 }
 
 .nav button:hover {
   background: rgba(0, 0, 0, 0.04);
-  color: #1d1d1f;
+  color: var(--apple-label);
   border-color: transparent;
 }
 
 .nav button.active {
-  background: #e8f2ff;
-  border-color: #b9d7ff;
-  color: #005bb5;
+  background: var(--apple-blue-tint);
+  border-color: var(--apple-blue-tint-strong);
+  color: var(--apple-blue-active);
   box-shadow: inset 0 0 0 1px rgba(0, 113, 227, 0.08);
 }
 
@@ -140,18 +140,18 @@
   padding: 12px;
   border: 1px solid rgba(0, 0, 0, 0.08);
   border-radius: 8px;
-  background: #fbfbfd;
+  background: var(--apple-canvas-sunken);
 }
 
 .side-tools label {
   display: grid;
   gap: 6px;
-  color: #6e6e73;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .side-tools label span {
-  color: #6e6e73;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
@@ -169,7 +169,7 @@
   padding: 0 10px;
   border: 1px solid rgba(0, 0, 0, 0.1);
   background: #ffffff;
-  color: #1d1d1f;
+  color: var(--apple-label);
   box-shadow: none;
 }
 
@@ -189,19 +189,19 @@
   padding: 0 10px;
   border: 1px solid rgba(0, 0, 0, 0.08);
   background: #ffffff;
-  color: #1d1d1f;
+  color: var(--apple-label);
   box-shadow: none;
 }
 
 .sidebar-action-grid .primary {
-  background: #0071e3;
-  border-color: #0071e3;
+  background: var(--apple-blue);
+  border-color: var(--apple-blue);
   color: #ffffff;
 }
 
 .sidebar-action-grid .primary:hover {
-  background: #005bb5;
-  border-color: #005bb5;
+  background: var(--apple-blue-active);
+  border-color: var(--apple-blue-active);
   color: #ffffff;
 }
 
@@ -217,20 +217,20 @@
 .sidebar-note-label,
 .sidebar-version-date {
   display: block;
-  color: #86868b;
+  color: var(--apple-label-tertiary);
   font-size: 12px;
   letter-spacing: 0;
 }
 
 .sidebar-note strong {
   display: block;
-  color: #1d1d1f;
+  color: var(--apple-label);
   font-size: 13px;
 }
 
 .sidebar-note p {
   margin: 0;
-  color: #6e6e73;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -241,19 +241,19 @@
   padding: 6px 10px;
   background: #ffffff;
   border: 1px solid rgba(0, 0, 0, 0.08);
-  color: #515154;
+  color: var(--apple-label-secondary);
   text-decoration: none;
 }
 
 .sidebar-version:hover {
-  border-color: #b9d7ff;
-  color: #005bb5;
+  border-color: var(--apple-blue-tint-strong);
+  color: var(--apple-blue-active);
 }
 
 .sidebar-version-tag {
   display: inline-block;
   margin-right: 6px;
-  color: #0071e3;
+  color: var(--apple-blue);
   font-weight: 700;
 }
 
@@ -278,7 +278,7 @@
 
 .overview-hero-copy h1 {
   margin: 8px 0 8px;
-  color: #1d1d1f;
+  color: var(--apple-label);
   font-size: 24px;
   line-height: 1.18;
   letter-spacing: 0;
@@ -287,7 +287,7 @@
 .overview-hero-copy p {
   max-width: 68ch;
   margin: 0;
-  color: #515154;
+  color: var(--apple-label-secondary);
   font-size: 14px;
   line-height: 1.6;
 }
@@ -298,8 +298,8 @@
   min-height: 24px;
   padding: 0 9px;
   border-radius: 999px;
-  background: #e8f2ff;
-  color: #005bb5;
+  background: var(--apple-blue-tint);
+  color: var(--apple-blue-active);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0;
@@ -317,21 +317,21 @@
   min-height: 104px;
   padding: 12px;
   border-radius: 8px;
-  background: #f7f7fa;
+  background: var(--apple-canvas-sunken);
   border: 1px solid rgba(0, 0, 0, 0.08);
 }
 
 .hero-metric span,
 .hero-metric small {
   display: block;
-  color: #6e6e73;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .hero-metric strong {
   display: block;
   margin: 6px 0 2px;
-  color: #1d1d1f;
+  color: var(--apple-label);
   font-size: 26px;
   line-height: 1;
 }
@@ -355,7 +355,7 @@
 
 .panel-head-split .panel-caption {
   max-width: 32ch;
-  color: #6e6e73;
+  color: var(--apple-label-secondary);
   text-align: right;
 }
 
@@ -412,7 +412,7 @@
 
 .eyebrow {
   margin: 0;
-  color: #0071e3;
+  color: var(--apple-blue);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0;
@@ -421,7 +421,7 @@
 
 .topbar h1 {
   max-width: none;
-  color: #1d1d1f;
+  color: var(--apple-label);
   font-size: 28px;
   line-height: 1.12;
   letter-spacing: 0;
@@ -432,13 +432,13 @@
   gap: 6px;
   padding: 12px;
   border-radius: 8px;
-  background: #f7f7fa;
+  background: var(--apple-canvas-sunken);
   border: 1px solid rgba(0, 0, 0, 0.08);
   backdrop-filter: none;
 }
 
 .topbar-pulse-label {
-  color: #86868b;
+  color: var(--apple-label-tertiary);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0;
@@ -446,14 +446,14 @@
 }
 
 .topbar-pulse strong {
-  color: #1d1d1f;
+  color: var(--apple-label);
   font-size: 17px;
   line-height: 1.2;
   letter-spacing: 0;
 }
 
 .topbar-pulse p {
-  color: #6e6e73;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -463,46 +463,41 @@
   min-height: 26px;
   padding: 0 9px;
   border-radius: 999px;
-  background: #f2f2f7;
+  background: var(--apple-canvas-sunken);
   border: 1px solid rgba(0, 0, 0, 0.08);
-  color: #515154;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .topbar .queue-badge.is-active,
 .topbar .worker-dot.is-alive {
-  background: #eefaf2;
+  background: var(--apple-green-tint);
   border-color: rgba(22, 163, 74, 0.2);
-  color: #166534;
+  color: var(--apple-green-text);
   box-shadow: none;
 }
 
 .topbar .queue-badge.is-busy,
 .topbar .worker-dot.is-offline {
-  background: #fef2f2;
+  background: var(--apple-red-tint);
   border-color: rgba(220, 38, 38, 0.18);
-  color: #991b1b;
+  color: var(--apple-red-text);
 }
 
 .topbar .worker-dot.is-stale {
-  background: #fff8e5;
+  background: var(--apple-orange-tint);
   border-color: rgba(202, 138, 4, 0.18);
-  color: #713f12;
+  color: var(--apple-orange-text);
 }
 
 /* 2026 operations workspace refresh
  * Keep the product dense and task-oriented: global context stays compact,
  * while the page body owns the available space for evidence and actions.
  */
-:root {
-  --workspace-line: rgba(29, 29, 31, 0.09);
-  --workspace-line-strong: rgba(29, 29, 31, 0.15);
-  --workspace-surface: rgba(255, 255, 255, 0.94);
-  --workspace-muted: #6e6e73;
-}
+/* Design tokens now live in tokens.css (the single source of truth). */
 
 body {
-  background: #f5f5f7;
+  background: var(--apple-canvas);
 }
 
 .shell {
@@ -524,7 +519,7 @@ body {
 .brand-mark {
   width: 32px;
   height: 32px;
-  background: #0071e3;
+  background: var(--apple-blue);
   color: #fff;
   box-shadow: 0 5px 14px rgba(0, 113, 227, 0.2);
 }
@@ -547,7 +542,7 @@ body {
 .sidebar-section-label {
   padding: 5px 10px 3px;
   font-size: 10px;
-  color: #98989d;
+  color: var(--apple-label-tertiary);
 }
 
 .nav {
@@ -567,7 +562,7 @@ body {
 }
 
 .nav button.active {
-  background: #e8f2ff;
+  background: var(--apple-blue-tint);
   border-color: transparent;
   box-shadow: none;
 }
@@ -615,8 +610,8 @@ body {
   min-height: 30px;
   padding: 0 9px;
   border-radius: 6px;
-  background: #f2f2f7;
-  color: #515154;
+  background: var(--apple-canvas-sunken);
+  color: var(--apple-label-secondary);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -649,7 +644,7 @@ body {
   border: 1px solid var(--workspace-line);
   border-radius: 6px;
   background: #fff;
-  color: #6e6e73;
+  color: var(--apple-label-secondary);
 }
 
 .topbar-date-control input {
@@ -723,8 +718,8 @@ table {
 
 th {
   padding: 9px 12px;
-  color: #6e6e73;
-  background: #f7f7f9;
+  color: var(--apple-label-secondary);
+  background: var(--apple-canvas-sunken);
   font-size: 11px;
   letter-spacing: 0;
   text-transform: none;
@@ -769,7 +764,7 @@ td {
   min-height: auto;
   padding: 0;
   background: transparent;
-  color: #0071e3;
+  color: var(--apple-blue);
   font-size: 11px;
 }
 
@@ -777,7 +772,7 @@ td {
   gap: 0;
   border: 1px solid var(--workspace-line);
   border-radius: 8px;
-  background: #fbfbfd;
+  background: var(--apple-canvas-sunken);
   overflow: hidden;
 }
 
@@ -932,7 +927,7 @@ td {
 
   .topbar-toggle {
     background: #ffffff;
-    color: #1d1d1f;
+    color: var(--apple-label);
     border-color: rgba(0, 0, 0, 0.08);
   }
 

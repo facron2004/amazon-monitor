@@ -1,14 +1,20 @@
 import { computed, ref } from "vue";
 import { defineStore } from "pinia";
 import type {
+  CategoryMonitor,
   CollectJob,
   CollectTaskLog,
   CollectionFreshness,
+  KeywordMonitor,
+  OwnedProductListItem,
   QueueStats,
   WorkerStatus
 } from "@amazon-monitor/shared";
 import { clearRequestCache } from "../api-base";
+import { categoryApi } from "../api-categories";
 import { collectApi, type CollectorRunPayload } from "../api-collect";
+import { keywordApi } from "../api-keywords";
+import { productApi } from "../api-products";
 
 export type CollectorJobStatusFilter = CollectJob["status"] | "all";
 export type CollectorTaskTypeFilter = CollectJob["taskType"] | "all";
@@ -28,10 +34,17 @@ export const useCollectorsStore = defineStore("collectors", () => {
   const sort = ref<CollectorJobSort>("newest");
   const query = ref("");
   const loading = ref(false);
+  const refreshing = ref(false);
   const logsLoading = ref(false);
   const running = ref(false);
   const error = ref<string | null>(null);
   const loadedAt = ref<string | null>(null);
+  const refreshFailed = ref(false);
+  const keywords = ref<KeywordMonitor[]>([]);
+  const categories = ref<CategoryMonitor[]>([]);
+  const products = ref<OwnedProductListItem[]>([]);
+  let refreshPromise: Promise<void> | null = null;
+  let runPromise: Promise<CollectJob[]> | null = null;
 
   const filteredJobs = computed(() => {
     const normalizedQuery = query.value.trim().toLowerCase();
@@ -57,15 +70,29 @@ export const useCollectorsStore = defineStore("collectors", () => {
   const logsPageCount = computed(() => Math.max(1, Math.ceil(logsTotal.value / logsLimit.value)));
 
   async function fetchCenter(): Promise<void> {
-    loading.value = true;
+    if (refreshPromise) return refreshPromise;
+    const initialLoad = loadedAt.value === null && jobs.value.length === 0 && logs.value.length === 0;
+    loading.value = initialLoad;
+    refreshing.value = true;
     error.value = null;
+    refreshFailed.value = false;
+    refreshPromise = loadCenter(initialLoad).finally(() => {
+      refreshPromise = null;
+      loading.value = false;
+      refreshing.value = false;
+    });
+    return refreshPromise;
+  }
+
+  async function loadCenter(initialLoad: boolean): Promise<void> {
     try {
-      const [nextJobs, nextLogs, nextFreshness, nextQueueStats, nextWorkerStatus] = await Promise.allSettled([
+      const [nextJobs, nextLogs, nextFreshness, nextQueueStats, nextWorkerStatus, nextTargets] = await Promise.allSettled([
         collectApi.listJobs(200, 0),
         collectApi.listLogsPage(logsLimit.value, logsOffset.value),
         collectApi.fetchFreshness(),
         collectApi.fetchQueueStats(),
-        collectApi.fetchWorkerStatus()
+        collectApi.fetchWorkerStatus(),
+        loadTargets()
       ]);
 
       if (nextJobs.status === "fulfilled") jobs.value = nextJobs.value;
@@ -78,18 +105,31 @@ export const useCollectorsStore = defineStore("collectors", () => {
       if (nextQueueStats.status === "fulfilled") queueStats.value = nextQueueStats.value;
       if (nextWorkerStatus.status === "fulfilled") workerStatus.value = nextWorkerStatus.value;
 
-      const failures = [nextJobs, nextLogs, nextFreshness, nextQueueStats, nextWorkerStatus].filter((item) => item.status === "rejected");
+      const failures = [nextJobs, nextLogs, nextFreshness, nextQueueStats, nextWorkerStatus, nextTargets]
+        .filter((item) => item.status === "rejected");
       if (failures.length > 0) {
         const first = failures[0] as PromiseRejectedResult;
         error.value = first.reason instanceof Error ? first.reason.message : String(first.reason);
+        refreshFailed.value = true;
       }
       loadedAt.value = new Date().toISOString();
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : String(cause);
+      refreshFailed.value = true;
+      if (initialLoad) loadedAt.value = null;
       throw cause;
-    } finally {
-      loading.value = false;
     }
+  }
+
+  async function loadTargets(): Promise<void> {
+    const [nextKeywords, nextCategories, nextProducts] = await Promise.all([
+      keywordApi.keywords(),
+      categoryApi.categories(),
+      productApi.listProducts({ status: "active", limit: 1000 })
+    ]);
+    keywords.value = nextKeywords;
+    categories.value = nextCategories;
+    products.value = nextProducts;
   }
 
   async function restartWorker(): Promise<void> {
@@ -124,19 +164,24 @@ export const useCollectorsStore = defineStore("collectors", () => {
   }
 
   async function runCollection(payload: CollectorRunPayload): Promise<CollectJob[]> {
+    if (runPromise) return runPromise;
     running.value = true;
     error.value = null;
-    try {
-      const queued = await collectApi.run(payload);
-      clearRequestCache();
-      await fetchCenter();
-      return queued;
-    } catch (cause) {
-      error.value = cause instanceof Error ? cause.message : String(cause);
-      throw cause;
-    } finally {
-      running.value = false;
-    }
+    runPromise = collectApi.run(payload)
+      .then(async (queued) => {
+        clearRequestCache();
+        await fetchCenter();
+        return queued;
+      })
+      .catch((cause: unknown) => {
+        error.value = cause instanceof Error ? cause.message : String(cause);
+        throw cause;
+      })
+      .finally(() => {
+        runPromise = null;
+        running.value = false;
+      });
+    return runPromise;
   }
 
   function clearFilters(): void {
@@ -160,10 +205,15 @@ export const useCollectorsStore = defineStore("collectors", () => {
     sort,
     query,
     loading,
+    refreshing,
     logsLoading,
     running,
     error,
     loadedAt,
+    refreshFailed,
+    keywords,
+    categories,
+    products,
     filteredJobs,
     failedJobs,
     logsCurrentPage,

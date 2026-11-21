@@ -79,6 +79,49 @@ describe("amazon best seller url", () => {
 });
 
 describe("amazon collector parsers", () => {
+  it("preserves Best Sellers decimals when the visible price uses separate cents", async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`
+        <div id="gridItemRoot" data-asin="B0BEST0001">
+          <span class="zg-bdg-text">#1</span>
+          <span class="_cDEzb_p13n-sc-price_3mJ9Z">
+            <span class="a-price-symbol">$</span>
+            <span class="a-price-whole">60<span class="a-price-decimal" hidden>.</span></span>
+            <span class="a-price-fraction">17</span>
+          </span>
+        </div>
+        <div id="gridItemRoot" data-asin="B0BEST0002">
+          <span class="zg-bdg-text">#2</span>
+          <span class="a-price a-text-price"><span class="a-offscreen">$89.99</span></span>
+          <span class="a-price">
+            <span class="a-price-symbol">$</span>
+            <span class="a-price-whole">72</span>
+            <span class="a-price-fraction">26</span>
+          </span>
+        </div>
+        <div id="gridItemRoot" data-asin="B0BEST0003">
+          <span class="zg-bdg-text">#3</span>
+          <span class="p13n-sc-price">$6,017</span>
+        </div>
+      `);
+
+      const products = await page.evaluate(extractBestSellerCards, {
+        categoryName: "Ice Makers",
+        categoryUrl: "https://www.amazon.com/Best-Sellers-Appliances-Ice-Makers/zgbs/appliances/2399939011"
+      });
+
+      expect(products.map(({ currentPrice, originalPrice, currency }) => ({ currentPrice, originalPrice, currency }))).toEqual([
+        { currentPrice: 60.17, originalPrice: null, currency: "$" },
+        { currentPrice: 72.26, originalPrice: 89.99, currency: "$" },
+        { currentPrice: 6017, originalPrice: null, currency: "$" }
+      ]);
+    } finally {
+      await browser.close();
+    }
+  });
+
   it("extracts review counts from modern Best Sellers and search card markup", async () => {
     const browser = await chromium.launch({ headless: true });
     try {

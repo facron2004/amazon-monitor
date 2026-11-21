@@ -126,7 +126,7 @@ function formatUpdatedAt(value: string): string {
 
 .archive-metrics > div {
   align-items: center;
-  color: #667085;
+  color: var(--apple-label-tertiary);
   display: grid;
   font-size: 11px;
   gap: 3px;

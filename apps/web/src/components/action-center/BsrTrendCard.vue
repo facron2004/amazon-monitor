@@ -106,7 +106,7 @@ onBeforeUnmount(disposeChart);
 
 .bsr-trend-card > header {
   align-items: center;
-  color: #0f172a;
+  color: var(--apple-label);
   display: grid;
   gap: 8px;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -119,7 +119,7 @@ onBeforeUnmount(disposeChart);
 
 .bsr-trend-card small,
 .trend-note {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
@@ -130,15 +130,15 @@ onBeforeUnmount(disposeChart);
 }
 
 .bsr-kpis :deep(.el-statistic) {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   min-width: 0;
   padding: 10px;
 }
 
 .bsr-chart {
-  border: 1px solid #dbe4ee;
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   height: 220px;
   min-width: 0;

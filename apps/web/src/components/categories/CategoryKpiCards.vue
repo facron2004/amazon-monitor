@@ -83,119 +83,122 @@ const items = computed<KpiItem[]>(() => [
 </script>
 
 <template>
-  <section class="kpi-cards">
+  <section class="ap-kpi-strip category-kpi-strip">
     <article
       v-for="item in items"
       :key="item.key"
-      :class="['kpi-card', `kpi-card--${item.tone}`]"
+      :class="['ap-kpi-strip__item', 'kpi-card', `kpi-card--${item.tone}`]"
     >
-      <span class="kpi-card-icon">
-        <component :is="item.icon" :size="18" />
+      <span class="ap-kpi-strip__label kpi-card-label">
+        <span class="kpi-card-icon">
+          <component :is="item.icon" :size="13" />
+        </span>
+        {{ item.label }}
       </span>
-      <strong class="kpi-card-value">{{ item.value }}</strong>
-      <span class="kpi-card-label">{{ item.label }}</span>
-      <small :class="['kpi-card-delta', `is-${deltaTone(item.delta)}`]">{{
-        deltaText(item.delta)
-      }}</small>
-      <small class="kpi-card-note">{{ item.note }}</small>
+      <div class="kpi-card-figure">
+        <strong class="ap-kpi-strip__value kpi-card-value">{{ item.value }}</strong>
+        <small :class="['kpi-card-delta', `is-${deltaTone(item.delta)}`]">{{
+          deltaText(item.delta)
+        }}</small>
+      </div>
+      <small class="ap-kpi-strip__note kpi-card-note">{{ item.note }}</small>
     </article>
   </section>
 </template>
 
 <style scoped>
-.kpi-cards {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.category-kpi-strip {
+  min-width: 0;
 }
 
 .kpi-card {
-  align-items: flex-start;
-  background: var(--bg-surface, #ffffff);
-  border: 1px solid var(--border-color);
-  border-radius: 14px;
+  align-items: stretch;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid var(--apple-separator);
+  border-radius: 0;
   display: grid;
-  gap: 4px;
-  padding: 14px 16px;
+  gap: 1px;
+  padding: 7px 12px;
+}
+
+.kpi-card:last-child {
+  border-right: 0;
 }
 
 .kpi-card-icon {
   align-items: center;
-  background: #f1f5f9;
+  background: var(--apple-blue-tint);
   border-radius: 999px;
-  color: var(--color-primary, #2563eb);
+  color: var(--apple-blue);
   display: inline-flex;
-  height: 32px;
+  height: 18px;
   justify-content: center;
-  width: 32px;
+  width: 18px;
 }
 
 .kpi-card--new .kpi-card-icon {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: var(--apple-blue-tint);
+  color: var(--apple-blue);
 }
 .kpi-card--rise .kpi-card-icon {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--apple-green-tint);
+  color: var(--apple-green-text);
 }
 .kpi-card--fall .kpi-card-icon {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--apple-red-tint);
+  color: var(--apple-red-text);
 }
 .kpi-card--activity .kpi-card-icon {
-  background: #ffedd5;
-  color: #b45309;
+  background: var(--apple-orange-tint);
+  color: var(--apple-orange-text);
 }
 .kpi-card--price .kpi-card-icon {
-  background: #fef3c7;
-  color: #92400e;
+  background: var(--apple-orange-tint);
+  color: var(--apple-orange-text);
 }
 .kpi-card--brand .kpi-card-icon {
-  background: #ede9fe;
-  color: #6d28d9;
+  background: var(--apple-purple-tint);
+  color: var(--apple-purple);
 }
 
 .kpi-card-value {
-  color: var(--text-primary, #0f172a);
-  font-size: 28px;
-  font-weight: 700;
-  line-height: 1.1;
-  margin-top: 4px;
+  color: var(--text-primary);
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.15;
 }
 
-.kpi-card-label {
-  color: var(--text-secondary, #475569);
-  font-size: 13px;
-  font-weight: 600;
+.kpi-card-figure {
+  align-items: baseline;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
 }
 
 .kpi-card-delta {
-  font-size: 12px;
+  font-size: 10.5px;
   font-weight: 600;
 }
 
 .kpi-card-delta.is-up {
-  color: #166534;
+  color: var(--apple-green-text);
 }
 .kpi-card-delta.is-down {
-  color: #991b1b;
+  color: var(--apple-red-text);
 }
 .kpi-card-delta.is-flat {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
 }
 .kpi-card-delta.is-none {
-  color: var(--text-muted, #94a3b8);
+  color: var(--apple-label-quaternary);
 }
 
 .kpi-card-note {
-  color: var(--text-muted, #64748b);
-  font-size: 11.5px;
-  margin-top: 2px;
-}
-
-@media (max-width: 880px) {
-  .kpi-cards {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

@@ -133,142 +133,68 @@ function statDeltaText(
 
 <style scoped>
 .competitor-insight {
-  background: var(--bg-surface, #ffffff);
-  border: 1px solid var(--border-color);
-  border-radius: 14px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 14px 16px;
+  gap: 10px;
+  padding: var(--density-panel-pad);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-panel);
 }
 
 .competitor-insight header {
   align-items: center;
   display: flex;
-  gap: 8px;
+  gap: 7px;
 }
 
 .competitor-insight header strong {
-  color: var(--text-primary, #0f172a);
-  font-size: 13.5px;
+  color: var(--text-primary);
+  font-size: 13px;
 }
 
 .competitor-insight-light {
   align-items: center;
-  background: #dbeafe;
+  background: var(--apple-blue-tint);
   border-radius: 999px;
-  color: #1d4ed8;
-  display: inline-flex;
-  height: 24px;
-  justify-content: center;
-  width: 24px;
-}
-
-.competitor-insight-headline {
-  background: #eff6ff;
-  border: 1px solid #bfdbfe;
-  border-radius: 12px;
-  padding: 10px 12px;
-}
-
-.competitor-insight-headline small {
-  color: #1d4ed8;
-  display: block;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.competitor-insight-headline p {
-  color: #1e40af;
-  font-size: 13px;
-  font-weight: 600;
-  margin: 4px 0 0;
-}
-
-.competitor-insight-body {
-  color: #1e3a8a !important;
-  font-size: 12px !important;
-  font-weight: 400 !important;
-  margin-top: 6px !important;
-}
-
-.competitor-insight-stats {
-  display: grid;
-  gap: 6px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.competitor-insight-stats li {
-  align-items: center;
-  background: #f8fafc;
-  border: 1px solid var(--border-color);
-  border-radius: 10px;
-  display: grid;
-  gap: 8px;
-  grid-template-columns: auto 1fr auto;
-  padding: 6px 10px;
-}
-
-.competitor-insight-stat-icon {
-  align-items: center;
-  border-radius: 999px;
+  color: var(--apple-blue);
   display: inline-flex;
   height: 22px;
   justify-content: center;
   width: 22px;
 }
 
-.competitor-insight-stats li.is-price .competitor-insight-stat-icon {
-  background: #fee2e2;
-  color: #991b1b;
-}
-.competitor-insight-stats li.is-activity .competitor-insight-stat-icon {
-  background: #ccfbf1;
-  color: #0f766e;
-}
-.competitor-insight-stats li.is-core .competitor-insight-stat-icon {
-  background: #ede9fe;
-  color: #6d28d9;
-}
-.competitor-insight-stats li.is-neutral .competitor-insight-stat-icon {
-  background: #f1f5f9;
-  color: #64748b;
+.competitor-insight-headline {
+  padding: 8px 10px;
+  background: var(--apple-blue-tint);
+  border: 1px solid var(--apple-blue-tint-strong);
+  border-radius: var(--radius-card);
 }
 
-.competitor-insight-stats li strong {
-  color: var(--text-primary, #0f172a);
-  font-size: 14px;
-  line-height: 1.1;
-}
-
-.competitor-insight-stats li small {
-  color: var(--text-muted, #64748b);
+.competitor-insight-headline small {
   display: block;
-  font-size: 11px;
+  color: var(--apple-blue-active);
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
-.competitor-insight-stats li em {
-  color: var(--text-muted, #94a3b8);
-  font-size: 11px;
-  font-style: normal;
+.competitor-insight-headline p {
+  margin: 3px 0 0;
+  color: var(--apple-label);
+  font-size: 12.5px;
   font-weight: 600;
 }
 
-.competitor-insight-top small {
-  color: var(--text-muted, #64748b);
-  display: block;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  line-height: 1.4;
-  margin-bottom: 6px;
+.competitor-insight-body {
+  margin-top: 4px !important;
+  color: var(--apple-label-secondary) !important;
+  font-size: 11.5px !important;
+  font-weight: 400 !important;
 }
 
-.competitor-insight-top ul {
+.competitor-insight-stats {
   display: grid;
   gap: 4px;
   list-style: none;
@@ -276,14 +202,89 @@ function statDeltaText(
   padding: 0;
 }
 
+.competitor-insight-stats li {
+  align-items: center;
+  display: grid;
+  gap: 7px;
+  grid-template-columns: auto 1fr auto;
+  padding: 5px 8px;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-control);
+}
+
+.competitor-insight-stat-icon {
+  align-items: center;
+  border-radius: 999px;
+  display: inline-flex;
+  height: 20px;
+  justify-content: center;
+  width: 20px;
+}
+
+.competitor-insight-stats li.is-price .competitor-insight-stat-icon {
+  background: var(--apple-red-tint);
+  color: var(--apple-red-text);
+}
+.competitor-insight-stats li.is-activity .competitor-insight-stat-icon {
+  background: var(--apple-teal);
+  color: #ffffff;
+}
+.competitor-insight-stats li.is-core .competitor-insight-stat-icon {
+  background: var(--apple-purple-tint);
+  color: var(--apple-purple);
+}
+.competitor-insight-stats li.is-neutral .competitor-insight-stat-icon {
+  background: var(--apple-canvas-sunken);
+  color: var(--apple-label-tertiary);
+}
+
+.competitor-insight-stats li strong {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.competitor-insight-stats li small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.competitor-insight-stats li em {
+  color: var(--apple-label-quaternary);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+.competitor-insight-top small {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
+
+.competitor-insight-top ul {
+  display: grid;
+  gap: 3px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 .competitor-insight-top li {
   align-items: center;
-  background: #f8fafc;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 30px;
+  grid-template-columns: minmax(0, 1fr) 28px;
   overflow: hidden;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-control);
 }
 
 .competitor-insight-top button {
@@ -300,7 +301,7 @@ function statDeltaText(
   gap: 8px;
   justify-content: space-between;
   min-width: 0;
-  padding: 5px 8px;
+  padding: 4px 8px;
   text-align: left;
 }
 
@@ -309,13 +310,13 @@ function statDeltaText(
 }
 
 .competitor-insight-top button:hover {
-  background: #f1f5f9;
+  background: var(--apple-fill-tertiary);
 }
 
 .competitor-insight-top-external {
   align-self: stretch;
   border-left: 1px solid var(--border-color) !important;
-  color: var(--text-muted, #64748b) !important;
+  color: var(--text-muted) !important;
   display: inline-flex;
   justify-content: center;
   padding: 0;
@@ -326,37 +327,38 @@ function statDeltaText(
 }
 
 .competitor-insight-top strong {
-  color: var(--text-primary, #0f172a);
-  font-size: 12px;
+  color: var(--text-primary);
+  font-size: 11.5px;
 }
 
 .competitor-insight-asin {
-  color: var(--text-muted, #64748b);
   display: block;
+  color: var(--text-muted);
   font-family: inherit;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 500;
   letter-spacing: 0.01em;
 }
 
 .competitor-insight-detail {
   align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 10px;
+  min-height: var(--density-button-h);
   background: #ffffff;
-  border: 1px solid var(--color-primary, #2563eb);
-  border-radius: 8px;
-  color: var(--color-primary, #2563eb);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-control);
+  color: var(--color-primary);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
-  gap: 4px;
-  justify-content: center;
-  padding: 8px 12px;
 }
 
 .competitor-insight-detail:hover {
-  background: var(--color-primary, #2563eb);
+  background: var(--color-primary);
   color: #ffffff;
 }
 </style>

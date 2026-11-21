@@ -20,6 +20,40 @@ interface SnapshotFreshnessRow {
   sync_status: ProductSyncStatus;
 }
 
+interface SnapshotCandidateRow extends SnapshotFreshnessRow {
+  created_at: string | null;
+  id: number;
+}
+
+// 快照表只追加不更新（last_synced_at / created_at 在插入时写入），
+// 因此 COALESCE(last_synced_at, created_at) 的最大值必然出自两个
+// 单列最大值候选之一。按单列 DESC + LIMIT 1 可走索引，避免全表排序。
+function snapshotCandidate(
+  db: DatabaseSync,
+  sql: string,
+  scope: number | null
+): SnapshotCandidateRow | null {
+  const row = db.prepare(sql).get(scope, scope) as SnapshotCandidateRow | undefined;
+  return row ?? null;
+}
+
+function candidateKey(row: SnapshotCandidateRow): string {
+  return row.last_synced_at ?? row.created_at ?? "";
+}
+
+function latestSnapshotCandidate(
+  bySynced: SnapshotCandidateRow | null,
+  byCreated: SnapshotCandidateRow | null
+): SnapshotCandidateRow | null {
+  if (!bySynced) return byCreated;
+  if (!byCreated) return bySynced;
+  const syncedKey = candidateKey(bySynced);
+  const createdKey = candidateKey(byCreated);
+  if (syncedKey > createdKey) return bySynced;
+  if (syncedKey < createdKey) return byCreated;
+  return bySynced.id >= byCreated.id ? bySynced : byCreated;
+}
+
 function latestSnapshotFreshness(
   db: DatabaseSync,
   taskType: TaskType,
@@ -27,15 +61,25 @@ function latestSnapshotFreshness(
 ): SnapshotFreshnessRow | null {
   const scope = orgId ?? null;
   if (taskType === "keyword") {
-    const row = db.prepare(`
-        SELECT snapshot.data_source, snapshot.last_synced_at, snapshot.sync_status
+    const bySynced = snapshotCandidate(db, `
+        SELECT snapshot.data_source, snapshot.last_synced_at, snapshot.sync_status, snapshot.created_at, snapshot.id
         FROM amazon_keyword_serp_snapshot snapshot
-        JOIN amazon_keyword_monitor monitor ON monitor.id = snapshot.keyword_id
-        WHERE (? IS NULL OR monitor.org_id = ?)
-        ORDER BY COALESCE(snapshot.last_synced_at, snapshot.created_at) DESC, snapshot.id DESC
+        WHERE (? IS NULL OR snapshot.keyword_id IN (
+          SELECT id FROM amazon_keyword_monitor WHERE org_id = ?
+        ))
+        ORDER BY snapshot.last_synced_at DESC, snapshot.id DESC
         LIMIT 1
-      `).get(scope, scope);
-    return row ? row as unknown as SnapshotFreshnessRow : null;
+      `, scope);
+    const byCreated = snapshotCandidate(db, `
+        SELECT snapshot.data_source, snapshot.last_synced_at, snapshot.sync_status, snapshot.created_at, snapshot.id
+        FROM amazon_keyword_serp_snapshot snapshot
+        WHERE (? IS NULL OR snapshot.keyword_id IN (
+          SELECT id FROM amazon_keyword_monitor WHERE org_id = ?
+        ))
+        ORDER BY snapshot.created_at DESC, snapshot.id DESC
+        LIMIT 1
+      `, scope);
+    return latestSnapshotCandidate(bySynced, byCreated);
   }
   if (taskType === "review_voc") {
     const row = db.prepare(`
@@ -45,18 +89,28 @@ function latestSnapshotFreshness(
         WHERE (? IS NULL OR product.org_id = ?) AND state.last_success_at IS NOT NULL
         ORDER BY state.last_success_at DESC
         LIMIT 1
-      `).get(scope, scope);
-    return row ? row as unknown as SnapshotFreshnessRow : null;
+      `).get(scope, scope) as SnapshotFreshnessRow | undefined;
+    return row ?? null;
   }
-  const row = db.prepare(`
-        SELECT snapshot.data_source, snapshot.last_synced_at, snapshot.sync_status
-        FROM amazon_bestseller_rank_snapshot snapshot
-        JOIN amazon_bestseller_category_monitor monitor ON monitor.id = snapshot.category_id
-        WHERE (? IS NULL OR monitor.org_id = ?)
-        ORDER BY COALESCE(snapshot.last_synced_at, snapshot.created_at) DESC, snapshot.id DESC
-        LIMIT 1
-      `).get(scope, scope);
-  return row ? row as unknown as SnapshotFreshnessRow : null;
+  const bySynced = snapshotCandidate(db, `
+      SELECT snapshot.data_source, snapshot.last_synced_at, snapshot.sync_status, snapshot.created_at, snapshot.id
+      FROM amazon_bestseller_rank_snapshot snapshot
+      WHERE (? IS NULL OR snapshot.category_id IN (
+        SELECT id FROM amazon_bestseller_category_monitor WHERE org_id = ?
+      ))
+      ORDER BY snapshot.last_synced_at DESC, snapshot.id DESC
+      LIMIT 1
+    `, scope);
+  const byCreated = snapshotCandidate(db, `
+      SELECT snapshot.data_source, snapshot.last_synced_at, snapshot.sync_status, snapshot.created_at, snapshot.id
+      FROM amazon_bestseller_rank_snapshot snapshot
+      WHERE (? IS NULL OR snapshot.category_id IN (
+        SELECT id FROM amazon_bestseller_category_monitor WHERE org_id = ?
+      ))
+      ORDER BY snapshot.created_at DESC, snapshot.id DESC
+      LIMIT 1
+    `, scope);
+  return latestSnapshotCandidate(bySynced, byCreated);
 }
 
 function resolveSyncStatus(
@@ -74,29 +128,47 @@ export function getCollectionFreshness(
   orgId?: number
 ): CollectionFreshness[] {
   const scope = orgId ?? null;
-  const rows = db.prepare(`
-    SELECT q.task_type,
-      COUNT(*) AS total_jobs,
-      SUM(CASE WHEN q.status = 'failed' THEN 1 ELSE 0 END) AS failed_jobs,
-      MAX(q.completed_at) AS last_completed_at,
-      MAX(q.started_at) AS last_started_at,
-      (
-        SELECT q2.status FROM amazon_collect_job_queue q2
-        WHERE q2.task_type = q.task_type AND (? IS NULL OR q2.org_id = ?)
-        ORDER BY q2.id DESC LIMIT 1
-      ) AS last_status,
-      (
-        SELECT q2.error_message FROM amazon_collect_job_queue q2
-        WHERE q2.task_type = q.task_type AND (? IS NULL OR q2.org_id = ?)
-        ORDER BY q2.id DESC LIMIT 1
-      ) AS last_error_message
-    FROM amazon_collect_job_queue q
-    WHERE (? IS NULL OR q.org_id = ?)
-    GROUP BY q.task_type
-  `).all(scope, scope, scope, scope, scope, scope) as unknown as QueueFreshnessRow[];
+  // 每个聚合单独按 (task_type, org_id, id DESC) / (task_type, status) 索引取数，
+  // 避免原「GROUP BY 全表 + 每行 2 个相关子查询」对大表的全扫。
+  // 队列表由 runtime-pruner 修剪终态行，这里只需扫每个 task_type 的少量行。
+  const taskTypes = ["category", "keyword", "review_voc"] as const;
+  const queueByType = new Map<TaskType, QueueFreshnessRow>();
+  for (const taskType of taskTypes) {
+    const agg = db.prepare(`
+      SELECT COUNT(*) AS total_jobs,
+        SUM(CASE WHEN q.status = 'failed' THEN 1 ELSE 0 END) AS failed_jobs,
+        MAX(q.completed_at) AS last_completed_at,
+        MAX(q.started_at) AS last_started_at
+      FROM amazon_collect_job_queue q
+      WHERE q.task_type = ? AND (? IS NULL OR q.org_id = ?)
+    `).get(taskType, scope, scope) as
+      | { total_jobs: number; failed_jobs: number | null; last_completed_at: string | null; last_started_at: string | null }
+      | undefined;
+    const last = db.prepare(`
+      SELECT status AS last_status, error_message AS last_error_message
+      FROM amazon_collect_job_queue q2
+      WHERE q2.task_type = ? AND (? IS NULL OR q2.org_id = ?)
+      ORDER BY q2.id DESC LIMIT 1
+    `).get(taskType, scope, scope) as
+      | { last_status: JobStatus; last_error_message: string | null }
+      | undefined;
+    // COUNT(*) 聚合即使无行也恒返回一行（total_jobs=0），必须按 total_jobs
+    // 判断是否真的有任务；否则空队列也会生成 lastStatus='pending' 的伪条目，
+    // 顶栏会误报"采集中"。
+    if (agg && agg.total_jobs > 0) {
+      queueByType.set(taskType, {
+        task_type: taskType,
+        total_jobs: agg.total_jobs,
+        failed_jobs: agg.failed_jobs ?? 0,
+        last_completed_at: agg.last_completed_at,
+        last_started_at: agg.last_started_at,
+        last_status: last?.last_status ?? "pending",
+        last_error_message: last?.last_error_message ?? null
+      });
+    }
+  }
 
-  const queueByType = new Map(rows.map((row) => [row.task_type, row]));
-  return (["category", "keyword", "review_voc"] as const).map((taskType) => {
+  return taskTypes.map((taskType) => {
     const queue = queueByType.get(taskType);
     const snapshot = latestSnapshotFreshness(db, taskType, orgId);
     const lastStatus = queue?.last_status ?? null;

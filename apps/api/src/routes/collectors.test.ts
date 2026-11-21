@@ -3,9 +3,22 @@ import request from "supertest";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApiApp } from "../server.js";
 import { createStore, initSchema } from "../store.js";
+import { workerSpawnOptions } from "./collectors.js";
 
 afterEach(() => {
   delete process.env.AMAZON_MONITOR_API_KEY;
+});
+
+describe("worker restart process", () => {
+  it("hides the console window when the worker is respawned", () => {
+    const options = workerSpawnOptions();
+    // windowsHide maps to CREATE_NO_WINDOW on Windows: without it every
+    // restart opens a black console that stays open with the worker.
+    expect(options.windowsHide).toBe(true);
+    expect(options.detached).toBe(true);
+    expect(options.stdio).toBe("ignore");
+    expect(options.shell).toBe(true);
+  });
 });
 
 describe("collector routes", () => {

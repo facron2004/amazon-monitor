@@ -1,4 +1,5 @@
 import type {
+  CollectJob,
   ProductReview,
   ReviewVocListFilter,
   ReviewVocSummary,
@@ -15,6 +16,12 @@ export interface ProductReviewResponse {
 
 export type ReviewVocQuery = Omit<ReviewVocListFilter, "orgId" | "productId">;
 
+export interface ReviewVocCollectPayload {
+  targetId: number;
+  date: string;
+  forceRefresh?: boolean;
+}
+
 export const reviewVocApi = {
   listSummaries: (query: ReviewVocQuery = {}) =>
     request<ReviewVocSummary[]>(`/review-voc?${buildQuery(query).toString()}`),
@@ -26,6 +33,17 @@ export const reviewVocApi = {
     request<ProductReviewResponse>(`/products/${productId}/reviews`, {
       method: "POST",
       body: JSON.stringify(payload)
+    }),
+  listJobs: (limit = 100) => request<CollectJob[]>(`/collectors/jobs?limit=${limit}&offset=0`),
+  collect: (payload: ReviewVocCollectPayload) =>
+    request<CollectJob[]>("/collectors/run", {
+      method: "POST",
+      body: JSON.stringify({
+        taskType: "review_voc",
+        targetId: payload.targetId,
+        date: payload.date,
+        forceRefresh: payload.forceRefresh === true
+      })
     })
 };
 

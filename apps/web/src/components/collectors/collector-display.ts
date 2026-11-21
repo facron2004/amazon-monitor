@@ -1,4 +1,12 @@
-import type { CollectJob, CollectionFreshness, WorkerStatus } from "@amazon-monitor/shared";
+import type {
+  CategoryMonitor,
+  CollectJob,
+  CollectTaskLog,
+  CollectionFreshness,
+  KeywordMonitor,
+  OwnedProductListItem,
+  WorkerStatus
+} from "@amazon-monitor/shared";
 
 export const collectorTaskTypeLabels: Record<CollectJob["taskType"], string> = {
   keyword: "关键词",
@@ -14,10 +22,32 @@ export const collectorJobStatusLabels: Record<CollectJob["status"], string> = {
   failed: "失败"
 };
 
-export function formatCollectorDuration(startedAt: string | null, completedAt: string | null): string {
+export const COLLECTOR_MAX_QUEUE_RETRIES = 3;
+
+const TERMINAL_REVIEW_FAILURE =
+  /product \d+ not found|review_voc target not found|no ASIN|has no ASIN|review collection is impossible|target is not active|target has no ASIN|target is disabled/i;
+
+const RETRYABLE_REVIEW_FAILURE =
+  /Amazon blocked review collection|cooling down|paused after repeated blocks|retry in|temporary error page|Something went wrong|no-review-cards|Timeout .*review|net::ERR_|ECONNRESET|ETIMEDOUT|socket hang up|Client network socket disconnected|lease|租约/i;
+
+export interface CollectorJobTarget {
+  label: string;
+  detail: string;
+}
+
+export interface CollectorReviewEvidence {
+  target: CollectorJobTarget;
+  pages: string;
+  duration: string;
+  failure: string;
+  retry: string;
+  retryable: boolean | null;
+}
+
+export function formatCollectorDuration(startedAt: string | null, completedAt: string | null, now = Date.now()): string {
   if (!startedAt) return "-";
   const startMs = new Date(startedAt).getTime();
-  const endMs = completedAt ? new Date(completedAt).getTime() : Date.now();
+  const endMs = completedAt ? new Date(completedAt).getTime() : now;
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "-";
   return formatElapsedMs(Math.max(0, endMs - startMs));
 }
@@ -71,4 +101,159 @@ export function workerDisplay(status: WorkerStatus | null): {
     detail: `${status.host ?? "Worker"} · PID ${status.pid ?? "-"}`,
     tone: "healthy"
   };
+}
+
+export function collectorLogTaskType(log: Pick<CollectTaskLog, "taskType">): CollectJob["taskType"] | null {
+  if (log.taskType === "keyword_collect") return "keyword";
+  if (log.taskType === "category_collect") return "category";
+  if (log.taskType === "review_voc_collect") return "review_voc";
+  if (log.taskType === "data_source_sync") return "data_source_sync";
+  return null;
+}
+
+export function isReviewVocLog(log: Pick<CollectTaskLog, "taskType">): boolean {
+  return collectorLogTaskType(log) === "review_voc";
+}
+
+export interface CollectorCatalog {
+  keywords: readonly KeywordMonitor[];
+  categories: readonly CategoryMonitor[];
+  products: readonly OwnedProductListItem[];
+}
+
+export function collectorTargetLabel(
+  job: Pick<CollectJob, "taskType" | "targetId">,
+  catalog: CollectorCatalog,
+  log?: CollectTaskLog | null
+): CollectorJobTarget {
+  if (job.taskType === "review_voc") {
+    const product = catalog.products.find((item) => item.id === job.targetId);
+    const sku = product?.sku?.trim() || log?.keyword?.trim();
+    const marketplace = product?.marketplace?.trim() || log?.marketplace?.trim();
+    const asin = product?.asin?.trim();
+    return {
+      label: sku ? `SKU ${sku}` : `商品 #${job.targetId}`,
+      detail: [asin ? `ASIN ${asin}` : "", marketplace, `商品 #${job.targetId}`].filter(Boolean).join(" · ")
+    };
+  }
+  if (job.taskType === "keyword") {
+    const keyword = catalog.keywords.find((item) => item.id === job.targetId);
+    const name = keyword?.keyword?.trim() || log?.keyword?.trim();
+    const marketplace = keyword?.marketplace?.trim() || log?.marketplace?.trim();
+    return {
+      label: name || `关键词 #${job.targetId}`,
+      detail: marketplace || `关键词 #${job.targetId}`
+    };
+  }
+  if (job.taskType === "category") {
+    const category = catalog.categories.find((item) => item.id === job.targetId);
+    const name = category?.name?.trim() || log?.keyword?.trim();
+    const marketplace = category?.marketplace?.trim() || log?.marketplace?.trim();
+    return {
+      label: name || `类目 #${job.targetId}`,
+      detail: marketplace || `类目 #${job.targetId}`
+    };
+  }
+  const source = log?.keyword?.trim();
+  return {
+    label: source || `数据源 #${job.targetId}`,
+    detail: log?.marketplace?.trim() || `数据源 #${job.targetId}`
+  };
+}
+
+export function collectorPageCountText(log: Pick<CollectTaskLog, "pageCount" | "taskType"> | null | undefined): string {
+  if (!log) return "尚无页数";
+  if (log.pageCount > 0) return `${log.pageCount} 页`;
+  if (isReviewVocLog(log)) return "0 页";
+  return "尚无页数";
+}
+
+export function reviewVocFailureText(job: Pick<CollectJob, "status" | "errorMessage">, log?: Pick<CollectTaskLog, "status" | "errorMessage"> | null): string {
+  if (job.status === "failed") return job.errorMessage?.trim() || "未记录失败原因";
+  if (log?.status === "failed") return log.errorMessage?.trim() || "未记录失败原因";
+  if (job.status === "pending" && job.errorMessage?.trim()) return job.errorMessage.trim();
+  return "-";
+}
+
+/**
+ * Queue retries stop once retryCount reaches the worker max. A pending job that
+ * already recorded an error is waiting for that retry; a failed job has exhausted
+ * it unless the message itself is a cooldown the operator can run again later.
+ */
+export function reviewVocRetryable(job: Pick<CollectJob, "status" | "errorMessage" | "retryCount" | "nextAttemptAt">): boolean | null {
+  if (job.status === "completed" || job.status === "processing") return null;
+  const message = job.errorMessage?.trim() ?? "";
+  if (job.status === "pending") {
+    if (!message && job.retryCount === 0 && !job.nextAttemptAt) return null;
+    return job.retryCount < COLLECTOR_MAX_QUEUE_RETRIES;
+  }
+  if (TERMINAL_REVIEW_FAILURE.test(message) && !RETRYABLE_REVIEW_FAILURE.test(message)) return false;
+  if (job.retryCount < COLLECTOR_MAX_QUEUE_RETRIES) return true;
+  return RETRYABLE_REVIEW_FAILURE.test(message);
+}
+
+export function reviewVocRetryText(job: Pick<CollectJob, "status" | "errorMessage" | "retryCount" | "nextAttemptAt">): string {
+  const retryable = reviewVocRetryable(job);
+  if (retryable === null) {
+    return job.status === "processing" ? "执行中" : "-";
+  }
+  if (job.status === "pending" && (job.errorMessage || job.nextAttemptAt || job.retryCount > 0)) {
+    return retryable ? `将重试（${job.retryCount}/${COLLECTOR_MAX_QUEUE_RETRIES}）` : "不再重试";
+  }
+  return retryable ? "可重试" : "不可重试";
+}
+
+export function reviewVocEvidence(
+  job: CollectJob,
+  catalog: CollectorCatalog,
+  log: CollectTaskLog | null,
+  now = Date.now()
+): CollectorReviewEvidence {
+  return {
+    target: collectorTargetLabel(job, catalog, log),
+    pages: collectorPageCountText(log),
+    duration: formatCollectorDuration(job.startedAt, job.completedAt, now),
+    failure: reviewVocFailureText(job, log),
+    retry: reviewVocRetryText(job),
+    retryable: reviewVocRetryable(job)
+  };
+}
+
+export function matchCollectorLog(
+  job: CollectJob,
+  logs: readonly CollectTaskLog[],
+  catalog: CollectorCatalog,
+  now = Date.now()
+): CollectTaskLog | null {
+  if (!job.startedAt) return null;
+  const startedMs = new Date(job.startedAt).getTime();
+  if (!Number.isFinite(startedMs)) return null;
+  const identity = collectorTargetLabel(job, catalog).label.trim().toLowerCase();
+  const bareIdentity = identity.replace(/^(sku|关键词|类目|数据源)\s+/i, "");
+  const completedMs = job.completedAt ? new Date(job.completedAt).getTime() : now;
+  const upper = Number.isFinite(completedMs) ? completedMs + 15_000 : now + 15_000;
+  const candidates = logs.filter((log) => {
+    if (logTaskTypeForJob(job.taskType) !== log.taskType) return false;
+    if (!logNamesJob(job, log, bareIdentity)) return false;
+    const logStart = new Date(log.startTime).getTime();
+    return Number.isFinite(logStart) && logStart >= startedMs - 15_000 && logStart <= upper;
+  });
+  return candidates.sort((left, right) => distanceTo(left, startedMs) - distanceTo(right, startedMs))[0] ?? null;
+}
+
+function logTaskTypeForJob(taskType: CollectJob["taskType"]): string {
+  if (taskType === "keyword") return "keyword_collect";
+  if (taskType === "category") return "category_collect";
+  if (taskType === "review_voc") return "review_voc_collect";
+  return "data_source_sync";
+}
+
+function logNamesJob(job: CollectJob, log: CollectTaskLog, bareIdentity: string): boolean {
+  if (job.taskType === "keyword" && log.keywordId !== null) return log.keywordId === job.targetId;
+  const name = log.keyword?.trim().toLowerCase() ?? "";
+  return bareIdentity.length > 0 && name === bareIdentity;
+}
+
+function distanceTo(log: CollectTaskLog, startedMs: number): number {
+  return Math.abs(new Date(log.startTime).getTime() - startedMs);
 }

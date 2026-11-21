@@ -110,7 +110,7 @@
 }
 
 .rules-detail-grid div {
-  background: #f7f7fa;
+  background: var(--apple-canvas-sunken);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   display: grid;
@@ -145,7 +145,7 @@
 }
 
 .rules-condition-list li {
-  background: #f7f7fa;
+  background: var(--apple-canvas-sunken);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   color: var(--text-primary);
@@ -156,10 +156,10 @@
 
 .rules-approval {
   align-items: flex-start;
-  background: #fff8e5;
+  background: var(--apple-orange-tint);
   border: 1px solid rgba(202, 138, 4, 0.2);
   border-radius: var(--radius-md);
-  color: #713f12;
+  color: var(--apple-orange-text);
   display: grid;
   gap: 8px;
   grid-template-columns: auto minmax(0, 1fr);
@@ -167,11 +167,11 @@
 }
 
 .rules-approval p {
-  color: #713f12;
+  color: var(--apple-orange-text);
 }
 
 .rules-readiness {
-  background: #f7f7fa;
+  background: var(--apple-canvas-sunken);
   border: 1px solid var(--border-color);
   border-left: 3px solid #8e8e93;
   border-radius: var(--radius-md);

@@ -198,7 +198,8 @@ export function registerInsightRoutes(app: Express, store: Store): void {
         asin: optionalString(request.query.asin),
         brand: optionalString(request.query.brand),
         insightType: optionalString(request.query.insightType),
-        limit: optionalNumber(request.query.limit),
+        // 默认上限防止无过滤调用时返回全量（单行 evidence 很大，全表可达十几 MB）
+        limit: optionalNumber(request.query.limit) ?? 1000,
         offset: optionalNumber(request.query.offset)
       })
     );

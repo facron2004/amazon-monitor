@@ -235,31 +235,31 @@ function checkType(status: string | undefined): "success" | "warning" | "danger"
 .agent-os-quality > header { gap: 14px; justify-content: space-between; }
 .agent-os-intelligence__header h3,
 .agent-os-quality h4 { margin: 3px 0 0; }
-.agent-os-intelligence__header > div:first-child > p:last-child { color: #64748b; font-size: 12px; margin: 6px 0 0; }
+.agent-os-intelligence__header > div:first-child > p:last-child { color: var(--apple-label-tertiary); font-size: 12px; margin: 6px 0 0; }
 .agent-os-intelligence__counts { flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .agent-os-intelligence__columns { display: grid; gap: 12px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.agent-os-intelligence__column { border: 1px solid #e2e8f0; border-radius: 9px; min-width: 0; padding: 12px; }
-.agent-os-intelligence__column > header { align-items: center; color: #1d4ed8; display: flex; gap: 6px; }
-.agent-os-intelligence__column h4 { color: #0f172a; margin: 0; }
+.agent-os-intelligence__column { border: 1px solid var(--apple-separator); border-radius: 9px; min-width: 0; padding: 12px; }
+.agent-os-intelligence__column > header { align-items: center; color: var(--apple-blue); display: flex; gap: 6px; }
+.agent-os-intelligence__column h4 { color: var(--apple-label); margin: 0; }
 .agent-os-intelligence__list { display: grid; gap: 9px; list-style: none; margin: 12px 0 0; padding: 0; }
 .agent-os-intelligence__list li { border-top: 1px solid #edf2f7; display: grid; gap: 5px; min-width: 0; padding-top: 9px; }
 .agent-os-intelligence__item-head { align-items: flex-start; gap: 7px; justify-content: space-between; }
-.agent-os-intelligence__item-head strong { color: #0f172a; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
-.agent-os-intelligence__list p { color: #475569; font-size: 12px; line-height: 1.45; margin: 0; overflow-wrap: anywhere; }
+.agent-os-intelligence__item-head strong { color: var(--apple-label); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.agent-os-intelligence__list p { color: var(--apple-label-secondary); font-size: 12px; line-height: 1.45; margin: 0; overflow-wrap: anywhere; }
 .agent-os-intelligence__list small,
 .agent-os-quality__facts,
-.agent-os-quality__sources small { color: #64748b; font-size: 11px; }
+.agent-os-quality__sources small { color: var(--apple-label-tertiary); font-size: 11px; }
 .agent-os-intelligence__loading,
-.agent-os-intelligence__error { color: #64748b; font-size: 12px; gap: 6px; }
-.agent-os-intelligence__error { color: #b45309; margin: 0; }
-.agent-os-quality { border-top: 1px solid #e2e8f0; padding-top: 16px; }
+.agent-os-intelligence__error { color: var(--apple-label-tertiary); font-size: 12px; gap: 6px; }
+.agent-os-intelligence__error { color: var(--apple-orange-text); margin: 0; }
+.agent-os-quality { border-top: 1px solid var(--apple-separator); padding-top: 16px; }
 .agent-os-quality__facts { flex-wrap: wrap; gap: 8px 16px; margin-top: 10px; }
-.agent-os-quality__reason { color: #475569; font-size: 12px; margin: 8px 0 0; }
+.agent-os-quality__reason { color: var(--apple-label-secondary); font-size: 12px; margin: 8px 0 0; }
 .agent-os-quality__sources { display: grid; gap: 7px; list-style: none; margin: 12px 0 0; padding: 0; }
 .agent-os-quality__sources li { border-top: 1px solid #edf2f7; gap: 8px; padding-top: 7px; }
-.agent-os-quality__sources li > span { color: #334155; flex: 1 1 auto; font-size: 11px; min-width: 0; overflow-wrap: anywhere; }
-.agent-os-quality__warnings { color: #b45309; font-size: 11px; line-height: 1.45; margin: 10px 0 0; }
-.agent-os-muted { color: #64748b; font-size: 12px; margin: 0; }
+.agent-os-quality__sources li > span { color: var(--apple-label-secondary); flex: 1 1 auto; font-size: 11px; min-width: 0; overflow-wrap: anywhere; }
+.agent-os-quality__warnings { color: var(--apple-orange-text); font-size: 11px; line-height: 1.45; margin: 10px 0 0; }
+.agent-os-muted { color: var(--apple-label-tertiary); font-size: 12px; margin: 0; }
 @media (max-width: 980px) { .agent-os-intelligence__columns { grid-template-columns: 1fr; } }
 @media (max-width: 640px) {
   .agent-os-intelligence__header,

@@ -68,14 +68,14 @@ function tagType(tone: ActionImpactSnapshotTone): ActionImpactSnapshotTone {
 }
 
 .impact-snapshot-section > header span {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
 }
 
 .impact-snapshot-section h3 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 15px;
   margin: 3px 0 0;
 }
@@ -87,8 +87,8 @@ function tagType(tone: ActionImpactSnapshotTone): ActionImpactSnapshotTone {
 }
 
 .impact-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 8px;
@@ -105,19 +105,19 @@ function tagType(tone: ActionImpactSnapshotTone): ActionImpactSnapshotTone {
 }
 
 .impact-card-head svg {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   flex: 0 0 auto;
 }
 
 .impact-stat span {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: block;
   font-size: 12px;
   margin-bottom: 2px;
 }
 
 .impact-stat strong {
-  color: #0f172a;
+  color: var(--apple-label);
   display: block;
   font-size: 22px;
   font-weight: 800;
@@ -127,7 +127,7 @@ function tagType(tone: ActionImpactSnapshotTone): ActionImpactSnapshotTone {
 
 .impact-path {
   align-items: center;
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: flex;
   flex-wrap: wrap;
   font-size: 12px;
@@ -135,32 +135,32 @@ function tagType(tone: ActionImpactSnapshotTone): ActionImpactSnapshotTone {
 }
 
 .impact-path strong {
-  color: #0f172a;
+  color: var(--apple-label);
 }
 
 .impact-card small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   line-height: 1.45;
 }
 
 .impact-card :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 
 .impact-card.tone-danger :deep(.el-progress-bar__inner) {
-  background-color: #dc2626;
+  background-color: var(--apple-red-text);
 }
 
 .impact-card.tone-warning :deep(.el-progress-bar__inner) {
-  background-color: #f97316;
+  background-color: var(--apple-orange-text);
 }
 
 .impact-card.tone-success :deep(.el-progress-bar__inner) {
-  background-color: #16a34a;
+  background-color: var(--apple-green-text);
 }
 
 .impact-card.tone-info :deep(.el-progress-bar__inner) {
-  background-color: #64748b;
+  background-color: var(--apple-label-secondary);
 }
 
 @media (max-width: 560px) {

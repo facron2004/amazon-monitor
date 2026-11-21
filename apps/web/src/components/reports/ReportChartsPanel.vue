@@ -88,7 +88,7 @@ async function renderCharts(): Promise<void> {
 .chart-panel-title,
 .chart-title {
   align-items: center;
-  color: #0f172a;
+  color: var(--apple-label);
   display: flex;
   font-weight: 800;
   gap: 8px;
@@ -104,8 +104,8 @@ async function renderCharts(): Promise<void> {
 }
 
 .chart-card {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 8px;

@@ -47,6 +47,13 @@ function iconFor(value: Severity) {
   return CheckCircle2;
 }
 
+interface FreshnessEntry {
+  kind: CollectionFreshness["taskType"];
+  label: string;
+  item: CollectionFreshness | null;
+  severity: Severity;
+}
+
 function details(entry: FreshnessEntry): string {
   const item = entry.item;
   if (!item) return `${entry.label}：暂无采集记录`;
@@ -58,13 +65,6 @@ function details(entry: FreshnessEntry): string {
   ];
   if (item.syncError) parts.push(`失败原因：${item.syncError}`);
   return parts.join("；");
-}
-
-interface FreshnessEntry {
-  kind: CollectionFreshness["taskType"];
-  label: string;
-  item: CollectionFreshness | null;
-  severity: Severity;
 }
 
 const entries = computed<FreshnessEntry[]>(() => [
@@ -81,50 +81,80 @@ function buildEntry(
   const item = props.freshness.find((candidate) => candidate.taskType === kind) ?? null;
   return { kind, label, item, severity: severity(item, staleHours) };
 }
+
+/**
+ * The toolbar keeps one aggregate badge so the chrome stays a single
+ * 20px row; the per-source breakdown moves into the tooltip. The worst
+ * source drives both the colour and the reported age.
+ */
+const SEVERITY_RANK: Record<Severity, number> = {
+  fresh: 0,
+  aging: 1,
+  empty: 2,
+  stale: 3,
+  failed: 4
+};
+
+const aggregate = computed<FreshnessEntry | null>(() => {
+  let worst: FreshnessEntry | null = null;
+  for (const entry of entries.value) {
+    if (!worst) {
+      worst = entry;
+      continue;
+    }
+    const rank = SEVERITY_RANK[entry.severity] - SEVERITY_RANK[worst.severity];
+    if (rank > 0) {
+      worst = entry;
+      continue;
+    }
+    const entryAge = ageHours(evidenceTime(entry.item)) ?? 0;
+    const worstAge = ageHours(evidenceTime(worst.item)) ?? 0;
+    if (rank === 0 && entryAge > worstAge) worst = entry;
+  }
+  return worst;
+});
+
+const aggregateSeverity = computed<Severity>(() => aggregate.value?.severity ?? "empty");
+
+const aggregateAge = computed(() => {
+  const entry = aggregate.value;
+  if (!entry) return "暂无数据";
+  const time = evidenceTime(entry.item);
+  if (!time) return "暂无采集记录";
+  return ageLabel(time);
+});
+
+const aggregateDetail = computed(() => entries.value.map((entry) => details(entry)).join("\n"));
 </script>
 
 <template>
-  <div class="freshness-bar" aria-label="数据新鲜度">
-    <span
-      v-for="entry in entries"
-      :key="entry.kind"
-      :class="['freshness-chip', `is-${entry.severity}`]"
-      :title="details(entry)"
-      :aria-label="details(entry)"
-      role="status"
-      tabindex="0"
-    >
-      <component :is="iconFor(entry.severity)" class="freshness-icon" :size="13" />
-      <span class="freshness-identity">
-        <strong>{{ entry.label }}</strong>
-        <span class="freshness-status">{{ snapshotSyncStatusLabel(entry.item?.syncStatus) }}</span>
-      </span>
-      <small class="freshness-meta">
-        {{ snapshotDataSourceLabel(entry.item?.dataSource) }} · {{ ageLabel(evidenceTime(entry.item)) }}
-      </small>
+  <span
+    class="freshness-chip"
+    :class="`is-${aggregateSeverity}`"
+    :title="aggregateDetail"
+    :aria-label="aggregateDetail"
+    role="status"
+    tabindex="0"
+  >
+    <component :is="iconFor(aggregateSeverity)" class="freshness-icon" :size="12" />
+    <span class="freshness-identity">
+      <strong>数据</strong>
+      <span class="freshness-status">{{ aggregateAge }}</span>
     </span>
-  </div>
+  </span>
 </template>
 
 <style scoped>
-.freshness-bar {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-
 .freshness-chip {
   align-items: center;
   border: 1px solid transparent;
   border-radius: var(--radius-xs);
   display: inline-flex;
   font-size: 11px;
-  gap: 5px;
+  gap: 4px;
   line-height: 1;
-  min-height: 28px;
-  padding: 0 8px;
+  min-height: 20px;
+  padding: 0 7px;
   white-space: nowrap;
 }
 
@@ -136,12 +166,7 @@ function buildEntry(
 .freshness-identity {
   align-items: center;
   display: inline-flex;
-  gap: 5px;
-}
-
-.freshness-meta {
-  font-size: inherit;
-  opacity: 0.72;
+  gap: 4px;
 }
 
 .freshness-status {
@@ -171,33 +196,5 @@ function buildEntry(
   background: var(--apple-canvas-sunken);
   border-color: var(--border-color);
   color: var(--text-secondary);
-}
-
-@media (max-width: 760px) {
-  .freshness-bar {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    width: 100%;
-  }
-
-  .freshness-chip {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-rows: auto auto;
-    min-height: 42px;
-    padding-block: 5px;
-  }
-
-  .freshness-icon {
-    grid-row: 1 / 3;
-  }
-
-  .freshness-identity,
-  .freshness-meta {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 }
 </style>

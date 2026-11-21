@@ -163,7 +163,7 @@ function formatRateWithSample(rate: number | null, sample: number): string {
 }
 
 .agent-quality__header span {
-  color: #8a8a93;
+  color: var(--apple-label-tertiary);
   font-size: 10px;
   font-weight: 700;
 }
@@ -174,7 +174,7 @@ function formatRateWithSample(rate: number | null, sample: number): string {
 }
 
 .agent-quality__header p {
-  color: #6e6e73;
+  color: var(--apple-label-secondary);
   font-size: 11px;
   line-height: 1.5;
   margin: 5px 0 0;
@@ -202,27 +202,27 @@ function formatRateWithSample(rate: number | null, sample: number): string {
 
 .agent-quality__summary dt {
   align-items: center;
-  color: #6e6e73;
+  color: var(--apple-label-secondary);
   display: flex;
   font-size: 11px;
   gap: 5px;
 }
 
 .agent-quality__summary dd {
-  color: #1d1d1f;
+  color: var(--apple-label);
   font-size: 19px;
   font-weight: 700;
   margin: 5px 0 1px;
 }
 
 .agent-quality__summary small {
-  color: #8a8a93;
+  color: var(--apple-label-tertiary);
   font-size: 10px;
 }
 
 .agent-quality__state,
 .agent-quality__empty {
-  color: #6e6e73;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   margin: 0;
   min-height: 80px;
@@ -236,13 +236,13 @@ function formatRateWithSample(rate: number | null, sample: number): string {
 }
 
 .agent-quality__state.is-error {
-  color: #b42318;
+  color: var(--apple-red-text);
 }
 
 .agent-quality__state button {
   background: transparent;
   border: 0;
-  color: #0866d9;
+  color: var(--apple-blue);
   cursor: pointer;
   font-weight: 650;
 }
@@ -267,7 +267,7 @@ function formatRateWithSample(rate: number | null, sample: number): string {
 
 .agent-quality__table th,
 .agent-quality__table td {
-  border-bottom: 1px solid #ececef;
+  border-bottom: 1px solid var(--apple-canvas-sunken);
   color: #3a3a3c;
   font-size: 11px;
   padding: 10px 8px;
@@ -275,7 +275,7 @@ function formatRateWithSample(rate: number | null, sample: number): string {
 }
 
 .agent-quality__table thead th {
-  color: #8a8a93;
+  color: var(--apple-label-tertiary);
   font-size: 10px;
   font-weight: 650;
 }

@@ -47,6 +47,8 @@ CREATE INDEX IF NOT EXISTS idx_keyword_rank ON amazon_keyword_serp_snapshot(keyw
 CREATE INDEX IF NOT EXISTS idx_keyword_promo_lookup ON amazon_keyword_serp_snapshot(asin, marketplace, snapshot_date, absolute_rank);
 CREATE INDEX IF NOT EXISTS idx_keyword_link_lookup ON amazon_keyword_serp_snapshot(asin, keyword_id, snapshot_date DESC, absolute_rank);
 CREATE INDEX IF NOT EXISTS idx_keyword_serp_date ON amazon_keyword_serp_snapshot(snapshot_date);
+CREATE INDEX IF NOT EXISTS idx_keyword_serp_synced_at ON amazon_keyword_serp_snapshot(last_synced_at);
+CREATE INDEX IF NOT EXISTS idx_keyword_serp_created_at ON amazon_keyword_serp_snapshot(created_at);
 
 CREATE TABLE IF NOT EXISTS amazon_competitor_pool (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -56,14 +56,14 @@ defineEmits<{
 .view-state__loading,
 .view-state__error {
   align-items: center;
-  background: color-mix(in srgb, var(--surface, #ffffff) 94%, #f5f7fa);
-  border: 1px solid var(--border-color, #dfe3e8);
-  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-card);
   display: flex;
-  gap: 12px;
-  margin: 16px 20px;
-  min-height: 72px;
-  padding: 14px 16px;
+  gap: 10px;
+  margin: 12px 14px;
+  min-height: 56px;
+  padding: 10px 12px;
 }
 
 .view-state__loading strong,
@@ -75,14 +75,14 @@ defineEmits<{
 
 .view-state__loading strong,
 .view-state__error-copy strong {
-  color: var(--text-primary, #1d1d1f);
+  color: var(--text-primary);
   font-size: 13px;
   font-weight: 650;
 }
 
 .view-state__loading span,
 .view-state__error-copy span {
-  color: var(--text-muted, #6e6e73);
+  color: var(--text-muted);
   font-size: 12px;
   line-height: 1.45;
   margin-top: 3px;
@@ -91,25 +91,25 @@ defineEmits<{
 
 .view-state__spinner {
   animation: view-state-spin 0.8s linear infinite;
-  color: var(--color-primary, #0071e3);
+  color: var(--color-primary);
   flex: 0 0 auto;
 }
 
 .view-state__error {
-  background: #fffafa;
-  border-color: #f0c9c7;
+  background: var(--color-danger-bg);
+  border-color: var(--apple-red-tint);
 }
 
 .view-state__error-icon {
   align-items: center;
-  background: #fff0ef;
+  background: var(--color-danger-bg);
   border-radius: 50%;
-  color: #c9342d;
+  color: var(--color-danger-text);
   display: inline-flex;
   flex: 0 0 auto;
-  height: 34px;
+  height: 28px;
   justify-content: center;
-  width: 34px;
+  width: 28px;
 }
 
 .view-state__error-copy {
@@ -119,10 +119,10 @@ defineEmits<{
 
 .view-state__retry {
   align-items: center;
-  background: #ffffff;
-  border: 1px solid #d2d2d7;
-  border-radius: 7px;
-  color: #1d1d1f;
+  background: var(--surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-control);
+  color: var(--text-primary);
   cursor: pointer;
   display: inline-flex;
   flex: 0 0 auto;
@@ -130,13 +130,13 @@ defineEmits<{
   font-size: 12px;
   font-weight: 600;
   gap: 6px;
-  min-height: 34px;
-  padding: 0 12px;
+  min-height: var(--density-button-h);
+  padding: 0 10px;
 }
 
 .view-state__retry:hover {
-  background: #f5f5f7;
-  border-color: #b8b8bd;
+  background: var(--apple-canvas-sunken);
+  border-color: var(--border-color-hover);
 }
 
 @keyframes view-state-spin {

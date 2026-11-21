@@ -65,50 +65,79 @@ export function normalizeReviewTopics(inputTopics: string[] | undefined, title: 
   return Array.from(new Set([...explicitTopics, ...inferredTopics])).slice(0, 8);
 }
 
+/**
+ * Full-window aggregates. `recentReviews` is only a display sample; rates,
+ * averages, and topics must come from the counts so a capped sample cannot
+ * be mistaken for the whole window.
+ */
+export interface ReviewVocWindowStats {
+  reviewCount: number;
+  negativeCount: number;
+  neutralCount: number;
+  positiveCount: number;
+  ratingSum: number;
+  topTopics: ReviewVocTopic[];
+  recentReviews: ProductReview[];
+}
+
 export function buildReviewVocSummary(input: {
   product: ReviewVocProduct;
-  reviews: ProductReview[];
+  reviews?: ProductReview[];
+  windowStats?: ReviewVocWindowStats;
   date?: string;
   freshness: ProductDataFreshness;
 }): ReviewVocSummary {
-  const counts = countSentiments(input.reviews);
-  const averageRating = average(input.reviews.map((review) => review.rating));
-  const topTopics = buildTopics(input.reviews);
-  const issues = buildIssues(input.reviews, averageRating, counts.negative, topTopics);
+  const stats = input.windowStats ?? statsFromReviews(input.reviews ?? []);
+  const averageRating = stats.reviewCount > 0 ? round(stats.ratingSum / stats.reviewCount) : null;
+  const topTopics = capTopics(stats.topTopics);
+  const issues = buildIssues(stats.reviewCount, averageRating, stats.negativeCount, topTopics);
   const level = deriveLevel(issues);
   return {
     ...input.product,
     date: input.date ?? null,
     windowDays: WINDOW_DAYS,
-    reviewCount: input.reviews.length,
-    negativeCount: counts.negative,
-    neutralCount: counts.neutral,
-    positiveCount: counts.positive,
+    reviewCount: stats.reviewCount,
+    negativeCount: stats.negativeCount,
+    neutralCount: stats.neutralCount,
+    positiveCount: stats.positiveCount,
     averageRating,
-    negativeRate: input.reviews.length > 0 ? round(counts.negative / input.reviews.length) : 0,
+    negativeRate: stats.reviewCount > 0 ? round(stats.negativeCount / stats.reviewCount) : 0,
     level,
     topTopics,
     issues,
-    recentReviews: input.reviews.slice(0, 10),
+    recentReviews: stats.recentReviews.slice(0, 10),
     freshness: input.freshness
   };
 }
 
+function statsFromReviews(reviews: ProductReview[]): ReviewVocWindowStats {
+  const counts = countSentiments(reviews);
+  return {
+    reviewCount: reviews.length,
+    negativeCount: counts.negative,
+    neutralCount: counts.neutral,
+    positiveCount: counts.positive,
+    ratingSum: reviews.reduce((sum, review) => sum + review.rating, 0),
+    topTopics: buildTopics(reviews),
+    recentReviews: reviews.slice(0, 10)
+  };
+}
+
 function buildIssues(
-  reviews: ProductReview[],
+  reviewCount: number,
   averageRating: number | null,
   negativeCount: number,
   topics: ReviewVocTopic[]
 ): ReviewVocIssue[] {
-  if (reviews.length === 0) {
+  if (reviewCount === 0) {
     return [dataGapIssue()];
   }
   const issues: ReviewVocIssue[] = [];
-  const negativeRate = negativeCount / reviews.length;
+  const negativeRate = negativeCount / reviewCount;
   if (negativeCount >= NEGATIVE_CLUSTER_MIN_COUNT && negativeRate >= NEGATIVE_CLUSTER_RATE) {
     issues.push(negativeClusterIssue(negativeCount, negativeRate));
   }
-  if (averageRating !== null && averageRating < 4 && reviews.length >= 3) {
+  if (averageRating !== null && averageRating < 4 && reviewCount >= 3) {
     issues.push(lowRatingIssue(averageRating));
   }
   const topicIssue = buildTopicIssue(topics);
@@ -127,8 +156,11 @@ function buildTopics(reviews: ProductReview[]): ReviewVocTopic[] {
       topicMap.set(topic, value);
     }
   }
-  return Array.from(topicMap.entries())
-    .map(([topic, value]) => ({ topic, ...value }))
+  return capTopics(Array.from(topicMap.entries()).map(([topic, value]) => ({ topic, ...value })));
+}
+
+function capTopics(topics: ReviewVocTopic[]): ReviewVocTopic[] {
+  return [...topics]
     .sort((left, right) => right.negativeCount - left.negativeCount || right.mentionCount - left.mentionCount)
     .slice(0, 8);
 }
@@ -207,11 +239,6 @@ function countSentiments(reviews: ProductReview[]): Record<ReviewSentiment, numb
     counts[review.sentiment] += 1;
     return counts;
   }, { positive: 0, neutral: 0, negative: 0 });
-}
-
-function average(values: number[]): number | null {
-  if (values.length === 0) return null;
-  return round(values.reduce((sum, value) => sum + value, 0) / values.length);
 }
 
 function round(value: number): number {

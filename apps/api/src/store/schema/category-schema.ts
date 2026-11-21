@@ -41,6 +41,8 @@ CREATE INDEX IF NOT EXISTS idx_bestseller_price_low_lookup ON amazon_bestseller_
 CREATE INDEX IF NOT EXISTS idx_bestseller_snapshot_date ON amazon_bestseller_rank_snapshot(snapshot_date);
 CREATE INDEX IF NOT EXISTS idx_bestseller_brand_date ON amazon_bestseller_rank_snapshot(brand, snapshot_date);
 CREATE INDEX IF NOT EXISTS idx_bestseller_category_asin_date ON amazon_bestseller_rank_snapshot(category_id, asin, marketplace, snapshot_date DESC);
+CREATE INDEX IF NOT EXISTS idx_bestseller_synced_at ON amazon_bestseller_rank_snapshot(last_synced_at);
+CREATE INDEX IF NOT EXISTS idx_bestseller_created_at ON amazon_bestseller_rank_snapshot(created_at);
 
 CREATE TABLE IF NOT EXISTS amazon_bsr_rank_history (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

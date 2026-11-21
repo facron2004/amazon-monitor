@@ -129,4 +129,79 @@ describe("buildRequestUrl", () => {
     await request("/tasks", { signal: controller.signal });
     expect(remove).toHaveBeenCalledWith("abort", add.mock.calls[0]?.[1]);
   });
+
+  it("rejects with a timeout error and aborts the fetch when the deadline passes", async () => {
+    vi.useFakeTimers();
+    let requestSignal: AbortSignal | undefined;
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        requestSignal = init?.signal ?? undefined;
+        requestSignal?.addEventListener("abort", () => {
+          reject(new DOMException("The operation was aborted.", "AbortError"));
+        });
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const pending = request("/tasks", { timeoutMs: 25 });
+    const assertion = expect(pending).rejects.toMatchObject({
+      name: "TimeoutError",
+      message: "请求超时，请稍后重试"
+    });
+    await vi.advanceTimersByTimeAsync(25);
+    await assertion;
+    expect(requestSignal?.aborted).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it("keeps a caller cancellation as AbortError instead of a timeout", async () => {
+    let requestSignal: AbortSignal | undefined;
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        requestSignal = init?.signal ?? undefined;
+        requestSignal?.addEventListener("abort", () => {
+          reject(new DOMException("The operation was aborted.", "AbortError"));
+        });
+      })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const controller = new AbortController();
+    const pending = request("/tasks", { signal: controller.signal, timeoutMs: 30_000 });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(requestSignal?.aborted).toBe(true);
+  });
+
+  it("surfaces a JSON error message and replaces HTML or network failures", async () => {
+    const fetchMock = vi.fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ message: "  类目不存在  " }), {
+        status: 404,
+        statusText: "Not Found"
+      }))
+      .mockResolvedValueOnce(new Response("<html><body>gateway</body></html>", {
+        status: 502,
+        statusText: "Bad Gateway",
+        headers: { "Content-Type": "text/html" }
+      }))
+      .mockResolvedValueOnce(new Response("<!DOCTYPE html><html>login</html>", {
+        status: 401,
+        statusText: "Unauthorized",
+        headers: { "Content-Type": "text/html" }
+      }))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    vi.stubGlobal("fetch", fetchMock);
+    const unauthorized = vi.fn();
+    vi.stubGlobal("CustomEvent", class CustomEvent {
+      type: string;
+      constructor(type: string) { this.type = type; }
+    });
+    vi.stubGlobal("dispatchEvent", unauthorized);
+
+    await expect(request("/tasks")).rejects.toThrow("类目不存在");
+    await expect(request("/tasks", { method: "POST" })).rejects.toThrow("Bad Gateway");
+    await expect(request("/tasks", { method: "PUT" })).rejects.toThrow("登录已失效，请重新登录");
+    await expect(request("/tasks", { method: "DELETE" })).rejects.toThrow("网络连接失败，请检查网络后重试");
+    expect(unauthorized).toHaveBeenCalledTimes(1);
+    expect(unauthorized.mock.calls[0]?.[0]).toMatchObject({ type: "amazon-monitor-unauthorized" });
+  });
 });

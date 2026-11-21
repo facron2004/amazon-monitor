@@ -32,13 +32,13 @@ function changeLevel(event: Event): void {
 
 .watch-state-selector > span,
 .watch-state-selector small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .watch-state-selector select {
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator-opaque);
   border-radius: 8px;
   font: inherit;
   padding: 9px 10px;

@@ -49,13 +49,14 @@ const { canWrite: canManageCompetitors } = useWriteAccess("manage_competitors");
 <template>
   <section class="view competitors-view">
     <ReadOnlyNotice v-if="!canManageCompetitors" />
-    <div v-if="canManageCompetitors" class="competitors-view-actions">
-      <CompetitorAddButton />
-    </div>
-    <div class="competitors-view-kpis">
-      <CompetitorPoolKpiCards :kpis="competitorKpis" />
-    </div>
-
+<div class="competitors-view-top">
+  <div class="competitors-view-kpis">
+    <CompetitorPoolKpiCards :kpis="competitorKpis" />
+  </div>
+  <div v-if="canManageCompetitors" class="competitors-view-actions">
+    <CompetitorAddButton />
+  </div>
+</div>
     <div class="competitors-view-body">
       <div class="competitors-view-main">
         <CompetitorPoolPanel
@@ -106,18 +107,31 @@ const { canWrite: canManageCompetitors } = useWriteAccess("manage_competitors");
 .competitors-view {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--density-panel-gap);
+}
+
+.competitors-view-top {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+
+.competitors-view-kpis {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .competitors-view-actions {
   display: flex;
+  flex: 0 0 auto;
   justify-content: flex-end;
 }
 
 .competitors-view-body {
   display: grid;
-  gap: 14px;
-  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: var(--density-panel-gap);
+  grid-template-columns: minmax(0, 1fr) 288px;
 }
 
 .competitors-view-main {
@@ -127,7 +141,7 @@ const { canWrite: canManageCompetitors } = useWriteAccess("manage_competitors");
 .competitors-view-side {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--density-panel-gap);
   position: sticky;
   top: 0;
 }
@@ -138,6 +152,13 @@ const { canWrite: canManageCompetitors } = useWriteAccess("manage_competitors");
   }
   .competitors-view-side {
     position: static;
+  }
+}
+
+@media (max-width: 760px) {
+  .competitors-view-top {
+    align-items: stretch;
+    flex-direction: column;
   }
 }
 </style>

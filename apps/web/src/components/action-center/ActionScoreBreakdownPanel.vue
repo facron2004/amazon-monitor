@@ -94,18 +94,18 @@ const reasons = computed(() => props.event.scoreBreakdown.reasons.filter((reason
 }
 
 .score-map-title svg {
-  color: #2563eb;
+  color: var(--apple-blue);
   flex: 0 0 auto;
 }
 
 .score-map-title span,
 .score-reasons-title {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .score-map-title strong {
-  color: #0f172a;
+  color: var(--apple-label);
   display: block;
   font-size: 15px;
   margin-top: 2px;
@@ -118,7 +118,7 @@ const reasons = computed(() => props.event.scoreBreakdown.reasons.filter((reason
 }
 
 .driver-tag {
-  border-color: color-mix(in srgb, var(--driver-color) 34%, #ffffff);
+  border-color: color-mix(in srgb, var(--driver-color) 34%, var(--apple-canvas-raised));
   color: var(--driver-color);
 }
 
@@ -140,24 +140,24 @@ const reasons = computed(() => props.event.scoreBreakdown.reasons.filter((reason
 }
 
 .score-bar-label span {
-  color: #334155;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   font-weight: 700;
 }
 
 .score-bar-label strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 
 .score-map-panel :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 
 .score-reasons {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 8px;
@@ -176,7 +176,7 @@ const reasons = computed(() => props.event.scoreBreakdown.reasons.filter((reason
 }
 
 .score-reasons :deep(.el-timeline-item__timestamp) {
-  color: #475569;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   line-height: 1.45;
 }

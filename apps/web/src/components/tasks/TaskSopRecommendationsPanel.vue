@@ -146,13 +146,13 @@ async function copyBody(recommendation: TaskSopRecommendation): Promise<void> {
 
 <style scoped>
 .task-sop-recommendations {
-  border-top: 1px solid #eaecf0;
+  border-top: 1px solid var(--apple-separator);
   padding-top: 16px;
 }
 
 .task-sop-recommendations__header {
   align-items: flex-start;
-  color: #344054;
+  color: var(--apple-label);
   display: flex;
   gap: 8px;
   margin-bottom: 12px;
@@ -164,18 +164,18 @@ async function copyBody(recommendation: TaskSopRecommendation): Promise<void> {
 }
 
 .task-sop-recommendations__header p {
-  color: #667085;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   line-height: 1.5;
   margin: 4px 0 0;
 }
 
 .task-sop-recommendations__list {
-  border-bottom: 1px solid #eaecf0;
+  border-bottom: 1px solid var(--apple-separator);
 }
 
 .task-sop-recommendations__item {
-  border-top: 1px solid #eaecf0;
+  border-top: 1px solid var(--apple-separator);
   padding: 14px 0;
 }
 
@@ -187,7 +187,7 @@ async function copyBody(recommendation: TaskSopRecommendation): Promise<void> {
 }
 
 .task-sop-recommendations__item h4 {
-  color: #1d2939;
+  color: var(--apple-label);
   font-size: 13px;
   line-height: 1.45;
   margin: 7px 0 0;
@@ -195,7 +195,7 @@ async function copyBody(recommendation: TaskSopRecommendation): Promise<void> {
 
 .task-sop-recommendations__meta {
   align-items: center;
-  color: #667085;
+  color: var(--apple-label-secondary);
   display: flex;
   font-size: 11px;
   gap: 8px;
@@ -207,7 +207,7 @@ async function copyBody(recommendation: TaskSopRecommendation): Promise<void> {
 }
 
 .task-sop-recommendations__reasons {
-  color: #475467;
+  color: var(--apple-label-secondary);
   display: flex;
   flex-wrap: wrap;
   font-size: 11px;
@@ -219,13 +219,13 @@ async function copyBody(recommendation: TaskSopRecommendation): Promise<void> {
 }
 
 .task-sop-recommendations__reasons li::before {
-  color: #12b76a;
+  color: var(--apple-green-text);
   content: "•";
   margin-right: 5px;
 }
 
 .task-sop-recommendations__body {
-  color: #667085;
+  color: var(--apple-label-secondary);
   display: -webkit-box;
   font-family: inherit;
   font-size: 12px;

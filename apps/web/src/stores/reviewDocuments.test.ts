@@ -49,7 +49,7 @@ describe("Review evidence workbench", () => {
     coverage.mockResolvedValue(result);
     await store.loadCoverage(); expect(store.coverage).toEqual(result);
     vi.spyOn(reviewDocumentsApi, "import").mockResolvedValue({ inserted: 1, updated: 0 });
-    store.importText = "[]";
+    store.authorizationReference = "grant-1"; store.importText = "[]";
     await store.importDocuments(); expect(store.coverage).toBeNull();
   });
   it("shows coverage request failures and clears the loading state", async () => {
@@ -57,5 +57,19 @@ describe("Review evidence workbench", () => {
     vi.spyOn(reviewDocumentsApi, "coverage").mockRejectedValue(new Error("Coverage unavailable"));
     await store.loadCoverage();
     expect(store.coverageError).toBe("Coverage unavailable"); expect(store.coverageLoading).toBe(false);
+  });
+  it("rejects an inverted date window and an authorized import without an authorization record", async () => {
+    const store = useReviewDocumentsStore();
+    store.from = "2026-11-05"; store.to = "2026-10-30";
+    const search = vi.spyOn(reviewDocumentsApi, "search");
+    const coverage = vi.spyOn(reviewDocumentsApi, "coverage");
+    await store.search();
+    expect(search).not.toHaveBeenCalled(); expect(store.error).toContain("开始日期不能晚于结束日期"); expect(store.searching).toBe(false);
+    await store.loadCoverage();
+    expect(coverage).not.toHaveBeenCalled(); expect(store.coverageError).toContain("开始日期不能晚于结束日期"); expect(store.coverageLoading).toBe(false);
+    store.sourceType = "authorized_import"; store.importText = "[]"; store.authorizationReference = "  ";
+    const imported = vi.spyOn(reviewDocumentsApi, "import");
+    await store.importDocuments();
+    expect(imported).not.toHaveBeenCalled(); expect(store.error).toContain("授权依据"); expect(store.importing).toBe(false);
   });
 });

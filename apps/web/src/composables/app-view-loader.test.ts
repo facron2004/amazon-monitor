@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppViewLoaders } from "./app-view-loader";
-import { clearViewCache, loadAppView } from "./app-view-loader";
+import { clearViewCache, isAppViewCached, loadAppView } from "./app-view-loader";
 import { beginSessionBoundary } from "../session-boundary";
 
 function createLoaders(loader: () => Promise<void>): AppViewLoaders {
@@ -70,6 +70,18 @@ describe("loadAppView", () => {
     await expect(loadAppView("overview", loaders, "2026-07-28")).resolves.toEqual({ cached: false });
 
     expect(loader).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a fresh cache entry without loading again", async () => {
+    const loader = vi.fn(async () => undefined);
+    const loaders = createLoaders(loader);
+
+    expect(isAppViewCached("keywords", "2026-07-28")).toBe(false);
+    await loadAppView("keywords", loaders, "2026-07-28");
+    expect(isAppViewCached("keywords", "2026-07-28")).toBe(true);
+    expect(isAppViewCached("keywords", "2026-07-29")).toBe(false);
+    clearViewCache("keywords");
+    expect(isAppViewCached("keywords", "2026-07-28")).toBe(false);
   });
 
   it("bypasses the view cache when a collection has completed", async () => {

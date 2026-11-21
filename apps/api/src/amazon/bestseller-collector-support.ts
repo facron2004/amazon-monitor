@@ -9,7 +9,8 @@ import {
   bestSellerStablePasses,
   bestSellerViewportHeight,
   bestSellerViewportWidth,
-  detailConcurrency
+  detailConcurrency,
+  normalizeMarketplaceHost
 } from "./config.js";
 import { runLimitedConcurrency } from "./concurrency.js";
 import { createAmazonContext } from "./context.js";
@@ -63,7 +64,7 @@ export async function extractBestSellerCardsWithScroll(
 }
 
 export async function createBestSellerContext(browser: Browser, marketplace: string): Promise<BrowserContext> {
-  return createAmazonContext(browser, {
+  const context = await createAmazonContext(browser, {
     locale: "en-US",
     acceptLanguage: "en-US,en;q=0.9",
     marketplace,
@@ -72,6 +73,10 @@ export async function createBestSellerContext(browser: Browser, marketplace: str
       height: bestSellerViewportHeight()
     }
   });
+  if (normalizeMarketplaceHost(marketplace) === "www.amazon.com") {
+    await context.addCookies([{ name: "i18n-prefs", value: "USD", domain: ".amazon.com", path: "/" }]);
+  }
+  return context;
 }
 
 export async function recoverMissingCriticalMetricsInFreshContext(

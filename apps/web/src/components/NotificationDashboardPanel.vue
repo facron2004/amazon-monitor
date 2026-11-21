@@ -158,8 +158,8 @@ function rateTone(rate: number): string {
 }
 
 .kpi-card {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-left: 3px solid #cbd5e1;
   border-radius: 8px;
   padding: 12px 14px;
@@ -173,7 +173,7 @@ function rateTone(rate: number): string {
 .kpi-success { border-left-color: #10b981; }
 .kpi-failed { border-left-color: #ef4444; }
 .kpi-rate-good { border-left-color: #10b981; }
-.kpi-rate-warn { border-left-color: #f59e0b; }
+.kpi-rate-warn { border-left-color: var(--apple-orange); }
 .kpi-rate-bad { border-left-color: #ef4444; }
 .kpi-active { border-left-color: #8b5cf6; }
 
@@ -181,14 +181,14 @@ function rateTone(rate: number): string {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   font-size: 12px;
 }
 
 .kpi-card strong {
   font-size: 24px;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--apple-label);
   letter-spacing: -0.5px;
   line-height: 1.15;
 }
@@ -197,12 +197,12 @@ function rateTone(rate: number): string {
   font-style: normal;
   font-size: 14px;
   font-weight: 600;
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   margin-left: 2px;
 }
 
 .kpi-card small {
-  color: #94a3b8;
+  color: var(--apple-label-quaternary);
   font-size: 11px;
 }
 
@@ -217,8 +217,8 @@ function rateTone(rate: number): string {
 }
 
 .chart-card {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 8px;
@@ -238,7 +238,7 @@ function rateTone(rate: number): string {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 12px;
   font-weight: 700;
 }

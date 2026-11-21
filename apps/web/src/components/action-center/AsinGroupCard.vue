@@ -207,52 +207,52 @@ function markIgnored(event: Event): void {
 
 <style scoped>
 .asin-card {
-  background: #ffffff;
-  border: 1px solid #d9e2ec;
-  border-radius: 8px;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
+  border-radius: var(--radius-card);
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px;
+  gap: var(--density-panel-gap);
+  padding: var(--density-panel-pad);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .asin-card:hover {
-  border-color: #94a3b8;
+  border-color: var(--apple-label-tertiary);
 }
 
 .asin-card.is-expanded {
-  border-color: #0f766e;
-  box-shadow: 0 0 0 1px rgba(15, 118, 110, 0.15);
+  border-color: var(--apple-blue);
+  box-shadow: 0 0 0 1px var(--apple-blue-tint-strong);
 }
 
 .asin-card.is-core {
-  background: #fff7ed;
+  background: var(--apple-orange-tint);
 }
 
 .asin-card-head {
   align-items: center;
   cursor: pointer;
   display: grid;
-  gap: 12px;
-  grid-template-columns: auto 64px minmax(0, 1fr) auto;
+  gap: var(--density-cell-pad-x);
+  grid-template-columns: auto var(--density-row-h-media) minmax(0, 1fr) auto;
 }
 
 .asin-card-head img,
 .asin-card-fallback {
-  background: #eef2f7;
-  border: 1px solid #dbe3ed;
-  border-radius: 8px;
-  height: 64px;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
+  border-radius: var(--radius-control);
+  height: var(--density-row-h-media);
   object-fit: contain;
-  width: 64px;
+  width: var(--density-row-h-media);
 }
 
 .asin-card-fallback {
   align-items: center;
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: flex;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   justify-content: center;
 }
 
@@ -264,162 +264,174 @@ function markIgnored(event: Event): void {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1);
 }
 
 .asin-card-meta h4 {
-  color: #0f172a;
-  font-size: 14px;
-  margin: 6px 0 2px;
+  color: var(--apple-label);
+  font-size: var(--text-base);
+  margin: var(--space-1) 0 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .asin-card-meta p {
-  color: #475569;
-  font-size: 12px;
+  color: var(--apple-label-secondary);
+  font-size: var(--text-xs);
   margin: 0;
 }
 
 .asin-dual-scores {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
+  gap: var(--space-1);
+  margin-top: var(--density-cell-pad-y);
 }
 
+/* chip / 标签行高 24px */
 .score-pill {
-  border-radius: 999px;
-  font-size: 11px;
+  align-items: center;
+  border-radius: var(--radius-full);
+  display: inline-flex;
+  font-size: var(--text-2xs);
   font-weight: 700;
-  padding: 2px 8px;
+  min-height: var(--density-icon-button-h);
+  padding: 0 8px;
 }
 
 .score-pill.is-opportunity {
-  background: #dcfce7;
-  color: #166534;
+  background: var(--apple-green-tint);
+  color: var(--apple-green-text);
 }
 
 .score-pill.is-risk {
-  background: #fee2e2;
-  color: #991b1b;
+  background: var(--apple-red-tint);
+  color: var(--apple-red-text);
 }
 
 .asin-quick-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1);
 }
 
 .asin-card-side {
   align-items: flex-end;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   text-align: right;
 }
 
 .more-pill {
   align-items: center;
-  background: #fef3c7;
-  border-radius: 999px;
-  color: #92400e;
+  background: var(--apple-orange-tint);
+  border-radius: var(--radius-full);
+  color: var(--apple-orange-text);
   display: inline-flex;
-  font-size: 11px;
-  gap: 4px;
-  padding: 3px 8px;
+  font-size: var(--text-2xs);
+  gap: var(--space-1);
+  min-height: var(--density-icon-button-h);
+  padding: 0 8px;
 }
 
 .toggle-hint {
-  color: #64748b;
-  font-size: 12px;
+  color: var(--apple-label-secondary);
+  font-size: var(--text-xs);
 }
 
 .asin-card-body {
-  border-top: 1px dashed #d9e2ec;
+  border-top: 1px dashed var(--apple-separator);
   display: grid;
-  gap: 10px;
-  padding-top: 10px;
+  gap: var(--density-panel-gap);
+  padding-top: var(--density-cell-pad-y);
 }
 
 .block-title {
-  color: #64748b;
-  font-size: 11px;
+  color: var(--apple-label-secondary);
+  font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: 0.04em;
-  margin: 0 0 4px;
+  margin: 0 0 var(--space-1);
   text-transform: uppercase;
 }
 
 .trigger-list ul {
   display: grid;
-  gap: 6px;
+  gap: var(--space-1);
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
+/* 标签行高 24px */
 .trigger-list li {
-  align-items: baseline;
+  align-items: center;
   display: grid;
-  gap: 6px;
+  gap: var(--space-1);
   grid-template-columns: minmax(120px, auto) minmax(0, 1fr);
+  min-height: var(--density-icon-button-h);
 }
 
 .trigger-type {
-  background: #f1f5f9;
-  border-radius: 999px;
-  color: #334155;
-  font-size: 11px;
-  padding: 3px 8px;
+  align-items: center;
+  background: var(--apple-canvas-sunken);
+  border-radius: var(--radius-full);
+  color: var(--apple-label-secondary);
+  display: inline-flex;
+  font-size: var(--text-2xs);
+  min-height: var(--density-icon-button-h);
+  padding: 0 8px;
 }
 
 .trigger-meta {
-  color: #0f172a;
-  font-size: 12px;
+  color: var(--apple-label);
+  font-size: var(--text-xs);
 }
 
 .tag-block,
 .suggested-block {
-  background: #f8fafc;
-  border-radius: 6px;
-  padding: 8px 10px;
+  background: var(--apple-canvas-sunken);
+  border-radius: var(--radius-control);
+  padding: var(--density-cell-pad-y) var(--density-cell-pad-x);
 }
 
 .suggested-text {
-  color: #0f172a;
-  font-size: 13px;
+  color: var(--apple-label);
+  font-size: var(--text-base);
   margin: 0;
 }
 
 .event-mini-list {
   display: grid;
-  gap: 6px;
+  gap: var(--space-1);
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
+/* 事件行高 28px */
 .event-mini-list li {
   align-items: center;
-  background: #f8fafc;
-  border-radius: 6px;
+  background: var(--apple-canvas-sunken);
+  border-radius: var(--radius-control);
   cursor: pointer;
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
   grid-template-columns: auto minmax(0, 1fr) auto auto;
-  padding: 6px 10px;
+  min-height: var(--density-row-h);
+  padding: 0 var(--density-cell-pad-x);
   transition: background 0.15s;
 }
 
 .event-mini-list li:hover {
-  background: #e0f2fe;
+  background: var(--apple-blue-tint);
 }
 
 .mini-title {
-  color: #0f172a;
-  font-size: 12px;
+  color: var(--apple-label);
+  font-size: var(--text-xs);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -427,19 +439,19 @@ function markIgnored(event: Event): void {
 }
 
 .mini-score {
-  color: #475569;
-  font-size: 11px;
+  color: var(--apple-label-secondary);
+  font-size: var(--text-2xs);
 }
 
 .mini-open {
   align-items: center;
   display: inline-flex;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 @media (max-width: 760px) {
   .asin-card-head {
-    grid-template-columns: auto 56px minmax(0, 1fr);
+    grid-template-columns: auto var(--density-media-thumb) minmax(0, 1fr);
   }
 
   .asin-card-side {

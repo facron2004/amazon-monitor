@@ -79,8 +79,8 @@ const pressureTone = computed(() => {
 
 <style scoped>
 .action-column {
-  background: #ffffff;
-  border: 1px solid #d9e2ec;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: flex;
   flex-direction: column;
@@ -91,7 +91,7 @@ const pressureTone = computed(() => {
 
 .action-column > header {
   align-items: center;
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: inline-flex;
   font-size: 12px;
   font-weight: 700;
@@ -102,8 +102,8 @@ const pressureTone = computed(() => {
 }
 
 .column-summary {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 8px;
@@ -126,7 +126,7 @@ const pressureTone = computed(() => {
 
 .summary-score small,
 .summary-owner span {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
@@ -134,7 +134,7 @@ const pressureTone = computed(() => {
 
 .summary-score strong,
 .summary-owner strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
@@ -147,7 +147,7 @@ const pressureTone = computed(() => {
 }
 
 .column-summary :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 
 .action-column-rows {
@@ -160,7 +160,7 @@ const pressureTone = computed(() => {
 }
 
 .empty-copy {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 13px;
   margin: 12px 0;
   text-align: center;

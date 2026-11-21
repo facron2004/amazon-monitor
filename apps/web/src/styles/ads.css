@@ -69,7 +69,7 @@
 }
 
 .ads-table-wrap tbody tr.selected {
-  background: #eef2ff;
+  background: var(--apple-blue-tint);
 }
 
 .ads-campaign-cell {
@@ -108,7 +108,7 @@
 }
 
 .ads-detail-grid div {
-  background: #f8fafc;
+  background: var(--apple-canvas-sunken);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   display: grid;
@@ -146,16 +146,16 @@
 }
 
 .ads-ok {
-  background: #ecfdf5;
-  border: 1px solid #bbf7d0;
+  background: var(--apple-green-tint);
+  border: 1px solid var(--apple-green-tint);
   border-radius: var(--radius-sm);
-  color: #166534;
+  color: var(--apple-green-text);
   font-size: 12px;
   padding: 10px;
 }
 
 .agent-output {
-  background: #f8fafc;
+  background: var(--apple-canvas-sunken);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   padding: 12px;
@@ -176,7 +176,7 @@
 }
 
 .agent-output li > span {
-  background: #0f766e;
+  background: var(--apple-teal);
   border-radius: 999px;
   color: #ffffff;
   font-size: 11px;
@@ -211,6 +211,6 @@
   border: 1px solid #d8dee8;
   border-radius: 6px;
   color: #536171;
-  background: #f7f9fc;
+  background: var(--apple-canvas-sunken);
   font-size: 13px;
 }

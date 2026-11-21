@@ -282,7 +282,7 @@ async function runAction(
 }
 
 .sops-view__title p {
-  color: #667085;
+  color: var(--apple-label-tertiary);
   font-size: 13px;
   margin: 7px 0 0;
 }
@@ -296,8 +296,8 @@ async function runAction(
 
 .sops-view__toolbar {
   align-items: center;
-  border-bottom: 1px solid #e5e7eb;
-  border-top: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--apple-separator);
+  border-top: 1px solid var(--apple-separator);
   display: flex;
   gap: 18px;
   justify-content: space-between;
@@ -321,7 +321,7 @@ async function runAction(
 .sops-view__error {
   align-items: center;
   background: #fff1f0;
-  color: #b42318;
+  color: var(--apple-red-text);
   display: flex;
   font-size: 12px;
   justify-content: space-between;

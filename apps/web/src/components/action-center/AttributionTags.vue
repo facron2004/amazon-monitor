@@ -20,10 +20,10 @@ defineProps<{
 }
 
 .attribution-tags span {
-  background: #eef2ff;
-  border: 1px solid #c7d2fe;
+  background: var(--apple-blue-tint);
+  border: 1px solid var(--apple-blue-tint-strong);
   border-radius: 999px;
-  color: #3730a3;
+  color: var(--apple-purple);
   font-size: 12px;
   line-height: 1;
   padding: 5px 8px;

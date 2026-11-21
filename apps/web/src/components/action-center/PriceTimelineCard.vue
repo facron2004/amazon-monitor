@@ -148,7 +148,7 @@ onBeforeUnmount(disposeChart);
 
 .price-timeline-card > header {
   align-items: center;
-  color: #0f172a;
+  color: var(--apple-label);
   display: grid;
   gap: 8px;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -163,7 +163,7 @@ onBeforeUnmount(disposeChart);
 .timeline-rows em,
 .timeline-rows span,
 .trend-note {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
@@ -174,15 +174,15 @@ onBeforeUnmount(disposeChart);
 }
 
 .timeline-kpis :deep(.el-statistic) {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   min-width: 0;
   padding: 10px;
 }
 
 .price-chart {
-  border: 1px solid #dbe4ee;
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   height: 240px;
   min-width: 0;
@@ -195,8 +195,8 @@ onBeforeUnmount(disposeChart);
 
 .timeline-rows article {
   align-items: center;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 8px;
@@ -206,12 +206,12 @@ onBeforeUnmount(disposeChart);
 }
 
 .timeline-rows time {
-  color: #475569;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .timeline-rows strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-weight: 700;
 }
 
@@ -231,7 +231,7 @@ onBeforeUnmount(disposeChart);
 }
 
 .timeline-rows svg {
-  color: #0f766e;
+  color: var(--apple-blue);
   flex: 0 0 auto;
 }
 

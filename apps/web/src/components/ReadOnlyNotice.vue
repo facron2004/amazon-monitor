@@ -4,7 +4,7 @@ import { LockKeyhole } from "@lucide/vue";
 
 <template>
   <div class="readonly-notice" role="status">
-    <LockKeyhole :size="14" />
+    <LockKeyhole :size="14" aria-hidden="true" />
     <span>当前账号为只读角色，修改与执行操作已停用。</span>
   </div>
 </template>
@@ -12,13 +12,15 @@ import { LockKeyhole } from "@lucide/vue";
 <style scoped>
 .readonly-notice {
   align-items: center;
-  background: #f7f7fa;
-  border: 1px solid var(--border-color);
+  background: #ffffff;
+  border: 1px solid var(--apple-label-secondary);
   border-radius: 6px;
-  color: var(--text-secondary);
+  color: #3a3a3c;
   display: flex;
-  font-size: 12px;
+  font-size: 14px;
+  font-weight: 600;
   gap: 7px;
+  line-height: 1.45;
   padding: 8px 10px;
 }
 </style>

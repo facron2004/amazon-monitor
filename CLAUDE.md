@@ -16,7 +16,8 @@ npm run collect          # CLI 采集全部
 npm run collect:keyword  # CLI 仅关键词采集
 npm run collect:category # CLI 仅类目采集
 npm run worker           # 启动 worker 处理队列任务
-npm run audit:web-visual # 前端视觉审计（表格溢出 + 按钮文字对比度，只读库快照）
+npm run audit:web-visual # 前端视觉审计（表格溢出 + 按钮文字对比度 + 密度预算，只读库快照）
+npm run verify:web-tokens # 硬编码色值闸门（禁止新增绕过设计令牌的色值）
 ```
 
 ## 技术约束
@@ -46,6 +47,16 @@ npm run audit:web-visual # 前端视觉审计（表格溢出 + 按钮文字对�
 - **Pinia Stores**：`stores/` 下有 category、keyword、competitor、alert、dashboard、insightEvents 等 store，组件通过 `storeToRefs` 直接消费
 - **Composables**：`composables/` 下组织业务逻辑（`useAppController`、`useKeywords`、`useCategoryIntelligence`、`useCategoryDailyBriefing` 等）
 - **Loading 状态拆分**：8 个 per-tab loading ref + 1 个 `collecting` ref + 计算属性 `loading` 聚合
+
+### 设计系统与密度（apps/web）
+
+- **令牌唯一真源**：`apps/web/src/styles/tokens.css`，在 `main.ts` **最先**加载。其他样式文件**不得**再声明 `:root` 自定义属性；旧的 `--ops-*` / `--ops3-*` / `--workspace-*` / `--bg-*` / `--text-*` / `--color-*` 家族全部在 tokens.css 里映射一次
+- **皮肤层**：`styles/apple-theme.css` **最后**加载，负责外壳、共享原语、Element Plus 覆盖；`styles/base.css` 只放裸元素原语
+- **密度尺度**：表格行高 `--density-row-h: 28px`（带图行 44px）、单元格 `6px 10px`、面板 `12px 14px`、页面 `14px 16px`、按钮 26px、输入框 28px、圆角只留 4 级（6/8/10/12）
+- **密度原语类**：`.ap-page` / `.ap-toolbar` / `.ap-kpi-strip` / `.ap-panel` / `.ap-table` / `.ap-cell--num` / `.ap-cell--stack` / `.ap-pill` / `.ap-empty`
+- **Element Plus**：不替换组件库，只调 `--el-*` 变量 + `html .el-*` 覆盖层（EP 样式按需注入，晚于皮肤层，必须用 `html` 前缀提特异性）
+- **禁用**：`td` / `th` 上不要设 `overflow: hidden`（会裁掉 EP tooltip），改用 `text-overflow: ellipsis`
+- **闸门**：`npm run verify:web-tokens` 拦截新增硬编码色值；`npm run audit:web-visual` 校验表格溢出 / 对比度 / 密度预算
 
 ### 前端（apps/web）
 

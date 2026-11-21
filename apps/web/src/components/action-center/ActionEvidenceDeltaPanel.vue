@@ -46,7 +46,7 @@ const rows = computed(() => getActionEvidenceDeltaRows(props.event));
 
 <style scoped>
 .evidence-delta-panel {
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--apple-separator);
   display: grid;
   gap: 12px;
   margin-top: 18px;
@@ -54,12 +54,12 @@ const rows = computed(() => getActionEvidenceDeltaRows(props.event));
 }
 
 .evidence-delta-panel > header span {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .evidence-delta-panel > header strong {
-  color: #0f172a;
+  color: var(--apple-label);
   display: block;
   font-size: 15px;
   margin-top: 2px;
@@ -71,8 +71,8 @@ const rows = computed(() => getActionEvidenceDeltaRows(props.event));
 }
 
 .evidence-delta-card {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 8px;
@@ -87,34 +87,34 @@ const rows = computed(() => getActionEvidenceDeltaRows(props.event));
 }
 
 .delta-card-head svg {
-  color: #64748b;
+  color: var(--apple-label-secondary);
 }
 
 .delta-card-head span {
-  color: #334155;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   font-weight: 700;
 }
 
 .delta-path {
   align-items: center;
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: flex;
   gap: 8px;
 }
 
 .delta-path strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 18px;
   font-variant-numeric: tabular-nums;
 }
 
 .evidence-delta-card small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   line-height: 1.45;
 }
 
 .evidence-delta-card :deep(.el-progress-bar__outer) {
-  background-color: #e2e8f0;
+  background-color: var(--apple-separator);
 }
 </style>

@@ -130,7 +130,7 @@ function navigate(target: "data-sources" | "collectors"): void {
 
 .readiness-summary {
   align-items: baseline;
-  color: #667085;
+  color: var(--apple-label-tertiary);
   display: flex;
   font-size: 11px;
   gap: 5px;
@@ -175,7 +175,7 @@ function navigate(target: "data-sources" | "collectors"): void {
 }
 
 .readiness-row p {
-  color: #667085;
+  color: var(--apple-label-tertiary);
   font-size: 11px;
   line-height: 1.5;
   margin: 0;

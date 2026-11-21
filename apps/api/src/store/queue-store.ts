@@ -298,19 +298,14 @@ export function createQueueStore(db: DatabaseSync): QueueStoreMethods {
      * without paging through the full job list.
      */
     getQueueStats(orgId) {
-      const counts = db.prepare(`
-        SELECT
-          SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending_count,
-          SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) AS processing_count,
-          SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed_recent_count,
-          SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_recent_count
-        FROM amazon_collect_job_queue
-        WHERE (? IS NULL OR org_id = ?)
-      `).get(orgId ?? null, orgId ?? null) as {
-        pending_count: number | null;
-        processing_count: number | null;
-        completed_recent_count: number | null;
-        failed_recent_count: number | null;
+      // pending/processing 是活跃工作面，数量小且走 (status, id) 索引精确计数；
+      // completed/failed 只用于徽标展示，用索引前缀计数避免全表扫描。
+      // （队列表由 runtime-pruner 修剪，终态行总量有上限，但索引计数仍更省。）
+      const countByStatus = (status: string) => {
+        const row = orgId === undefined
+          ? db.prepare("SELECT COUNT(*) AS total FROM amazon_collect_job_queue WHERE status = ?").get(status)
+          : db.prepare("SELECT COUNT(*) AS total FROM amazon_collect_job_queue WHERE org_id = ? AND status = ?").get(orgId, status);
+        return (row as { total: number } | undefined)?.total ?? 0;
       };
 
       const oldest = db.prepare(`
@@ -325,10 +320,10 @@ export function createQueueStore(db: DatabaseSync): QueueStoreMethods {
         : 0;
 
       return {
-        pendingCount: counts.pending_count ?? 0,
-        processingCount: counts.processing_count ?? 0,
-        completedRecentCount: counts.completed_recent_count ?? 0,
-        failedRecentCount: counts.failed_recent_count ?? 0,
+        pendingCount: countByStatus("pending"),
+        processingCount: countByStatus("processing"),
+        completedRecentCount: countByStatus("completed"),
+        failedRecentCount: countByStatus("failed"),
         oldestPendingAgeMs
       };
     },

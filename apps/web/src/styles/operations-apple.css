@@ -1,16 +1,5 @@
 /* Shared operations shell: quiet surfaces with a clear reading hierarchy. */
-:root {
-  --ops-shell-bg: #f3f5f8;
-  --ops-surface: #ffffff;
-  --ops-surface-muted: #f8fafc;
-  --ops-line: #e3e8ef;
-  --ops-line-strong: #cdd5e0;
-  --ops-text: #202c40;
-  --ops-secondary: #526077;
-  --ops-muted: #68768a;
-  --ops-blue: #245dcc;
-  --ops-blue-soft: #eaf0fc;
-}
+/* Design tokens now live in tokens.css (the single source of truth). */
 
 .shell {
   grid-template-columns: 232px minmax(0, 1fr);

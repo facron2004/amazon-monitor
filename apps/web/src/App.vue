@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import {
   defineAsyncComponent,
+  defineComponent,
+  h,
   onMounted,
+  ref,
   type AsyncComponentLoader,
   type Component,
 } from "vue";
+import { RefreshCw, TriangleAlert } from "@lucide/vue";
 import Toast from "./components/Toast.vue";
 import AuthModal from "./components/AuthModal.vue";
 import AppSidebar from "./components/AppSidebar.vue";
 import AppTopbar from "./components/AppTopbar.vue";
-import AppAsyncViewError from "./components/AppAsyncViewError.vue";
 import AppViewState from "./components/AppViewState.vue";
 import { useAppController } from "./composables/useAppController";
 import { useSessionStore } from "./stores/session";
@@ -39,11 +42,48 @@ const viewModules = {
   logs: () => import("./components/CollectorsView.vue")
 } as const;
 
+const asyncViewRetry = ref<(() => void) | null>(null);
+
+const AsyncViewError = defineComponent({
+  name: "AsyncViewError",
+  props: {
+    error: { type: Error, required: false },
+  },
+  setup(props) {
+    function message(): string {
+      return props.error instanceof Error && props.error.message
+        ? props.error.message
+        : "异步页面未能加载，请重新载入。";
+    }
+    return () => h("section", { class: "async-view-error", role: "alert" }, [
+      h("span", { class: "async-view-error__icon", "aria-hidden": "true" }, [h(TriangleAlert, { size: 20 })]),
+      h("div", [
+        h("strong", "页面资源加载失败"),
+        h("p", message()),
+      ]),
+      h("button", {
+        type: "button",
+        onClick: () => {
+          if (asyncViewRetry.value) asyncViewRetry.value();
+          else window.location.reload();
+        },
+      }, [h(RefreshCw, { size: 15, "aria-hidden": true }), " 重新加载"]),
+    ]);
+  },
+});
+
 function defineAppView<T extends Component>(loader: AsyncComponentLoader<T>) {
   return defineAsyncComponent({
     loader,
-    errorComponent: AppAsyncViewError,
+    errorComponent: AsyncViewError,
     timeout: 15_000,
+    onError(_error, retry, fail) {
+      asyncViewRetry.value = () => {
+        asyncViewRetry.value = null;
+        retry();
+      };
+      fail();
+    },
   });
 }
 
@@ -285,3 +325,52 @@ onMounted(async () => {
     </main>
   </div>
 </template>
+
+<style>
+.async-view-error {
+  align-items: center;
+  align-self: flex-start;
+  background: var(--apple-red-tint);
+  border: 1px solid var(--apple-red-tint);
+  border-radius: 8px;
+  display: flex;
+  gap: 12px;
+  margin: 18px 20px;
+  max-width: 720px;
+  padding: 14px 16px;
+}
+
+.async-view-error__icon {
+  align-items: center;
+  background: var(--apple-red-tint);
+  border-radius: 50%;
+  color: var(--apple-red-text);
+  display: inline-flex;
+  flex: 0 0 auto;
+  height: 36px;
+  justify-content: center;
+  width: 36px;
+}
+
+.async-view-error div { flex: 1 1 auto; min-width: 0; }
+.async-view-error strong { color: var(--apple-label); font-size: 13px; }
+.async-view-error p {
+  color: var(--apple-label-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+}
+.async-view-error button {
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid var(--apple-separator-opaque);
+  border-radius: 7px;
+  color: var(--apple-label);
+  cursor: pointer;
+  display: inline-flex;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+}
+</style>

@@ -228,7 +228,7 @@ function updateWatchLevel(value: unknown): void {
 
 <style scoped>
 .action-panel {
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--apple-separator);
   display: grid;
   gap: 12px;
   margin-top: 18px;
@@ -244,14 +244,14 @@ function updateWatchLevel(value: unknown): void {
 
 .action-panel-head span,
 label > span {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: block;
   font-size: 12px;
   font-weight: 600;
 }
 
 .action-panel-head h3 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 15px;
   margin: 3px 0 0;
 }

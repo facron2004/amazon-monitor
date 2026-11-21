@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { ElButton, ElMessage, ElOption, ElSelect } from "element-plus";
 import { AlertTriangle, Play, RefreshCw } from "@lucide/vue";
@@ -15,19 +15,27 @@ const props = defineProps<{ date: string }>();
 
 const store = useCollectorsStore();
 const { canWrite } = useWriteAccess("manage_collection");
-const { loading, running, error, failedJobs } = storeToRefs(store);
+const { refreshing, running, error, failedJobs, loadedAt, refreshFailed } = storeToRefs(store);
 const runTaskType = ref<CollectorRunTaskType>("all");
 
+onMounted(() => {
+  void refresh();
+});
+
 async function refresh(): Promise<void> {
+  if (refreshing.value) return;
   try {
     await store.fetchCenter();
+    if (refreshFailed.value) {
+      ElMessage.error(error.value || "采集队列刷新失败");
+    }
   } catch (cause) {
     ElMessage.error(cause instanceof Error ? cause.message : String(cause));
   }
 }
 
 async function runCollection(): Promise<void> {
-  if (!canWrite.value) return;
+  if (!canWrite.value || running.value) return;
   try {
     const jobs = await store.runCollection({ taskType: runTaskType.value, date: props.date, forceRefresh: true });
     if (jobs.length === 0) {
@@ -61,23 +69,26 @@ function showFailures(): void {
           <ElOption label="仅类目榜单" value="category" />
           <ElOption label="仅 Review VOC" value="review_voc" />
         </ElSelect>
-        <ElButton :loading="loading" title="刷新采集中心" @click="refresh">
+        <ElButton :loading="refreshing" :disabled="refreshing" title="刷新采集中心" @click="refresh">
           <template #icon><RefreshCw :size="15" /></template>
-          刷新
+          {{ refreshing ? "刷新中" : "刷新" }}
         </ElButton>
-        <ElButton type="primary" :loading="running" :disabled="!canWrite" @click="runCollection">
+        <ElButton type="primary" :loading="running" :disabled="!canWrite || running" @click="runCollection">
           <template #icon><Play :size="15" /></template>
-          运行采集
+          {{ running ? "正在入队" : "运行采集" }}
         </ElButton>
       </div>
     </header>
 
     <ReadOnlyNotice v-if="!canWrite" />
 
-    <div v-if="error" class="collector-error-banner" role="alert">
+    <div v-if="refreshFailed && error" class="collector-error-banner" role="alert">
       <AlertTriangle :size="18" />
-      <div><strong>采集状态读取失败</strong><span>{{ error }}</span></div>
-      <ElButton size="small" @click="refresh">重试</ElButton>
+      <div>
+        <strong>{{ loadedAt ? "采集队列刷新失败，显示的是上次结果" : "采集队列尚未刷新成功" }}</strong>
+        <span>{{ error }}</span>
+      </div>
+      <ElButton size="small" :loading="refreshing" :disabled="refreshing" @click="refresh">重试刷新</ElButton>
     </div>
 
     <CollectorHealthPanel />

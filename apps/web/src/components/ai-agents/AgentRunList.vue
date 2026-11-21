@@ -91,7 +91,7 @@ const emit = defineEmits<{
 }
 
 .agent-run-pagination span {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -111,7 +111,7 @@ const emit = defineEmits<{
 }
 
 .agent-run-row.selected {
-  box-shadow: inset 3px 0 0 #0071e3;
+  box-shadow: inset 3px 0 0 var(--apple-blue);
 }
 
 .agent-run-row__main {
@@ -140,17 +140,17 @@ const emit = defineEmits<{
 }
 
 .agent-run-row p {
-  color: #475569;
+  color: var(--apple-label-secondary);
   font-size: 13px;
   margin: 0;
 }
 
 .agent-run-row small {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
 }
 
 .agent-run-row__meta {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   gap: 6px;
   padding-right: 10px;
 }

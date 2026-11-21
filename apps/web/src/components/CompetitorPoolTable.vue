@@ -15,10 +15,8 @@ import {
 } from "../utils/formatters";
 import { validCouponText, validDealBadge } from "../utils/formatters-promotions";
 import {
-  competitorWatchLabel,
   competitorWatchLevel,
   competitorWatchLevelOptions,
-  competitorWatchTagType,
   findCompetitorWatchState,
   normalizeCompetitorWatchLevel
 } from "../utils/competitorWatchState";
@@ -62,17 +60,6 @@ function promoLabel(item: CompetitorPoolItem): string | null {
   return null;
 }
 
-function monitorLabel(item: CompetitorPoolItem): string {
-  if (item.status === "ignored") return "已忽略";
-  if (item.isKeyCompetitor) return "高优先跟进";
-  return "监控中";
-}
-
-function monitorTagType(item: CompetitorPoolItem): "success" | "warning" | "info" {
-  if (item.status === "ignored") return "info";
-  if (item.isKeyCompetitor) return "warning";
-  return "success";
-}
 </script>
 
 <template>
@@ -96,21 +83,24 @@ function monitorTagType(item: CompetitorPoolItem): "success" | "warning" | "info
           :class="{ selected: selectedCompetitor?.asin === item.asin }"
           @click="emit('open-competitor-drawer', item)"
         >
-          <td class="product-cell">
+          <td
+            class="product-cell"
+            :title="`${item.brand || '未知品牌'} · ${iceTypeLabel(item.iceType)} · ${competitorSourceLabel(item.sourceType)}`"
+          >
             <div class="product-cell-content">
               <img :src="item.imageUrl" :alt="item.title" loading="lazy" decoding="async" @error="imgFallback" />
-              <div>
-                <strong>{{ item.asin }}</strong>
-                <span>{{ item.title }}</span>
-                <small v-if="promoText(item) !== '-'" class="promo-inline competitor-promo" :title="promoText(item)">
-                  促销: {{ promoText(item) }}
-                </small>
-                <small>{{ item.brand || "未知品牌" }} | {{ iceTypeLabel(item.iceType) }} | {{ competitorSourceLabel(item.sourceType) }}</small>
+              <div class="product-cell-copy">
+                <div class="product-cell-head">
+                  <strong>{{ item.asin }}</strong>
+                  <span v-if="promoText(item) !== '-'" class="promo-inline competitor-promo" :title="promoText(item)">促销</span>
+                </div>
+                <span class="product-cell-title">{{ item.title }}</span>
               </div>
             </div>
           </td>
-          <td>
+          <td class="tier-col">
             <ElTag effect="light" round>{{ competitorTierLabel(item.competitorTier) }}</ElTag>
+            <small>{{ iceTypeLabel(item.iceType) }}</small>
           </td>
           <td>
             {{ item.latestCategoryRank ? `#${item.latestCategoryRank}` : "-" }}
@@ -138,15 +128,9 @@ function monitorTagType(item: CompetitorPoolItem): "success" | "warning" | "info
                   :value="option.value"
                 />
               </ElSelect>
-              <ElTag :type="competitorWatchTagType(watchLevelFor(item))" effect="light" round>
-                {{ competitorWatchLabel(watchStateFor(item)) }}
-              </ElTag>
-            </div>
-            <div class="status-tags">
               <ElTag v-if="promoLabel(item)" type="warning" effect="light" round>{{ promoLabel(item) }}</ElTag>
-              <ElTag :type="monitorTagType(item)" effect="plain" round>{{ monitorLabel(item) }}</ElTag>
+              <ElTag v-if="item.status === 'ignored'" type="info" effect="light" round>{{ statusText(item.status) }}</ElTag>
             </div>
-            <small v-if="item.status === 'ignored'" class="status-text">{{ statusText(item.status) }}</small>
           </td>
           <td class="link-col">
             <ElTooltip content="切换重点竞品" placement="top">
@@ -174,49 +158,101 @@ function monitorTagType(item: CompetitorPoolItem): "success" | "warning" | "info
 
 <style scoped>
 .rating-value {
-  color: var(--text-primary, #0f172a);
-  font-size: 13px;
+  color: var(--text-primary);
+  font-size: 12px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .rating-col small {
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   display: block;
   font-size: 10.5px;
-  margin-top: 2px;
+  margin-top: 1px;
 }
 
 .watch-priority {
   align-items: center;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.watch-select {
+  width: 92px;
+  flex: 0 0 auto;
+}
+
+.table-icon-button {
+  color: var(--apple-label-secondary);
+}
+
+.table-icon-button:hover {
+  color: var(--apple-blue);
+}
+
+/* The product cell is the only tall one in this table: a 28px thumbnail
+   beside a three-line copy keeps the row at 44px. */
+.product-cell-content {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+}
+
+.product-cell-copy {
+  min-width: 0;
+}
+
+.product-cell-head {
+  align-items: center;
+  display: flex;
   gap: 6px;
   min-width: 0;
 }
 
-.watch-select {
-  width: 118px;
-}
-
-.status-tags {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 6px;
-}
-
-.status-text {
-  color: var(--text-muted, #64748b);
+.product-cell-copy strong {
   display: block;
-  font-size: 11px;
-  margin-top: 4px;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.table-icon-button {
-  color: #475569;
+.product-cell-title {
+  display: -webkit-box !important;
+  overflow: hidden;
+  margin-top: 0 !important;
+  color: var(--text-secondary) !important;
+  font-size: 10.5px !important;
+  line-height: 1.3 !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
 }
 
-.table-icon-button:hover {
-  color: var(--color-primary, #2563eb);
+.product-cell {
+  padding-top: 4px !important;
+  padding-bottom: 4px !important;
+}
+
+.tier-col small {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+.product-cell-head .promo-inline {
+  flex: 0 0 auto;
+  color: var(--apple-teal) !important;
+  font-size: 10px !important;
+  font-weight: 700;
+  margin-top: 0 !important;
 }
 </style>

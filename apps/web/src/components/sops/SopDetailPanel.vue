@@ -117,7 +117,7 @@ function formatTime(value: string): string {
 
 <style scoped>
 .sop-detail-panel {
-  border-left: 1px solid #e5e7eb;
+  border-left: 1px solid var(--apple-separator);
   min-height: 520px;
   min-width: 0;
   padding-left: 24px;
@@ -131,7 +131,7 @@ function formatTime(value: string): string {
 }
 
 .sop-detail-panel__eyebrow {
-  color: #667085;
+  color: var(--apple-label-tertiary);
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
@@ -153,8 +153,8 @@ function formatTime(value: string): string {
 }
 
 .sop-detail-panel__meta {
-  border-bottom: 1px solid #e5e7eb;
-  color: #667085;
+  border-bottom: 1px solid var(--apple-separator);
+  color: var(--apple-label-tertiary);
   font-size: 12px;
   margin-top: 16px;
   padding-bottom: 16px;
@@ -172,12 +172,12 @@ function formatTime(value: string): string {
 }
 
 .sop-detail-panel__facts dt {
-  color: #667085;
+  color: var(--apple-label-tertiary);
   font-size: 11px;
 }
 
 .sop-detail-panel__facts dd {
-  color: #344054;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   line-height: 1.5;
   margin: 5px 0 0;
@@ -185,14 +185,14 @@ function formatTime(value: string): string {
 }
 
 .sop-detail-panel__body {
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--apple-separator);
   margin-top: 20px;
   padding-top: 18px;
 }
 
 .sop-detail-panel__body > header {
   align-items: center;
-  color: #344054;
+  color: var(--apple-label-secondary);
   display: flex;
   gap: 8px;
 }
@@ -203,7 +203,7 @@ function formatTime(value: string): string {
 }
 
 .sop-detail-panel__body pre {
-  color: #475467;
+  color: var(--apple-label-secondary);
   font-family: inherit;
   font-size: 13px;
   line-height: 1.7;
@@ -217,7 +217,7 @@ function formatTime(value: string): string {
 @media (max-width: 900px) {
   .sop-detail-panel {
     border-left: 0;
-    border-top: 1px solid #e5e7eb;
+    border-top: 1px solid var(--apple-separator);
     min-height: 0;
     padding-left: 0;
     padding-top: 22px;

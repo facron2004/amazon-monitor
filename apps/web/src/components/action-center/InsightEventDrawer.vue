@@ -237,10 +237,10 @@ function openProduct(): void {
 }
 
 .event-drawer {
-  background: #ffffff;
-  border-left: 1px solid #d9e2ec;
+  background: var(--apple-canvas-raised);
+  border-left: 1px solid var(--apple-separator);
   bottom: 0;
-  box-shadow: -12px 0 32px rgba(15, 23, 42, 0.14);
+  box-shadow: var(--shadow-lg);
   overflow-y: auto;
   padding: 22px;
   position: fixed;
@@ -265,12 +265,12 @@ function openProduct(): void {
 }
 
 .drawer-title span {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 
 .drawer-title h2 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 20px;
   line-height: 1.25;
   margin: 4px 0;
@@ -278,13 +278,13 @@ function openProduct(): void {
 
 .drawer-title p,
 .drawer-section p {
-  color: #475569;
+  color: var(--apple-label-secondary);
   line-height: 1.6;
   margin: 6px 0 0;
 }
 
 .drawer-image {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   height: 180px;
   margin-top: 18px;
@@ -293,13 +293,13 @@ function openProduct(): void {
 }
 
 .drawer-section {
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--apple-separator);
   margin-top: 18px;
   padding-top: 16px;
 }
 
 .drawer-section h3 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 15px;
   margin: 0 0 10px;
 }
@@ -311,7 +311,7 @@ function openProduct(): void {
 }
 
 .strategy-tag-block > small {
-  color: #64748b;
+  color: var(--apple-label-secondary);
 }
 
 .evidence-grid {
@@ -321,33 +321,33 @@ function openProduct(): void {
 }
 
 .evidence-grid div {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   padding: 10px;
 }
 
 .evidence-grid dt {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   display: block;
   font-size: 12px;
 }
 
 .evidence-grid dd {
-  color: #0f172a;
+  color: var(--apple-label);
   font-weight: 700;
   margin: 4px 0 0;
 }
 
 ul {
-  color: #475569;
+  color: var(--apple-label-secondary);
   margin: 10px 0 0;
   padding-left: 18px;
 }
 
 button {
-  background: #ffffff;
-  border: 1px solid #cbd5e1;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator-opaque);
   border-radius: 8px;
   cursor: pointer;
   font: inherit;

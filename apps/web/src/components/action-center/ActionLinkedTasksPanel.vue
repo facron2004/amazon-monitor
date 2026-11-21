@@ -49,7 +49,7 @@ function formatDate(value: string | null): string {
 
 <style scoped>
 .linked-tasks {
-  border-top: 1px solid #e2e8f0;
+  border-top: 1px solid var(--apple-separator);
   display: grid;
   gap: 12px;
   margin-top: 18px;
@@ -64,19 +64,19 @@ function formatDate(value: string | null): string {
 }
 
 .linked-tasks__head span {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   font-weight: 600;
 }
 
 .linked-tasks__head h3 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 15px;
   margin: 3px 0 0;
 }
 
 .linked-tasks__error {
-  color: #b42318;
+  color: var(--apple-red-text);
   font-size: 13px;
   margin: 0;
 }
@@ -88,8 +88,8 @@ function formatDate(value: string | null): string {
 
 .linked-task {
   align-items: start;
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 10px;
@@ -98,7 +98,7 @@ function formatDate(value: string | null): string {
 }
 
 .linked-task svg {
-  color: #2563eb;
+  color: var(--apple-blue);
   margin-top: 2px;
 }
 
@@ -110,13 +110,13 @@ function formatDate(value: string | null): string {
 }
 
 .linked-task strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
 
 .linked-task p {
-  color: #64748b;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   line-height: 1.5;
   margin: 5px 0 0;

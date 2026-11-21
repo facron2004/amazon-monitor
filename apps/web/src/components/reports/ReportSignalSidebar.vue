@@ -172,13 +172,13 @@ function strategyLabel(tag: StrategyTag): string {
 }
 
 .event-feed-item p {
-  color: #475467;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   margin: 0;
 }
 
 .event-feed-item small {
-  color: #667085;
+  color: var(--apple-label-tertiary);
   display: block;
 }
 

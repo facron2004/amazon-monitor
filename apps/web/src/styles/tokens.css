@@ -1,0 +1,244 @@
+/*
+ * Design tokens - the single source of truth.
+ *
+ * Loaded FIRST in main.ts so every stylesheet can read from it.
+ * No other file under apps/web/src/styles may declare a custom property:
+ * the legacy families (--ops-*, --ops3-*, --workspace-*, --bg-*, --text-*,
+ * --color-*) are mapped here exactly once, so the whole product reads one
+ * palette instead of five generations of grey.
+ *
+ * Sections:
+ *   A. Apple palette          - the raw colours, unchanged from base.css
+ *   B. Density scale          - the Pro-density measurements (new in v4)
+ *   C. Shape, type, motion    - radii, elevation, type scale, easing
+ *   D. Legacy aliases         - one mapping for every historic token name
+ */
+
+:root {
+  /* ==================================================================
+   * A. Apple palette
+   * ================================================================== */
+
+  /* Typography fonts */
+  --font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
+    "Segoe UI Variable Display", "Segoe UI", "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", "Noto Sans SC", "Helvetica Neue", Arial, sans-serif;
+  --font-family-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
+
+  /* Neutral palette - Apple's true greys (no blue cast) */
+  --apple-label: #1d1d1f;
+  --apple-label-secondary: #6e6e73;
+  --apple-label-tertiary: #86868b;
+  --apple-label-quaternary: #a1a1a6;
+
+  --apple-canvas: #f5f5f7;
+  --apple-canvas-raised: #ffffff;
+  --apple-canvas-sunken: #f2f2f7;
+
+  --apple-separator: rgba(0, 0, 0, 0.08);
+  --apple-separator-opaque: #d2d2d7;
+  --apple-separator-strong: rgba(0, 0, 0, 0.16);
+  --border-soft: rgba(0, 0, 0, 0.05);
+
+  --apple-fill: rgba(120, 120, 128, 0.12);
+  --apple-fill-secondary: rgba(120, 120, 128, 0.18);
+  --apple-fill-tertiary: rgba(118, 118, 128, 0.08);
+
+  /* Accent + semantic colours */
+  --apple-blue: #0071e3;
+  --apple-blue-hover: #0077ed;
+  --apple-blue-active: #0066cc;
+  --apple-blue-tint: rgba(0, 113, 227, 0.1);
+  --apple-blue-tint-strong: rgba(0, 113, 227, 0.16);
+
+  --apple-green: #34c759;
+  --apple-green-text: #1d8348;
+  --apple-green-tint: #eaf7ee;
+  --apple-orange: #ff9f0a;
+  --apple-orange-text: #a15c00;
+  --apple-orange-tint: #fff4e0;
+  --apple-red: #ff3b30;
+  --apple-red-text: #b3261e;
+  --apple-red-tint: #fdeceb;
+  --apple-purple: #af52de;
+  --apple-purple-tint: #f5ebfb;
+  --apple-teal: #30b0c7;
+  --apple-yellow: #ffd60a;
+
+  /* Materials - translucency is reserved for persistent chrome only */
+  --material-chrome: rgba(249, 249, 251, 0.72);
+  --material-chrome-solid: var(--apple-canvas-sunken);
+  --material-surface: rgba(255, 255, 255, 0.94);
+  --material-popover: rgba(255, 255, 255, 0.86);
+  --blur-chrome: saturate(180%) blur(28px);
+
+  /* ==================================================================
+   * B. Density scale (Pro)
+   *
+   * Every spacing / sizing decision in the console reads from here.
+   * The target: roughly 40% more data rows per viewport than v3.
+   * ================================================================== */
+  --density-row-h: 28px;
+  --density-row-h-media: 44px;
+  --density-head-h: 28px;
+  --density-cell-pad-y: 6px;
+  --density-cell-pad-x: 10px;
+  --density-panel-pad: 12px 14px;
+  --density-panel-gap: 10px;
+  --density-page-pad: 14px 16px;
+  --density-control-h: 28px;
+  --density-button-h: 26px;
+  --density-icon-button-h: 24px;
+  --density-sidebar-item-h: 26px;
+  --density-pill-h: 18px;
+  --density-toolbar-h: 36px;
+  --density-media-thumb: 28px;
+
+  /* ==================================================================
+   * C. Shape, elevation, type, motion
+   * ================================================================== */
+
+  /* Radii - four levels only */
+  --radius-control: 6px;
+  --radius-inline: 8px;
+  --radius-card: 10px;
+  --radius-panel: 12px;
+  --radius-full: 9999px;
+
+  /* Elevation - hairline-first, shadows only for floating chrome */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.06), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.09), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --shadow-xl: 0 24px 60px rgba(0, 0, 0, 0.13), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
+  --shadow-glow: 0 0 0 3.5px rgba(0, 113, 227, 0.18);
+  --shadow-toast: 0 18px 48px rgba(0, 0, 0, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+
+  /* Type scale - six steps, no display sizes */
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 12.5px;
+  --text-base: 13px;
+  --text-md: 15px;
+  --text-lg: 17px;
+
+  /* Spacing rhythm */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+
+  /* Motion - Apple's standard easing curve */
+  --ease-apple: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --duration-instant: 90ms;
+  --duration-fast: 160ms;
+  --duration-normal: 240ms;
+  --duration-slow: 380ms;
+
+  --transition-fast: var(--duration-fast) var(--ease-apple);
+  --transition-normal: var(--duration-normal) var(--ease-apple);
+
+  /* ==================================================================
+   * D. Legacy aliases
+   *
+   * Historic token names mapped onto the Apple palette. Nothing else
+   * declares these, so a single edit above re-skins the whole product.
+   * ================================================================== */
+
+  /* Legacy operations family (operations-apple.css / operations-workspace-v2.css) */
+  --ops-bg: var(--apple-canvas);
+  --ops-shell-bg: var(--apple-canvas);
+  --ops-surface: #ffffff;
+  --ops-surface-muted: var(--apple-canvas-sunken);
+  --ops-surface-subtle: #fafafa;
+  --ops-text: var(--apple-label);
+  --ops-text-secondary: var(--apple-label-secondary);
+  --ops-text-muted: var(--apple-label-tertiary);
+  --ops-secondary: var(--apple-label-secondary);
+  --ops-muted: var(--apple-label-tertiary);
+  --ops-line: var(--apple-separator);
+  --ops-line-strong: var(--apple-separator-strong);
+  --ops-blue: var(--apple-blue);
+  --ops-blue-dark: var(--apple-blue-active);
+  --ops-blue-soft: var(--apple-blue-tint);
+  --ops-green: var(--apple-green-text);
+  --ops-amber: var(--apple-orange-text);
+  --ops-red: var(--apple-red-text);
+
+  /* Legacy operations v3 family */
+  --ops3-canvas: var(--apple-canvas);
+  --ops3-surface: #ffffff;
+  --ops3-surface-muted: var(--apple-canvas-sunken);
+  --ops3-text: var(--apple-label);
+  --ops3-secondary: var(--apple-label-secondary);
+  --ops3-muted: var(--apple-label-tertiary);
+  --ops3-line: var(--apple-separator);
+  --ops3-line-strong: var(--apple-separator-strong);
+  --ops3-blue: var(--apple-blue);
+  --ops3-blue-hover: var(--apple-blue-hover);
+  --ops3-blue-soft: var(--apple-blue-tint);
+  --ops3-red: var(--apple-red-text);
+  --ops3-red-soft: var(--apple-red-tint);
+  --ops3-amber-soft: var(--apple-orange-tint);
+
+  /* Legacy workspace family */
+  --workspace-surface: #ffffff;
+  --workspace-line: var(--apple-separator);
+  --workspace-line-strong: var(--apple-separator-strong);
+  --workspace-muted: var(--apple-label-tertiary);
+
+  /* Legacy shell + text colours */
+  --bg-base: var(--apple-canvas);
+  --bg-surface: #ffffff;
+  --bg-sidebar: var(--material-chrome);
+  --text-primary: var(--apple-label);
+  --text-secondary: var(--apple-label-secondary);
+  --text-muted: var(--apple-label-tertiary);
+  --text-inverse: #ffffff;
+
+  /* Legacy accent + semantic colours */
+  --color-primary: var(--apple-blue);
+  --color-primary-hover: var(--apple-blue-hover);
+  --color-primary-light: var(--apple-blue-tint);
+  --color-primary-border: var(--apple-blue-tint-strong);
+
+  --color-success: var(--apple-green-text);
+  --color-success-bg: var(--apple-green-tint);
+  --color-success-text: var(--apple-green-text);
+
+  --color-danger: var(--apple-red-text);
+  --color-danger-bg: var(--apple-red-tint);
+  --color-danger-text: var(--apple-red-text);
+
+  --color-warning: var(--apple-orange-text);
+  --color-warning-bg: var(--apple-orange-tint);
+  --color-warning-text: var(--apple-orange-text);
+
+  --color-info: var(--apple-blue);
+  --color-info-bg: var(--apple-blue-tint);
+  --color-info-text: #0058a6;
+
+  --border-color: var(--apple-separator);
+  --border-color-hover: var(--apple-separator-strong);
+
+  /* Scoped-component escape hatches */
+  --surface: #ffffff;
+  --border: var(--apple-separator);
+  --muted: var(--apple-label-tertiary);
+  --accent: var(--apple-blue);
+  --color-surface: #ffffff;
+  --color-text-primary: var(--apple-label);
+  --color-text-secondary: var(--apple-label-secondary);
+  --driver-color: var(--apple-blue);
+
+  /* Legacy radius names - the four-level scale above, by role */
+  --radius-xs: var(--radius-control);
+  --radius-sm: var(--radius-control);
+  --radius-md: var(--radius-card);
+  --radius-lg: var(--radius-panel);
+}

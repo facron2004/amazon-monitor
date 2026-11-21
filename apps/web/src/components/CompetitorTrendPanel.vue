@@ -108,7 +108,7 @@ onBeforeUnmount(disposeCompetitorTrend);
 
 .competitor-trend-empty,
 .listing-change-empty {
-  background: #f7f9fc;
+  background: var(--apple-canvas-sunken);
   border: 1px dashed var(--border-color);
   border-radius: 8px;
   color: var(--text-secondary);

@@ -132,7 +132,7 @@ function submit(): void {
 }
 
 .sop-editor label > span {
-  color: #344054;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   font-weight: 650;
 }

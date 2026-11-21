@@ -13,6 +13,7 @@ import { isoDate } from "./pipeline.js";
 import { attachCronDiagnostics, createExclusiveCronRunner } from "./scheduler.js";
 import { openAppStoreHandle } from "./store.js";
 import { SCHEMA_VERSION } from "./store/migrations.js";
+import { startRuntimePruner } from "./store/runtime-pruner.js";
 import { startWorker, stopWorker } from "./worker.js";
 import {
   configureDesktopAgentRecoveryStarter,
@@ -62,6 +63,7 @@ let workerStarted = false;
 let cronTasks: Array<{ stop(): void }> = [];
 let storeClosed = false;
 let shutdownPromise: Promise<void> | null = null;
+let stopPruner: (() => void) | null = null;
 
 function startCron() {
   if (process.env.ENABLE_CRON === "false" || cronTasks.length > 0) return;
@@ -128,6 +130,12 @@ function startCron() {
 
 export function startServer(silent = false) {
   if (server) return server;
+  // 运行时修剪：队列表/任务日志/心跳表的行数直接影响切菜单时的聚合查询耗时。
+  // 挂在 startServer（而非 startCron）——桌面端以 ENABLE_CRON=false 起 API，
+  // 挂在 cron 里会让桌面环境永远不修剪。
+  if (!stopPruner) {
+    stopPruner = startRuntimePruner(storeHandle.db, (message) => console.log(message));
+  }
   startCron();
   if (process.env.RUN_WORKER === "true") {
     workerStarted = true;
@@ -157,6 +165,8 @@ export function startServer(silent = false) {
 
 export async function stopServer(): Promise<void> {
   cronTasks.splice(0).forEach((task) => task.stop());
+  stopPruner?.();
+  stopPruner = null;
   if (workerStarted) {
     workerStarted = false;
     await stopWorker();

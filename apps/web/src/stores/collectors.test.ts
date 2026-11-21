@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPinia, setActivePinia } from "pinia";
+import { categoryApi } from "../api-categories";
 import { collectApi } from "../api-collect";
+import { keywordApi } from "../api-keywords";
+import { productApi } from "../api-products";
 import { useCollectorsStore } from "./collectors";
 
 describe("useCollectorsStore log pagination", () => {
@@ -16,6 +19,9 @@ describe("useCollectorsStore log pagination", () => {
       failedRecentCount: 0,
       oldestPendingAgeMs: 0
     });
+    vi.spyOn(keywordApi, "keywords").mockResolvedValue([]);
+    vi.spyOn(categoryApi, "categories").mockResolvedValue([]);
+    vi.spyOn(productApi, "listProducts").mockResolvedValue([]);
     vi.spyOn(collectApi, "fetchWorkerStatus").mockResolvedValue({
       alive: false,
       stale: false,
@@ -69,5 +75,57 @@ describe("useCollectorsStore log pagination", () => {
     expect(listLogsPage).toHaveBeenLastCalledWith(50, 250);
     expect(store.logsCurrentPage).toBe(6);
     expect(collectApi.listJobs).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the previous queue when a refresh fails and shares one in-flight request", async () => {
+    const listJobs = vi.spyOn(collectApi, "listJobs");
+    listJobs.mockResolvedValueOnce([{
+      id: 7,
+      orgId: 1,
+      taskType: "review_voc",
+      targetId: 3,
+      date: "2026-11-19",
+      forceRefresh: true,
+      status: "failed",
+      createdAt: "2026-11-19T01:00:00.000Z",
+      startedAt: "2026-11-19T01:00:01.000Z",
+      completedAt: "2026-11-19T01:00:04.000Z",
+      errorMessage: "Amazon blocked review collection",
+      retryCount: 3,
+      nextAttemptAt: null
+    }]);
+    vi.spyOn(collectApi, "listLogsPage").mockResolvedValue({ logs: [], total: 0, limit: 50, offset: 0 });
+    const store = useCollectorsStore();
+    await store.fetchCenter();
+
+    listJobs.mockRejectedValueOnce(new Error("队列暂时不可用"));
+    const pending = store.fetchCenter();
+    const shared = store.fetchCenter();
+
+    await expect(pending).resolves.toBeUndefined();
+    await expect(shared).resolves.toBeUndefined();
+    expect(listJobs).toHaveBeenCalledTimes(2);
+    expect(store.jobs).toHaveLength(1);
+    expect(store.refreshFailed).toBe(true);
+    expect(store.error).toBe("队列暂时不可用");
+    expect(store.refreshing).toBe(false);
+  });
+
+  it("does not start a second collection while the first run is still queueing", async () => {
+    vi.spyOn(collectApi, "listLogsPage").mockResolvedValue({ logs: [], total: 0, limit: 50, offset: 0 });
+    let releaseRun: (jobs: []) => void = () => undefined;
+    const run = vi.spyOn(collectApi, "run").mockImplementation(() => new Promise((resolve) => {
+      releaseRun = resolve;
+    }));
+    const store = useCollectorsStore();
+
+    const first = store.runCollection({ taskType: "review_voc", date: "2026-11-19" });
+    const second = store.runCollection({ taskType: "review_voc", date: "2026-11-19" });
+    expect(store.running).toBe(true);
+    releaseRun([]);
+    await expect(first).resolves.toEqual([]);
+    await expect(second).resolves.toEqual([]);
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(store.running).toBe(false);
   });
 });

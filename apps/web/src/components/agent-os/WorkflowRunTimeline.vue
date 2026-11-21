@@ -232,7 +232,7 @@ function nodeMeta(node: WorkflowRunNode): string {
 <style scoped>
 .agent-os-workflow-timeline {
   background: #ffffff;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--apple-separator);
   border-radius: 12px;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
   min-width: 0;
@@ -256,7 +256,7 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-workflow-eyebrow {
-  color: #2563eb;
+  color: var(--apple-blue);
   font-size: 11px;
   font-weight: 750;
   gap: 5px;
@@ -265,21 +265,21 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-workflow-header h3 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 18px;
   line-height: 1.3;
   margin: 6px 0 0;
 }
 
 .agent-os-workflow-header p {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   font-size: 12px;
   margin: 5px 0 0;
 }
 
 .agent-os-workflow-meta {
-  border-bottom: 1px solid #e2e8f0;
-  color: #64748b;
+  border-bottom: 1px solid var(--apple-separator);
+  color: var(--apple-label-tertiary);
   flex-wrap: wrap;
   font-size: 11px;
   gap: 10px 16px;
@@ -345,19 +345,19 @@ function nodeMeta(node: WorkflowRunNode): string {
 
 .agent-os-timeline__dot.is-pending,
 .agent-os-timeline__dot.is-skipped {
-  background: #f1f5f9;
-  color: #64748b;
+  background: var(--apple-canvas-sunken);
+  color: var(--apple-label-tertiary);
 }
 
 .agent-os-timeline__dot.is-waiting {
-  background: #eff6ff;
+  background: var(--apple-blue-tint);
   box-shadow: 0 0 0 1px #60a5fa;
-  color: #1d4ed8;
+  color: var(--apple-blue);
 }
 
 .agent-os-timeline__dot.is-running,
 .agent-os-timeline__dot.is-waiting_approval {
-  background: #fff7ed;
+  background: var(--apple-orange-tint);
   box-shadow: 0 0 0 1px #fb923c;
   color: #c2410c;
 }
@@ -369,17 +369,17 @@ function nodeMeta(node: WorkflowRunNode): string {
 .agent-os-timeline__dot.is-succeeded {
   background: #ecfdf3;
   box-shadow: 0 0 0 1px #4ade80;
-  color: #15803d;
+  color: var(--apple-green-text);
 }
 
 .agent-os-timeline__dot.is-failed {
-  background: #fef2f2;
+  background: var(--apple-red-tint);
   box-shadow: 0 0 0 1px #f87171;
-  color: #b91c1c;
+  color: var(--apple-red-text);
 }
 
 .agent-os-timeline__content {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--apple-separator);
   border-radius: 9px;
   margin-bottom: 14px;
   min-width: 0;
@@ -388,7 +388,7 @@ function nodeMeta(node: WorkflowRunNode): string {
 
 .agent-os-timeline__item.is-current .agent-os-timeline__content {
   border-color: #93c5fd;
-  box-shadow: inset 3px 0 0 #2563eb;
+  box-shadow: inset 3px 0 0 var(--apple-blue);
 }
 
 .agent-os-timeline__node-header {
@@ -401,7 +401,7 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-timeline__node-identity > span {
-  color: #2563eb;
+  color: var(--apple-blue);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -409,7 +409,7 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-timeline__node-identity h4 {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 14px;
   line-height: 1.35;
   margin: 3px 0 0;
@@ -417,14 +417,14 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-timeline__summary {
-  color: #475569;
+  color: var(--apple-label-secondary);
   font-size: 12px;
   line-height: 1.55;
   margin: 9px 0 0;
 }
 
 .agent-os-timeline__node-meta {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   flex-wrap: wrap;
   font-size: 11px;
   gap: 6px 12px;
@@ -432,10 +432,10 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-approval {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 7px;
-  color: #475569;
+  color: var(--apple-label-secondary);
   gap: 7px;
   margin-top: 11px;
   min-height: 34px;
@@ -443,21 +443,21 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-approval.is-pending {
-  background: #fff7ed;
-  border-color: #fed7aa;
-  color: #9a3412;
+  background: var(--apple-orange-tint);
+  border-color: var(--apple-orange-tint);
+  color: var(--apple-orange-text);
 }
 
 .agent-os-approval.is-approved {
-  background: #f0fdf4;
-  border-color: #bbf7d0;
-  color: #166534;
+  background: var(--apple-green-tint);
+  border-color: var(--apple-green-tint);
+  color: var(--apple-green-text);
 }
 
 .agent-os-approval.is-rejected {
-  background: #fef2f2;
+  background: var(--apple-red-tint);
   border-color: #fecaca;
-  color: #991b1b;
+  color: var(--apple-red-text);
 }
 
 .agent-os-approval > span {
@@ -476,7 +476,7 @@ function nodeMeta(node: WorkflowRunNode): string {
 .agent-os-evidence-toggle {
   background: transparent;
   border: 0;
-  color: #2563eb;
+  color: var(--apple-blue);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -487,13 +487,13 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-evidence-toggle:hover {
-  color: #1d4ed8;
+  color: var(--apple-blue);
 }
 
 .agent-os-evidence-toggle:focus-visible,
 .agent-os-timeline-retry:focus-visible,
 .agent-os-evidence a:focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid var(--apple-blue);
   outline-offset: 2px;
 }
 
@@ -506,8 +506,8 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-evidence {
-  background: #f8fafc;
-  border: 1px solid #e2e8f0;
+  background: var(--apple-canvas-sunken);
+  border: 1px solid var(--apple-separator);
   border-radius: 7px;
   margin-top: 8px;
   padding: 8px;
@@ -523,14 +523,14 @@ function nodeMeta(node: WorkflowRunNode): string {
 
 .agent-os-evidence li {
   align-items: flex-start;
-  color: #475569;
+  color: var(--apple-label-secondary);
   display: flex;
   gap: 7px;
   min-width: 0;
 }
 
 .agent-os-evidence li > svg {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   flex: 0 0 auto;
   margin-top: 2px;
 }
@@ -542,7 +542,7 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-evidence strong {
-  color: #0f172a;
+  color: var(--apple-label);
   font-size: 12px;
 }
 
@@ -553,11 +553,11 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-evidence small {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
 }
 
 .agent-os-evidence a {
-  color: #2563eb;
+  color: var(--apple-blue);
   flex: 0 0 auto;
   font-size: 11px;
   margin-left: auto;
@@ -569,7 +569,7 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-no-evidence {
-  color: #94a3b8;
+  color: var(--apple-label-quaternary);
   display: block;
   font-size: 11px;
   margin-top: 10px;
@@ -593,14 +593,14 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-timeline-skeleton > span {
-  background: #e2e8f0;
+  background: var(--apple-separator);
   border-radius: 50%;
   height: 26px;
   width: 26px;
 }
 
 .agent-os-timeline-skeleton > div {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--apple-separator);
   border-radius: 9px;
   display: grid;
   gap: 8px;
@@ -608,7 +608,7 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-timeline-skeleton i {
-  background: #e2e8f0;
+  background: var(--apple-separator);
   border-radius: 4px;
   display: block;
   height: 9px;
@@ -621,16 +621,16 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-timeline-state__hint {
-  color: #64748b;
+  color: var(--apple-label-tertiary);
   font-size: 12px;
 }
 
 .agent-os-timeline-state--failed {
   align-items: center;
-  background: #fff7ed;
-  border: 1px solid #fed7aa;
+  background: var(--apple-orange-tint);
+  border: 1px solid var(--apple-orange-tint);
   border-radius: 9px;
-  color: #9a3412;
+  color: var(--apple-orange-text);
   display: flex;
   gap: 10px;
   padding: 12px;
@@ -643,7 +643,7 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-timeline-state--failed strong {
-  color: #7c2d12;
+  color: var(--apple-orange-text);
   font-size: 13px;
 }
 
@@ -657,7 +657,7 @@ function nodeMeta(node: WorkflowRunNode): string {
   background: #ffffff;
   border: 1px solid #fdba74;
   border-radius: 7px;
-  color: #9a3412;
+  color: var(--apple-orange-text);
   cursor: pointer;
   display: inline-flex;
   flex: 0 0 auto;
