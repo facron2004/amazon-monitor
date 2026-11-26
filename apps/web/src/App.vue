@@ -16,6 +16,7 @@ import AppTopbar from "./components/AppTopbar.vue";
 import AppViewState from "./components/AppViewState.vue";
 import { useAppController } from "./composables/useAppController";
 import { useSessionStore } from "./stores/session";
+import { createAsyncViewRetryPolicy } from "./utils/asyncViewRetry";
 
 const viewModules = {
   overview: () => import("./components/OverviewView.vue"),
@@ -73,15 +74,24 @@ const AsyncViewError = defineComponent({
 });
 
 function defineAppView<T extends Component>(loader: AsyncComponentLoader<T>) {
+  // A stale module URL (HMR invalidation, dependency re-optimisation) keeps
+  // failing no matter how often it is retried, so the policy hands out the
+  // retry handler only once and then lets the panel fall back to a full
+  // reload that rebuilds the module graph.
+  const retryPolicy = createAsyncViewRetryPolicy();
   return defineAsyncComponent({
-    loader,
+    loader: async () => {
+      const component = await loader();
+      retryPolicy.onSuccess();
+      return component;
+    },
     errorComponent: AsyncViewError,
     timeout: 15_000,
     onError(_error, retry, fail) {
-      asyncViewRetry.value = () => {
+      asyncViewRetry.value = retryPolicy.onFailure(() => {
         asyncViewRetry.value = null;
         retry();
-      };
+      });
       fail();
     },
   });

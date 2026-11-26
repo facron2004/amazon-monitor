@@ -206,6 +206,13 @@ function formatRank(value: number | null | undefined): string {
 .action-row-main {
   display: grid;
   gap: 6px;
+  /* 单列轨道必须显式 minmax(0,1fr)，否则子元素的 nowrap 文本会把
+     轨道撑到内容全长，省略号永远不生效 */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.action-row-main > * {
   min-width: 0;
 }
 
@@ -237,6 +244,10 @@ function formatRank(value: number | null | undefined): string {
 .row-product-title {
   color: var(--apple-label-secondary) !important;
   font-weight: 700;
+  /* 单行省略需要显式宽度约束，否则 nowrap 文本会撑到内容全长 */
+  display: block;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .row-rank-grid {

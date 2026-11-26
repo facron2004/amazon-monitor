@@ -1,4 +1,11 @@
+/*
+ * 图表区按自身宽度排版，而不是按视口宽度：本面板在双列工作区里只拿到
+ * 约 55% 的视口宽度，视口媒体查询无法反映真实可用空间。容器挂在卡片
+ * 根节点上，卡头（.chart-panel-header）与卡片内容都在同一容器内。
+ */
 .action-chart-panel {
+  container-name: chart-panel;
+  container-type: inline-size;
   flex: 0 0 auto;
   min-width: 0;
 }
@@ -12,25 +19,45 @@
   gap: 12px;
 }
 
+/*
+ * 8 张摘要卡：列数只取 4 或 2，保证每行都填满（3 列会剩 3+3+2 的空位）。
+ * 容器 ≥620px 时 4 列（每卡 ≥150px），更窄时退到 2 列。
+ */
 .chart-summary-strip {
   display: grid;
   gap: 8px;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+/*
+ * 卡片本身是 <button>（可点击项），而 base.css 给 button 设了
+ * white-space: nowrap + justify-content: center。这里必须复位成
+ * 正常换行的网格容器，否则卡片内的长文案（如「上攻 57 / 下滑 57 /
+ * 份额 +7% / 32 P0」）不换行、撑破卡片并压到相邻卡片上。
+ */
 .chart-summary-item {
+  align-items: start;
   background: var(--apple-canvas-raised);
   border: 1px solid var(--apple-separator);
   border-radius: 8px;
   display: grid;
   gap: 3px;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: stretch;
   min-width: 0;
   padding: 9px 10px;
+  text-align: left;
+  white-space: normal;
+}
+
+.chart-summary-item > * {
+  min-width: 0;
 }
 
 button.chart-summary-item {
   cursor: pointer;
   font: inherit;
+  justify-content: stretch;
   text-align: left;
 }
 
@@ -54,6 +81,20 @@ button.chart-summary-item {
 .chart-summary-item small {
   color: var(--apple-label-secondary);
   font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * 明细行（如「上攻 57 / 下滑 57 / 份额 +7% / 32 P0」）最多两行，
+ * 超出省略：窄卡片里这行最长，不收敛就会把卡片顶高并挤压相邻卡片。
+ */
+.chart-summary-item small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chart-summary-item strong {
@@ -99,11 +140,24 @@ button.chart-summary-item {
   min-width: 0;
 }
 
+/*
+ * el-steps 横向模式在容器（.el-steps--horizontal）和每个 step 上都设了
+ * white-space: nowrap，且 .el-step__description 有 padding-right: 10%。
+ * 窄容器里描述文案会横向溢出并压到右侧步骤上。这里复位换行并按
+ * step 宽度收敛。
+ */
+.chart-action-steps :deep(.el-steps),
+.chart-action-steps :deep(.el-step) {
+  min-width: 0;
+  white-space: normal;
+}
+
 .chart-action-steps :deep(.el-step__title) {
   color: var(--apple-label-secondary);
   font-size: 12px;
   font-weight: 800;
   line-height: 1.25;
+  white-space: normal;
 }
 
 .chart-action-steps :deep(.el-step__description) {
@@ -113,10 +167,11 @@ button.chart-summary-item {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-height: 1.25;
-  max-width: 160px;
   overflow: hidden;
   overflow-wrap: anywhere;
+  padding-right: 0;
   text-overflow: ellipsis;
+  white-space: normal;
 }
 
 .chart-action-path-actions {
@@ -125,6 +180,11 @@ button.chart-summary-item {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+/*
+ * 同样是 <button>：必须复位 base.css 的 nowrap / 居中，否则
+ * 「4203 打开分 / 上攻 57 / 下滑 57 / 份额 +7% / 32 P0」这种长文案
+ * 会横向撑出卡片并覆盖右侧卡片。
+ */
 .chart-path-action {
   align-items: flex-start;
   background: var(--apple-canvas-raised);
@@ -135,10 +195,18 @@ button.chart-summary-item {
   display: grid;
   font: inherit;
   gap: 4px;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  justify-items: stretch;
   min-width: 0;
   padding: 9px;
   text-align: left;
   transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+  white-space: normal;
+}
+
+.chart-path-action > * {
+  min-width: 0;
 }
 
 .chart-path-action:hover {
@@ -163,6 +231,15 @@ button.chart-summary-item {
   color: var(--apple-label-secondary);
   font-size: 11px;
   line-height: 1.25;
+}
+
+.chart-path-action small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
 }
 
 .chart-path-action strong {
@@ -297,9 +374,15 @@ button.chart-summary-item {
   text-transform: uppercase;
 }
 
-@media (max-width: 1100px) {
+/*
+ * 以下断点针对图表面板自身宽度（.action-chart-panel 是容器），
+ * 而不是视口宽度：面板在双列工作区里只占约 55% 视口宽度，
+ * 用视口断点会让卡片一直停在 4 列然后被挤扁。
+ * 4 列需要每卡 ≥150px，即容器 ≥624px；再窄就退到 2 列。
+ */
+@container chart-panel (max-width: 620px) {
   .chart-summary-strip {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .chart-action-path-actions {
@@ -311,7 +394,7 @@ button.chart-summary-item {
   }
 }
 
-@media (max-width: 760px) {
+@container chart-panel (max-width: 520px) {
   .chart-panel-header {
     align-items: flex-start;
     flex-direction: column;
@@ -319,10 +402,6 @@ button.chart-summary-item {
 
   .chart-panel-header :deep(.el-segmented) {
     width: 100%;
-  }
-
-  .chart-summary-strip {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .chart-action-steps {
@@ -340,7 +419,7 @@ button.chart-summary-item {
   }
 }
 
-@media (max-width: 340px) {
+@container chart-panel (max-width: 340px) {
   .chart-summary-strip {
     grid-template-columns: 1fr;
   }

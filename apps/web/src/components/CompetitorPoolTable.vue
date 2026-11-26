@@ -171,18 +171,40 @@ function promoLabel(item: CompetitorPoolItem): string | null {
   margin-top: 1px;
 }
 
+/*
+ * 优先级标签 + 关注状态下拉在同一格里。
+ * 原来用 flex-wrap: nowrap + white-space: nowrap，标签文案
+ * （如「普通竞品价格活动」）与 92px 下拉加起来超过列宽 38px，
+ * 直接画到相邻列上。
+ *
+ * 改用单行 + 标签收缩省略：标签可缩到 0，下拉保持 92px，
+ * 行高不受影响（换行方案会把行高从 52px 顶到 59px）。
+ */
 .watch-priority {
   align-items: center;
   display: flex;
   flex-wrap: nowrap;
   gap: 4px;
   min-width: 0;
+}
+
+.watch-priority :deep(.el-tag) {
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.watch-priority :deep(.el-tag__content) {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .watch-select {
   width: 92px;
   flex: 0 0 auto;
+  max-width: 100%;
 }
 
 .table-icon-button {

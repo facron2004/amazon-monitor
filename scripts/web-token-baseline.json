@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-21T04:06:57.081Z",
+  "updatedAt": "2026-11-26T22:01:24.856Z",
   "findings": [
     {
       "file": "apps/web/src/components/agent-os/AgentOsIntelligencePanel.vue",
@@ -663,61 +663,61 @@
     },
     {
       "file": "apps/web/src/styles/auth.css",
-      "line": 337,
+      "line": 357,
       "value": "#e9edf2",
       "text": "background: linear-gradient(180deg, var(--apple-canvas-sunken) 0%, #e9edf2 100%);"
     },
     {
       "file": "apps/web/src/styles/auth.css",
-      "line": 373,
+      "line": 393,
       "value": "#f8fbff",
       "text": "color: #f8fbff;"
     },
     {
       "file": "apps/web/src/styles/auth.css",
-      "line": 439,
+      "line": 459,
       "value": "#f8fbff",
       "text": "color: #f8fbff;"
     },
     {
       "file": "apps/web/src/styles/auth.css",
-      "line": 734,
+      "line": 754,
       "value": "#f8fbff",
       "text": "color: #f8fbff;"
     },
     {
       "file": "apps/web/src/styles/auth.css",
-      "line": 832,
+      "line": 852,
       "value": "#0369a1",
       "text": "color: #0369a1;"
     },
     {
       "file": "apps/web/src/styles/auth.css",
-      "line": 921,
+      "line": 941,
       "value": "#e11d48",
       "text": "background: linear-gradient(90deg, #e11d48, #fb7185);"
     },
     {
       "file": "apps/web/src/styles/auth.css",
-      "line": 921,
+      "line": 941,
       "value": "#fb7185",
       "text": "background: linear-gradient(90deg, #e11d48, #fb7185);"
     },
     {
       "file": "apps/web/src/styles/auth.css",
-      "line": 925,
+      "line": 945,
       "value": "#fb7185",
       "text": "background: linear-gradient(90deg, var(--apple-red-text), #fb7185);"
     },
     {
       "file": "apps/web/src/styles/auth.css",
-      "line": 930,
+      "line": 950,
       "value": "#14b8a6",
       "text": "background: linear-gradient(90deg, #14b8a6, #2dd4bf);"
     },
     {
       "file": "apps/web/src/styles/auth.css",
-      "line": 930,
+      "line": 950,
       "value": "#2dd4bf",
       "text": "background: linear-gradient(90deg, #14b8a6, #2dd4bf);"
     },
@@ -753,19 +753,19 @@
     },
     {
       "file": "apps/web/src/styles/operations-apple.css",
-      "line": 368,
+      "line": 364,
       "value": "#fff8f7",
       "text": "background: #fff8f7;"
     },
     {
       "file": "apps/web/src/styles/operations-apple.css",
-      "line": 373,
+      "line": 369,
       "value": "#fffbf2",
       "text": "background: #fffbf2;"
     },
     {
       "file": "apps/web/src/styles/operations-apple.css",
-      "line": 432,
+      "line": 423,
       "value": "#f7faff",
       "text": "background: #f7faff;"
     },

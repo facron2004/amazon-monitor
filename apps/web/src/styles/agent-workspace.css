@@ -165,3 +165,29 @@
   .agent-composer__scope { grid-template-columns: 1fr 1fr; }
   .agent-composer__scope :deep(.el-button) { width: 100%; }
 }
+
+/* The ledger column shares one 18px gutter with its header, so every
+   block inside lines up instead of hugging the panel border. */
+.agent-cockpit__evidence > .agent-trace { padding-inline: 18px; }
+.agent-cockpit__evidence > .agent-proposals {
+  border-top: 0;
+  padding-inline: 18px;
+}
+.agent-cockpit__evidence > .agent-evidence-detail {
+  border-bottom: 1px solid var(--border-color);
+  padding: 12px 18px;
+}
+.agent-cockpit__evidence > .agent-evidence-detail h4 {
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 8px 0 4px;
+}
+.agent-cockpit__evidence > .agent-evidence-detail p {
+  color: var(--text-secondary);
+  line-height: 1.55;
+  margin: 4px 0;
+}
+.agent-cockpit__evidence > .agent-evidence-detail small {
+  color: var(--text-muted);
+  margin-top: 6px;
+}

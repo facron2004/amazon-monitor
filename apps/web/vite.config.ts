@@ -27,14 +27,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [vue(), ElementPlus()],
     build: {
-      chunkSizeWarningLimit: 700,
-      rollupOptions: {
-        output: {
-          manualChunks(id) {
-            return id.includes("node_modules/echarts") ? "echarts" : undefined;
-          }
-        }
-      }
+      chunkSizeWarningLimit: 700
     },
     server: {
       host: "127.0.0.1",

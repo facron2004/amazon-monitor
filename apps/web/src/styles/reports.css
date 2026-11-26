@@ -58,6 +58,32 @@
   min-width: 0;
 }
 
+/*
+ * 侧栏卡片（品牌信号 / 复盘队列 / 复盘结果）的列宽是固定值，合计
+ * 434–524px，而卡片内容区只有 326px。Element Plus 会把表头和表体放进
+ * 两个独立 wrapper，列宽溢出时表头被裁掉且没有滚动条 —— 末尾的
+ * 「策略标签」「状态」「下一步」「备注」列永久不可见。
+ *
+ * 修法：让 .el-table 自身保持列宽总和（min-width），由卡片内容区
+ * 承担横向滚动。这样表头与表体宽度一致、不再被裁，同时表体的
+ * 固定高度纵向滚动不受影响。
+ */
+.report-side :deep(.el-card__body) {
+  overflow-x: auto;
+}
+
+.report-side :deep(.brand-table) {
+  min-width: 434px;
+}
+
+.report-side :deep(.review-queue-card .el-table) {
+  min-width: 524px;
+}
+
+.report-side :deep(.review-outcome-card .el-table) {
+  min-width: 514px;
+}
+
 @media (max-width: 1040px) {
   .report-grid {
     flex: 0 0 auto;

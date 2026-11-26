@@ -87,31 +87,32 @@ function shareChangeType(value: number | null): "success" | "danger" | "info" {
       </section>
     </div>
 
-    <ElTable :data="rows" row-key="brand" size="small">
-      <ElTableColumn label="品牌" min-width="150">
-        <template #default="scope">
-          <div class="brand-cell">
-            <strong>{{ scope.row.brand }}</strong>
-            <small>{{ scope.row.eventCount }} 条打开事件</small>
-          </div>
-        </template>
-      </ElTableColumn>
-      <ElTableColumn label="打开分" min-width="160">
-        <template #default="scope">
-          <div class="pressure-cell">
-            <ElProgress :percentage="pressurePercent(scope.row.value)" :show-text="false" />
-            <strong>{{ scope.row.value }}</strong>
-          </div>
-        </template>
-      </ElTableColumn>
-      <ElTableColumn label="P0" width="72" align="center">
-        <template #default="scope">
-          <ElTag :type="scope.row.p0Count > 0 ? 'danger' : 'info'" effect="light" round>
-            {{ scope.row.p0Count }}
-          </ElTag>
-        </template>
-      </ElTableColumn>
-      <ElTableColumn label="矩阵方向" min-width="180">
+    <div class="brand-pressure-scroll">
+      <ElTable :data="rows" row-key="brand" size="small">
+        <ElTableColumn label="品牌" min-width="150">
+          <template #default="scope">
+            <div class="brand-cell">
+              <strong>{{ scope.row.brand }}</strong>
+              <small>{{ scope.row.eventCount }} 条打开事件</small>
+            </div>
+          </template>
+        </ElTableColumn>
+        <ElTableColumn label="打开分" min-width="160">
+          <template #default="scope">
+            <div class="pressure-cell">
+              <ElProgress :percentage="pressurePercent(scope.row.value)" :show-text="false" />
+              <strong>{{ scope.row.value }}</strong>
+            </div>
+          </template>
+        </ElTableColumn>
+        <ElTableColumn label="P0" width="72" align="center">
+          <template #default="scope">
+            <ElTag :type="scope.row.p0Count > 0 ? 'danger' : 'info'" effect="light" round>
+              {{ scope.row.p0Count }}
+            </ElTag>
+          </template>
+        </ElTableColumn>
+        <ElTableColumn label="矩阵方向" min-width="180">
         <template #default="scope">
           <div class="matrix-cell">
             <div>
@@ -147,6 +148,7 @@ function shareChangeType(value: number | null): "success" | "danger" | "info" {
         </template>
       </ElTableColumn>
     </ElTable>
+    </div>
   </section>
 </template>
 
@@ -156,6 +158,24 @@ function shareChangeType(value: number | null): "success" | "danger" | "info" {
   display: grid;
   gap: 10px;
   padding-top: 12px;
+}
+
+/*
+ * 品牌压力表的列宽合计 910px，但图表面板内容区只有 656px。
+ * Element Plus 的表头/表体是两个独立 wrapper，列宽溢出时表头被裁掉
+ * 且没有滚动条，「矩阵方向」「最高信号」等列永久不可见。
+ * 让表格保持列宽总和，由本容器承担横向滚动，表头表体即保持一致。
+ */
+.brand-pressure-flow :deep(.el-table) {
+  min-width: 910px;
+}
+
+.brand-pressure-flow :deep(.el-table__inner-wrapper) {
+  overflow-x: visible;
+}
+
+.brand-pressure-scroll {
+  overflow-x: auto;
 }
 
 .brand-pressure-flow > header {

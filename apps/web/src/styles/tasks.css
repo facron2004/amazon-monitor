@@ -295,6 +295,9 @@
 .task-board-column__list {
   display: grid;
   gap: var(--space-2);
+  /* 网格轨道按列宽收敛，避免卡片被 nowrap 子元素撑破 */
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
 }
 
 .task-card {
@@ -304,8 +307,14 @@
   box-shadow: var(--shadow-sm);
   display: grid;
   gap: var(--space-1);
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   padding: var(--density-cell-pad-y) var(--density-cell-pad-x);
+}
+
+/* 卡片内的所有直接子元素都必须能在列宽内收缩 */
+.task-card > * {
+  min-width: 0;
 }
 
 .task-card:hover {
@@ -341,6 +350,16 @@
   min-height: var(--density-icon-button-h);
   padding: 0;
   text-align: left;
+  /*
+   * 标题是 <button>，会继承 base.css 的 white-space: nowrap。
+   * 长标题（如「复核该核心竞品的价格、Coupon/Deal 和 Review 节奏…」）
+   * 因此不换行、把卡片撑宽 153px 并压到右侧列上。这里复位换行，
+   * 同时允许在窄列里正常收缩。
+   */
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  justify-content: flex-start;
 }
 
 .task-card__title:hover {

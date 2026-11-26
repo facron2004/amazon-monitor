@@ -55,6 +55,9 @@ npm run verify:web-tokens # 硬编码色值闸门（禁止新增绕过设计令�
 - **密度尺度**：表格行高 `--density-row-h: 28px`（带图行 44px）、单元格 `6px 10px`、面板 `12px 14px`、页面 `14px 16px`、按钮 26px、输入框 28px、圆角只留 4 级（6/8/10/12）
 - **密度原语类**：`.ap-page` / `.ap-toolbar` / `.ap-kpi-strip` / `.ap-panel` / `.ap-table` / `.ap-cell--num` / `.ap-cell--stack` / `.ap-pill` / `.ap-empty`
 - **Element Plus**：不替换组件库，只调 `--el-*` 变量 + `html .el-*` 覆盖层（EP 样式按需注入，晚于皮肤层，必须用 `html` 前缀提特异性）
+- **焦点环归属（单环原则）**：焦点环只能有一层。按钮 / 链接用全局 `:focus-visible` 的 2px outline；表单域自带光环（`base.css` 的 `input:focus` 柔光环、EP 的 `.el-input__wrapper.is-focus` / `.el-select__wrapper.is-focused`），因此全局 outline 必须在 `input/select/textarea` 上被豁免，EP 内层 `.el-input__inner` / `.el-select__input` 的 `input:focus` 光环也要清掉 —— 否则聚焦态会变成"双层蓝框"
+- **自动填充底色**：Chrome 会给已保存凭据的输入框刷一层浅蓝底色（`autofill` UA 样式），在透明输入框上看起来像"多了一层框"。用 `input:-webkit-autofill` 的 `-webkit-box-shadow: 0 0 0 1000px <表面色> inset` 覆盖（inset 绘制在 background 之上），并用 `-webkit-text-fill-color` 锁定文字色；登录表单在 `auth.css` 里按聚焦态分别取 `--apple-canvas-sunken` / `#ffffff`
+- **异步视图加载失败**：视图用 `defineAsyncComponent` 按需加载，失败面板由 `apps/web/src/utils/asyncViewRetry.ts` 的重试策略驱动 —— **第一次失败给重试，第二次失败撤掉重试改走整页刷新**。开发服务器 HMR / 依赖重优化会让模块 URL 失效，重试同一个 URL 永远救不回来，只能整页刷新重建模块图
 - **禁用**：`td` / `th` 上不要设 `overflow: hidden`（会裁掉 EP tooltip），改用 `text-overflow: ellipsis`
 - **闸门**：`npm run verify:web-tokens` 拦截新增硬编码色值；`npm run audit:web-visual` 校验表格溢出 / 对比度 / 密度预算
 

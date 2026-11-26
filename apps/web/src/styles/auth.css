@@ -238,7 +238,7 @@
 .auth-input-wrap:focus-within {
   border-color: var(--apple-blue);
   background: #ffffff;
-  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.14);
+  box-shadow: 0 0 0 4px var(--apple-blue-tint-strong);
 }
 
 .auth-input {
@@ -253,6 +253,26 @@
 .auth-input:focus {
   border-color: transparent;
   box-shadow: none;
+}
+
+/*
+ * Chrome paints its own autofill highlight (a light-blue block) on saved
+ * credentials. It reads as a second box inside the field, so the fill is
+ * replaced with the field's own surface colour and the text colour is
+ * pinned to the token instead of Chrome's autofill text colour.
+ */
+.auth-input:-webkit-autofill,
+.auth-input:-webkit-autofill:hover {
+  -webkit-text-fill-color: var(--text-primary);
+  -webkit-box-shadow: 0 0 0 1000px var(--apple-canvas-sunken) inset;
+  transition: background-color 600000s 0s;
+}
+
+.auth-input-wrap:focus-within .auth-input:-webkit-autofill,
+.auth-input-wrap:focus-within .auth-input:-webkit-autofill:hover,
+.auth-input-wrap:focus-within .auth-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--text-primary);
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
 }
 
 .auth-error-msg {

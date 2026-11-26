@@ -64,6 +64,9 @@ const emit = defineEmits<{
 .action-center-head__id {
   align-items: baseline;
   display: flex;
+  /* 标题是 nowrap 文案，必须按内容宽度占位；否则会被压缩后
+     溢出到右侧的 meta 文本上（两者叠字）。 */
+  flex: 0 0 auto;
   gap: 8px;
   min-width: 0;
   order: 1;

@@ -255,10 +255,6 @@
   padding: 24px 28px 32px;
 }
 
-.overview-shell {
-  gap: 20px;
-}
-
 .overview-hero.panel {
   min-height: 94px;
   gap: 24px;
@@ -371,11 +367,6 @@
 .overview-operations__primary-grid .operations-metric--attention,
 .overview-operations__secondary-grid .operations-metric--attention {
   background: #fffbf2;
-}
-
-.overview-command-grid {
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 0.32fr);
-  gap: 20px;
 }
 
 .top-actions-panel,

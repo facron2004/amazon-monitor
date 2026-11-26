@@ -369,7 +369,14 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
   min-width: 0;
 }
 
+/*
+ * ASIN + 促销标签 + 新品徽章挤在同一行，列宽只有 111px。
+ * strong 必须可收缩（flex: 1 1 auto + min-width: 0），
+ * 标签也必须允许收缩，否则三者相加会撑破单元格并压到相邻列。
+ */
 .bsr-product-head strong {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
   color: var(--text-primary);
   font-size: 11.5px;
@@ -379,10 +386,11 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
 }
 
 .bsr-product-head .promo-inline {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   margin-top: 0;
   font-size: 10px;
   font-weight: 700;
+  min-width: 0;
 }
 
 .bsr-new-badge {
@@ -392,6 +400,7 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
   background: var(--apple-orange-tint);
   color: var(--apple-orange-text);
   font-size: 10px;
+  white-space: nowrap;
 }
 
 .bsr-board-scroll .product-cell .bsr-product-title {

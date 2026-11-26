@@ -55,6 +55,19 @@ body {
   outline-offset: 2px;
 }
 
+/*
+ * Form fields already carry a focus ring of their own: the soft
+ * box-shadow ring on `input:focus` below, or the Element Plus wrapper ring
+ * in the skin layer. The generic outline above would stack a second, much
+ * harder ring on top of it and turn every focused field into a double blue
+ * box. Fields keep exactly one ring.
+ */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+}
+
 /* ------------------------------------------------------------------
    Scrollbars - thin, overlay-like, unobtrusive
    ------------------------------------------------------------------ */
@@ -182,6 +195,27 @@ select:disabled,
 textarea:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+/*
+ * Chrome paints its own light-blue block on autofilled fields, which reads
+ * as a second box inside the field. The fill is replaced with the field's
+ * own surface colour and the text colour is pinned to the token instead of
+ * Chrome's autofill text colour. The focus ring is repeated because the
+ * inset fill replaces the whole box-shadow of an autofilled field.
+ */
+input:-webkit-autofill,
+input:-webkit-autofill:hover {
+  -webkit-text-fill-color: var(--text-primary);
+  -webkit-box-shadow: 0 0 0 1000px var(--bg-surface) inset;
+  transition: background-color 600000s 0s;
+}
+
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--text-primary);
+  -webkit-box-shadow:
+    0 0 0 3.5px var(--apple-blue-tint-strong),
+    0 0 0 1000px var(--bg-surface) inset;
 }
 
 /* ------------------------------------------------------------------

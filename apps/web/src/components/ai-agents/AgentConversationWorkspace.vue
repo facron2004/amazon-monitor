@@ -281,7 +281,7 @@ onMounted(() => {
       </header>
       <AgentRuntimeMetrics />
       <ReviewEvidenceWorkbench />
-      <section v-if="selectedEvidence || evidenceLoading || evidenceError" aria-label="引用原文">
+      <section v-if="selectedEvidence || evidenceLoading || evidenceError" class="agent-evidence-detail" aria-label="引用原文">
         <ElButton text size="small" @click="store.closeEvidence()">关闭原文</ElButton>
         <p v-if="evidenceLoading">正在读取本次运行归档…</p>
         <p v-else-if="evidenceError" role="alert">{{ evidenceError }}</p>

@@ -136,6 +136,26 @@ function timeoutError(): Error {
   return error;
 }
 
+/**
+ * Wraps a non-2xx response into an Error that carries the HTTP status, so
+ * callers can treat specific codes (e.g. 404 on delete = already gone)
+ * differently from a real failure instead of matching on message text.
+ */
+function responseError(message: string, status: number): Error {
+  const error = new Error(message) as Error & { status: number };
+  error.status = status;
+  return error;
+}
+
+/** Returns the HTTP status behind a failed request, or null for transport / timeout errors. */
+export function requestErrorStatus(error: unknown): number | null {
+  if (error instanceof Error) {
+    const status = (error as Error & { status?: unknown }).status;
+    if (typeof status === "number") return status;
+  }
+  return null;
+}
+
 function normalizeTransportError(error: unknown, timedOut: boolean): never {
   if (timedOut && isAbortError(error)) throw timeoutError();
   if (isAbortError(error)) throw error;
@@ -194,7 +214,7 @@ export async function request<T>(path: string, init?: RequestOptions): Promise<T
         if (response.status === 401) {
           notifyUnauthorized();
         }
-        throw new Error(await readResponseErrorMessage(response));
+        throw responseError(await readResponseErrorMessage(response), response.status);
       }
 
       if (response.status === 204) {

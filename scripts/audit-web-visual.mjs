@@ -18,6 +18,7 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,9 +76,26 @@ export function parseArgs(argv) {
   return parsed;
 }
 
+/**
+ * Ask the OS for a free loopback port. A hardcoded port breaks as soon as
+ * anything else on the machine holds it — on Windows even an unrelated
+ * outbound connection can keep the local port from being bound (EACCES).
+ */
+export function findFreePort() {
+  return new Promise((resolvePort, reject) => {
+    const probe = createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      const freePort = typeof address === "object" && address ? address.port : 0;
+      probe.close(() => resolvePort(freePort));
+    });
+  });
+}
+
 const args = parseArgs(process.argv.slice(2));
 const dbPath = resolve(repoRoot, args.db ?? "data/amazon-monitor.sqlite");
-const port = Number(args.port ?? 4187);
+const port = Number(args.port ?? await findFreePort());
 const origin = "http://127.0.0.1:" + port;
 const viewport = { width: 1600, height: 1000 };
 

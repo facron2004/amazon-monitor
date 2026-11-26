@@ -251,6 +251,11 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
   padding: 2px 0 0 2px;
 }
 
+/*
+ * 这是 <button>，会继承 base.css 的 white-space: nowrap。
+ * nowrap 会让下面的 -webkit-line-clamp 完全失效（不换行就没有第二行），
+ * 长文案因此横向溢出 1400px 并被裁掉。这里复位换行，让 clamp 生效。
+ */
 .signal-flow-item {
   background: var(--apple-canvas-raised);
   border: 1px solid var(--apple-separator);
@@ -259,10 +264,17 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
   display: grid;
   font: inherit;
   gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
   min-width: 0;
   padding: 10px 12px;
   text-align: left;
+  white-space: normal;
   width: 100%;
+}
+
+.signal-flow-item > * {
+  min-width: 0;
 }
 
 .signal-flow-item:hover {

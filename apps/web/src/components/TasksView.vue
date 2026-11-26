@@ -11,6 +11,7 @@ import TaskSopDialog from "./tasks/TaskSopDialog.vue";
 import TaskTeamPerformancePanel from "./tasks/TaskTeamPerformancePanel.vue";
 import TaskWorkspaceHeader from "./tasks/TaskWorkspaceHeader.vue";
 import { useTaskWorkspace } from "../composables/useTaskWorkspace.js";
+import "../styles/tasks.css";
 
 const workspace = useTaskWorkspace();
 </script>

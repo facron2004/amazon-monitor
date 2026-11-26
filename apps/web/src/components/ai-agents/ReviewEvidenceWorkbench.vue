@@ -90,9 +90,22 @@ const freshnessNames = { fresh: "新鲜", stale: "陈旧", unknown: "未知" };
 </template>
 
 <style scoped>
-.review-workbench { border-block: 1px solid var(--border-color); padding: 12px 0; font-size: 12px; }
+.review-workbench {
+  border-bottom: 1px solid var(--border-color);
+  font-size: 12px;
+  padding: 0 18px 14px;
+}
 summary { cursor: pointer; }
-label { display: grid; gap: 4px; margin: 8px 0; }
+.review-workbench > summary {
+  color: var(--apple-label);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  padding: 12px 0;
+}
+.review-workbench > summary::marker { color: var(--apple-label-tertiary); font-size: 10px; }
+.review-workbench > p { color: var(--apple-label-secondary); margin: 0 0 4px; }
+label { display: grid; gap: 5px; margin: 10px 0; }
 input, textarea, select { box-sizing: border-box; width: 100%; padding: 6px; color: inherit; background: transparent; border: 1px solid var(--border-color); border-radius: 4px; }
 button { margin: 6px 4px 6px 0; cursor: pointer; }
 article { padding-block: 10px; border-top: 1px solid var(--border-color); }

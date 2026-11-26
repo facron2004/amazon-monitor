@@ -27,7 +27,7 @@ const annotation: ReviewIssueAnnotation = { id: 1, orgId: 1, documentId: 1, docu
     reviewedAt: "2026-11-01", rating: 1, title: "", content: "My countertop is wet.", sourceType: "synthetic", sourceReference: "synthetic-unit-test",
     authorizationReference: null, importedAt: "2026-11-05T00:00:00.000Z", contentHash: "a".repeat(64) } };
 
-beforeEach(() => { vi.restoreAllMocks(); setActivePinia(createPinia()); });
+beforeEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); setActivePinia(createPinia()); });
 describe("VOC evidence workbench state", () => {
   it("passes explicit scope/comparison/rating and invalidates results when imported text changes", async () => {
     const docs = useReviewDocumentsStore(); docs.from = "2026-10-30"; docs.to = "2026-11-05";
@@ -65,6 +65,10 @@ describe("VOC evidence workbench state", () => {
     expect(store.saveMessage).toContain("重新分析");
   });
   it("keeps save/analysis errors visible and validates incomplete comparison windows locally", async () => {
+    // Pin "today": the 7-day current window is derived from the wall clock, so a
+    // fixed comparison date only overlaps it on some days of the year.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-21T00:00:00.000Z"));
     const store = useReviewInsightsStore();
     store.comparisonFrom = "2026-10-23";
     const analyze = vi.spyOn(reviewInsightsApi, "analyze");

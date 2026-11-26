@@ -303,6 +303,31 @@ function statDeltaText(
   min-width: 0;
   padding: 4px 8px;
   text-align: left;
+  /*
+   * 这是 <button>，会继承 base.css 的 white-space: nowrap。
+   * 长品牌名（如「Popcan Julio (Author) Format: Paperback」）
+   * 因此不换行、撑出侧栏并压到相邻内容上。这里复位换行。
+   */
+  white-space: normal;
+  overflow: hidden;
+}
+
+/* 品牌名过长时省略，而不是把行撑破 */
+.competitor-insight-top-main > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.competitor-insight-top-main strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.competitor-insight-top-main svg {
+  flex: 0 0 auto;
 }
 
 .competitor-insight-top-main span {

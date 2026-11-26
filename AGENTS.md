@@ -7,7 +7,7 @@
 - **名称**：Amazon 关键词竞品价格与排名监控系统
 - **Monorepo**：npm workspaces — `packages/shared`、`apps/api`、`apps/web`
 - **技术栈**：Node 22.12+ / Vue 3 + Vite + Pinia / Express 4 / Playwright / node:sqlite
-- **测试**：Vitest 4.x — 35 个文件，333 个用例
+- **测试**：Vitest 4.x — 264 个文件，1603 个用例
 - **类型检查**：`npx tsc --noEmit`（api）、`npx vue-tsc --noEmit`（web）
 
 ## 编码标准
@@ -121,7 +121,6 @@ npx vitest run --silent                   # 全量测试
 - node:sqlite 实验性 API — 需要 `--no-warnings` 抑制警告
 - SQLite OFFSET 需要 LIMIT — 使用 `LIMIT -1 OFFSET n` 处理无 limit 场景
 - Playwright 和 node-cron 仅在 `apps/api/package.json` 声明（已从 root 去重）
-- 解析器中 `parseRating` 对日文格式 `"5つ星のうち4.3"` 返回 5（匹配首个数字），已知行为
 
 ## 审计报告
 

@@ -928,6 +928,16 @@ html .el-textarea__inner:focus {
   box-shadow: 0 0 0 1px var(--apple-blue) inset, 0 0 0 3.5px rgba(0, 113, 227, 0.14);
 }
 
+/*
+ * The wrapper owns the focus ring (see .is-focus above). The bare input
+ * rule would add a second ring around the text area itself and turn the
+ * control into a double box.
+ */
+html .el-input__inner:focus,
+html .el-select__input:focus {
+  box-shadow: none;
+}
+
 html .el-select-dropdown__item {
   height: var(--density-control-h);
   line-height: var(--density-control-h);
@@ -1304,6 +1314,15 @@ html .el-notification {
 .shell :is(button, a, input, select, textarea):focus-visible {
   outline: 2px solid var(--apple-blue);
   outline-offset: 2px;
+}
+
+/*
+ * Fields own their focus ring — the skin layer gives Element Plus wrappers
+ * a ring and the base layer gives native fields one. Keeping the generic
+ * outline on top of those would double the ring on every focused field.
+ */
+.shell :is(input, select, textarea):focus-visible {
+  outline: none;
 }
 
 .spinning {
