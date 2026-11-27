@@ -156,6 +156,80 @@ describe("desktop security", () => {
     expect(await resolveExternalUrl("javascript:alert(1)", "http://127.0.0.1:43210")).toBe(null);
   });
 
+  it("follows a renderer redirect handoff to the external target", async () => {
+    const fetchMock = vi.fn(async () => ({
+      headers: new Headers({ location: "https://www.amazon.com/dp/B000000000" }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      expect(await resolveExternalUrl(
+        "http://127.0.0.1:43210/open?asin=B000000000",
+        "http://127.0.0.1:43210",
+      )).toBe("https://www.amazon.com/dp/B000000000");
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("never opens a renderer URL that is not a redirect handoff", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      expect(await resolveExternalUrl(
+        "http://127.0.0.1:43210/dashboard",
+        "http://127.0.0.1:43210",
+      )).toBe(null);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("bounds a redirect loop instead of recursing forever", async () => {
+    const fetchMock = vi.fn(async () => ({
+      headers: new Headers({ location: "http://127.0.0.1:43210/open?loop=1" }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      expect(await resolveExternalUrl(
+        "http://127.0.0.1:43210/open?loop=1",
+        "http://127.0.0.1:43210",
+      )).toBe(null);
+      expect(fetchMock).toHaveBeenCalledTimes(5);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("refuses a redirect handoff that points at a non-HTTP protocol", async () => {
+    const fetchMock = vi.fn(async () => ({
+      headers: new Headers({ location: "file:///C:/secret.txt" }),
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      expect(await resolveExternalUrl(
+        "http://127.0.0.1:43210/link?target=local",
+        "http://127.0.0.1:43210",
+      )).toBe(null);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("returns null when the handoff response carries no location", async () => {
+    const fetchMock = vi.fn(async () => ({ headers: new Headers() }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      expect(await resolveExternalUrl(
+        "http://127.0.0.1:43210/open",
+        "http://127.0.0.1:43210",
+      )).toBe(null);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("encrypts the API key and never stores plaintext", async () => {
     const root = temporaryDirectory();
     const encryptedPath = join(root, "secret.bin");

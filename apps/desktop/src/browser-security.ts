@@ -28,31 +28,32 @@ export function isTrustedRendererUrl(url: string, productionOrigin: string): boo
   }
 }
 
+/** Redirect chains are bounded so a loop cannot spin forever or flood fetch. */
+const MAX_EXTERNAL_REDIRECT_HOPS = 5;
+
 export async function resolveExternalUrl(
   url: string,
   rendererOrigin: string,
 ): Promise<string | null> {
-  try {
-    const candidate = new URL(url);
-    if (candidate.origin === rendererOrigin) {
-      if (candidate.pathname.includes("/open") || candidate.pathname.includes("/link")) {
-        try {
-          const response = await fetch(url, { redirect: "manual" });
-          const location = response.headers.get("location");
-          if (location) {
-            return resolveExternalUrl(location, rendererOrigin);
-          }
-        } catch {
-          // Ignore fetch error
-        }
+  let current = url;
+  for (let hop = 0; hop < MAX_EXTERNAL_REDIRECT_HOPS; hop += 1) {
+    try {
+      const candidate = new URL(current);
+      if (candidate.origin !== rendererOrigin) {
+        return candidate.protocol === "http:" || candidate.protocol === "https:"
+          ? candidate.href
+          : null;
       }
+      if (!candidate.pathname.includes("/open") && !candidate.pathname.includes("/link")) {
+        return null;
+      }
+      const response = await fetch(current, { redirect: "manual" });
+      const location = response.headers.get("location");
+      if (!location) return null;
+      current = location;
+    } catch {
       return null;
     }
-    if (candidate.protocol === "http:" || candidate.protocol === "https:") {
-      return candidate.href;
-    }
-  } catch {
-    return null;
   }
   return null;
 }

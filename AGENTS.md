@@ -7,7 +7,7 @@
 - **名称**：Amazon 关键词竞品价格与排名监控系统
 - **Monorepo**：npm workspaces — `packages/shared`、`apps/api`、`apps/web`
 - **技术栈**：Node 22.12+ / Vue 3 + Vite + Pinia / Express 4 / Playwright / node:sqlite
-- **测试**：Vitest 4.x — 264 个文件，1603 个用例
+- **测试**：Vitest 4.x — 264 个文件，1608 个用例
 - **类型检查**：`npx tsc --noEmit`（api）、`npx vue-tsc --noEmit`（web）
 
 ## 编码标准

@@ -23,7 +23,7 @@
 ## 关键结论
 
 - **未发现 P0 级问题**（无安全漏洞、无数据丢失风险、无鉴权绕过）。
-- 发现 **1 项 P1**（首屏 CSS 超预算，已修复）、**3 项 P2**、**2 项 P3**。
+- 发现 **1 项 P1**、**4 项 P2**、**2 项 P3**；P1、全部 P2、P3-1 及 P3-2 的死样式部分均已修复并验证。
 - 上一轮 46 项审计发现确认已全部修复，本次未重复报告。
 
 ### 实测确认的优点（应予保留）
@@ -40,6 +40,8 @@
 | 日文评分解析 | 实测 `parseRating("5つ星のうち4.3")` → **4.3**（旧文档所述的返回 5 已不成立） |
 | 索引覆盖 | 240 个索引；热点查询走索引扫描；freelist 比率 0.0003 |
 | 运行时修剪 | `store/runtime-pruner.ts` 对队列终态行/任务日志/心跳做有界保留 |
+| Worker 队列 | `queue-store.ts:155-207` BEGIN IMMEDIATE + NOT EXISTS 去重 + 条件 UPDATE 竞态检查 + ROLLBACK；`worker.ts:202` 租约过期回收定时器 |
+| Desktop 壳层 | `browser-security.ts:3-11` contextIsolation/sandbox/webSecurity 全开、nodeIntegration 关闭，`desktop.test.ts:125` 有断言；权限请求一律拒绝（`main.ts:177`） |
 
 ## 改进项
 
@@ -97,6 +99,18 @@
   `display:flex`、`padding:0` 等结构属性保持不变。令牌闸门 `--update` 重新对齐行号后恢复绿灯
   （色值总数仍为 170，无新增债务）。
 
+**P2-4：Desktop 外部 URL 重定向递归无跳数上限，且该分支零测试** ✅ 已修复
+- 文件：`apps/desktop/src/browser-security.ts:31-58`（原实现）
+- 问题：`resolveExternalUrl` 在处理 renderer 的 `/open`、`/link` 跳转时自递归
+  （原第 43 行 `return resolveExternalUrl(location, rendererOrigin)`），没有跳数上限。
+  重定向环会持续递归并每跳发起一次 `fetch`，直到栈溢出被 catch 吞掉——期间已产生大量请求。
+  协议白名单本身是正确的（仅放行 http/https，阻断 `file:`、`javascript:`），
+  但现有 4 个用例只覆盖协议白名单，**重定向分支完全没有测试**。
+- 修复：改为最多 5 跳的有界循环，保留原有全部语义（同源非跳转路径返回 null、
+  外部 http/https 返回 href、其他协议返回 null、fetch 异常返回 null）。
+- 验证：新增 5 个用例覆盖正常跳转、非跳转同源 URL 不触发 fetch、重定向环恰好 5 次后返回 null、
+  跳转到 `file:` 被拒、无 location 头返回 null。desktop 套件 37 → **42 用例全通过**，`tsc --noEmit` 零错误。
+
 ### P3 — 低（择机修复）
 
 **P3-1：AGENTS.md 存在过期事实** ✅ 已修复
@@ -105,20 +119,29 @@
   已有回归测试）；测试规模仍写"35 个文件，333 个用例"，实际为 264 文件 / 1603 用例。
 - 修复：删除过期的 parseRating 限制条目；测试规模更新为实测数字。
 
-**P3-2：设计令牌债务与疑似死样式** ⬜ 待修复
-- 文件：`scripts/web-token-baseline.json`（170 处硬编码色值已基线化）、`apps/web/src/styles/auth.css`
-- 问题：令牌闸门当前通过（无新增硬编码色值），但存量 170 处仍在基线中；
-  `auth.css` 22,493 字节含 104 个类，其中约 71 个在源码中无字面引用。
-- 建议：死样式需先排除动态类名拼接再清理，避免误删；色值按视图分批迁移到 `var(--apple-*)`。
+**P3-2：设计令牌债务与死样式** ✅ 死样式已清理 / ⬜ 存量色值待迁移
+- 文件：`apps/web/src/styles/auth.css`、`scripts/web-token-baseline.json`
+- 问题：`auth.css` 22,493 字节中混入了大量与登录无关的旧设计遗留规则
+  （`intel-story-*`、`focus-queue-*`、`signal-feed-*`、`brand-pressure-*` 等），
+  全仓库 1,116 个源文件中无任何引用；另有 170 处硬编码色值存量基线。
+- 关键取证：静态"无引用"判定会误删动态类名。`tone-brand` 等 8 个类虽无字面引用，
+  实际由 `ActionImpactSnapshotPanel.vue:37` 的 `` :class="`tone-${row.tone}`" `` 生成，
+  必须保留。据此从 71 个候选中筛出 63 个真正可删类。
+- 修复：以brace 感知解析逐规则移除「选择器中全部类名均已死」的规则，
+  并强制不变量——每个活类的规则条数在删除前后必须完全相等（41 个活类全部通过）。
+  共移除 7,899 字节，`auth.css` 降至 14,594 字节；硬编码色值 **170 → 169**（真实减少一处）。
+- 验证：登录页 19 个元素的计算样式指纹（display/padding/gap/background/borderRadius/width/color/fontSize）
+  清理前后**逐字段完全一致**；令牌闸门恢复绿灯。
+- 遗留：其余 169 处基线色值需按视图分批迁移到 `var(--apple-*)`，属长期设计债。
 
 ## 修复路线图
 
 | 阶段 | 条目 | 状态 |
 |------|------|------|
 | 阶段 1：P1 | P1-1 | ✅ 已修复并验证 |
-| 阶段 2：P2 | P2-1、P2-2、P2-3 | ✅ 已修复并验证 |
+| 阶段 2：P2 | P2-1、P2-2、P2-3、P2-4 | ✅ 已修复并验证 |
 | 阶段 3：P3 | P3-1 | ✅ 已修复 |
-| 阶段 3：P3 | P3-2 | ⬜ 待修复（存量设计债，需逐视图视觉回归） |
+| 阶段 3：P3 | P3-2 | ✅ 死样式已清理；⬜ 169 处存量色值待长期迁移 |
 
 ## 验证记录
 
@@ -127,12 +150,12 @@
 | `tsc --noEmit`（api） | 通过，零错误 |
 | `vue-tsc --noEmit`（web） | 通过，零错误 |
 | `tsc -p tsconfig.scripts.json` | 通过，零错误 |
-| 全量单测（5 个 workspace） | 264 文件 / 1603 用例通过 |
-| `verify:web-tokens` | 通过，无新增硬编码色值 |
+| 全量单测（5 个 workspace） | 264 文件 / 1608 用例通过 |
+| `verify:web-tokens` | 通过；硬编码色值 170 → 169 |
 | `verify:openapi-routes` | 通过，273 路由 / 278 端点，零缺口 |
 | `verify-web-bundle` | 通过（修复前失败：CSS 168,074 > 163,840） |
 | SQLite 存储健康 | `ok: true`，WAL 模式，freelist 比率 0.0003 |
-| 浏览器运行时 | 样式懒加载 wiring 正确；三个图表运行时渲染正常；唯一控制台错误为未登录时 `/api/auth/me` 的 401（预期） |
+| 浏览器运行时 | 样式懒加载 wiring 正确；三个图表运行时渲染正常；overview 密度令牌在 1036px 与 1440px 下均生效；登录页 19 元素计算样式指纹清理前后全等；唯一控制台错误为未登录时 `/api/auth/me` 的 401（预期） |
 
 ### 验证局限
 
