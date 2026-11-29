@@ -29,7 +29,9 @@
 }
 
 .report-kpi span {
-  color: var(--apple-label-tertiary);
+  /* WCAG: the 12px KPI hint needs 4.5:1; the tertiary token only reaches
+     ~3.6:1 on the white card. */
+  color: var(--apple-label-secondary);
   font-size: 12px;
 }
 

@@ -336,7 +336,10 @@ html:root {
 
   --el-text-color-primary: var(--apple-label);
   --el-text-color-regular: var(--apple-label-secondary);
-  --el-text-color-secondary: var(--apple-label-tertiary);
+  /* WCAG: EP "secondary" text (descriptions, empty states) renders as real
+     reading text at small sizes — it needs the secondary tone, since the
+     tertiary one only reaches ~3.6:1 on white surfaces. */
+  --el-text-color-secondary: var(--apple-label-secondary);
   /* WCAG: placeholder text is real readable text (select placeholder items),
      so it inherits the secondary tone instead of the quaternary that only
      reaches ~2.6:1 on white. Disabled controls are exempt from contrast. */

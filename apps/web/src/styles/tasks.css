@@ -31,7 +31,9 @@
 }
 
 .task-workspace-header__eyebrow {
-  color: var(--apple-label-tertiary);
+  /* WCAG: xs eyebrow text needs 4.5:1; the tertiary token only reaches ~3.3:1
+     on the toolbar canvas. */
+  color: var(--apple-label-secondary);
   font-size: var(--text-2xs);
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -334,7 +336,9 @@
 }
 
 .task-card__header > span {
-  color: var(--apple-label-tertiary);
+  /* WCAG: xs task id needs 4.5:1; the tertiary token only reaches ~3.6:1
+     on the white card. */
+  color: var(--apple-label-secondary);
   font-size: var(--text-2xs);
 }
 
@@ -383,7 +387,9 @@
 
 .task-card__metadata span {
   align-items: center;
-  color: var(--apple-label-tertiary);
+  /* WCAG: xs metadata needs 4.5:1; the tertiary token only reaches ~3.6:1
+     on the white card. */
+  color: var(--apple-label-secondary);
   display: inline-flex;
   font-size: var(--text-2xs);
   gap: 4px;
@@ -414,7 +420,9 @@
 
 .task-board-column__empty {
   align-items: center;
-  color: var(--apple-label-tertiary);
+  /* WCAG: the empty hint needs 4.5:1; the tertiary token only reaches ~3.2:1
+     on the sunken column. */
+  color: var(--apple-label-secondary);
   display: flex;
   font-size: 11px;
   gap: 6px;

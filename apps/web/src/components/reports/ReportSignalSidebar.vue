@@ -71,7 +71,7 @@ function strategyLabel(tag: StrategyTag): string {
             <ElTooltip :content="event.eventTitle" placement="top" :show-after="350">
               <small>{{ event.eventTitle }}</small>
             </ElTooltip>
-            <ElProgress :percentage="Math.min(event.scoreTotal, 100)" :stroke-width="6" :show-text="false" />
+            <ElProgress :percentage="Math.min(event.scoreTotal, 100)" :stroke-width="6" :show-text="false" :aria-label="`${event.brand || event.asin || '未知对象'} 机会分占比`" />
           </div>
         </ElTimelineItem>
       </ElTimeline>
@@ -92,7 +92,7 @@ function strategyLabel(tag: StrategyTag): string {
           <template #default="{ row }">
             <div class="brand-events">
               <strong>{{ row.eventCount }}</strong>
-              <ElProgress :percentage="brandShare(row.eventCount)" :stroke-width="5" :show-text="false" />
+              <ElProgress :percentage="brandShare(row.eventCount)" :stroke-width="5" :show-text="false" :aria-label="`${row.brand} 事件占比`" />
             </div>
           </template>
         </ElTableColumn>
