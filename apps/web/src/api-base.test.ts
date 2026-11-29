@@ -204,4 +204,17 @@ describe("buildRequestUrl", () => {
     expect(unauthorized).toHaveBeenCalledTimes(1);
     expect(unauthorized.mock.calls[0]?.[0]).toMatchObject({ type: "amazon-monitor-unauthorized" });
   });
+
+  it("replaces the raw English 403 body with role-specific Chinese guidance", async () => {
+    const fetchMock = vi.fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ message: "Forbidden: role cannot modify this business domain" }), {
+        status: 403,
+        statusText: "Forbidden"
+      }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(request("/collectors/worker-restart", { method: "POST" })).rejects.toThrow(
+      "当前账号为只读角色，无权执行此操作"
+    );
+  });
 });

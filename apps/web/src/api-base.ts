@@ -99,6 +99,7 @@ function createSessionBoundaryAbortError(): Error {
 
 const NETWORK_ERROR_MESSAGE = "网络连接失败，请检查网络后重试";
 const UNAUTHORIZED_ERROR_MESSAGE = "登录已失效，请重新登录";
+const FORBIDDEN_ERROR_MESSAGE = "当前账号为只读角色，无权执行此操作。如需修改数据，请切换到运营或管理员账号。";
 const TIMEOUT_ERROR_MESSAGE = "请求超时，请稍后重试";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -117,7 +118,10 @@ function looksLikeHtml(value: string): boolean {
 }
 
 async function readResponseErrorMessage(response: Response): Promise<string> {
+  // 401/403 get role-specific Chinese copy: the raw backend message is an
+  // English technical sentence that neither localizes nor explains the fix.
   if (response.status === 401) return UNAUTHORIZED_ERROR_MESSAGE;
+  if (response.status === 403) return FORBIDDEN_ERROR_MESSAGE;
   const text = await response.text().catch(() => "");
   const trimmed = text.trim();
   if (!trimmed || looksLikeHtml(trimmed)) {

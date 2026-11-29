@@ -195,7 +195,9 @@ describe("useNotificationActions delete", () => {
 
     expect(notificationSchedules.value.map((row) => row.id)).toEqual([2]);
     expect(messages.error).toHaveLength(1);
-    expect(messages.error[0]).toContain("notification schedule not found");
+    // 403 is normalized to role-specific guidance by the API layer; the user
+    // never sees the raw server body for permission rejections.
+    expect(messages.error[0]).toContain("当前账号为只读角色");
   });
 });
 
