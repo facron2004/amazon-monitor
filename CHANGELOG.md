@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **侧栏账号区块**：登录用户显示名 + 角色标签 + 退出登录入口（`sessionStore.logout()` 此前无任何 UI 调用，共享工作站无法切换账号）。
+
 ### Fixed
 
 - **采集错误文案净化**：总览新鲜度徽章 / 采集中心失败横幅 / 评论 VOC 状态卡 / 采集任务与日志表的 Playwright 原始错误（含 ANSI 转义符、调用栈、本地截图路径）改为清晰的首因摘要。
