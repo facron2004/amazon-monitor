@@ -125,7 +125,7 @@ export function evaluateInsightEventReview(store: Store, event: InsightEvent, da
 
   return {
     result: "UNCLEAR",
-    reason: buildNote(date, event, { result: "UNCLEAR", reason: "event has neither ASIN nor brand for review comparison" })
+    reason: buildNote(date, event, { result: "UNCLEAR", reason: "事件缺少可对比的 ASIN 或品牌信息" })
   };
 }
 
@@ -151,7 +151,7 @@ function evaluateAsinEvent(
   }
   return {
     result: "UNCLEAR",
-    reason: `unsupported ASIN event type ${event.eventType}`
+    reason: `暂不支持自动复盘的 ASIN 事件类型 ${event.eventType}`
   };
 }
 
@@ -160,47 +160,47 @@ function evaluateRatingDrop(event: InsightEvent, snapshot: BestsellerRankSnapsho
   const after = event.evidence.ratingAfter;
   const current = snapshot.rating;
   if (before == null || after == null || current == null) {
-    return { result: "UNCLEAR", reason: "rating evidence is incomplete on the review snapshot" };
+    return { result: "UNCLEAR", reason: "复盘快照缺少完整的评分证据" };
   }
   if (current >= before) {
-    return { result: "REVERTED", reason: `rating recovered to ${current.toFixed(1)} from event level ${after.toFixed(1)}` };
+    return { result: "REVERTED", reason: `评分已回升至 ${current.toFixed(1)}（事件时 ${after.toFixed(1)}）` };
   }
   if (current <= after) {
-    return { result: "CONTINUING", reason: `rating remains at or below event level ${after.toFixed(1)}` };
+    return { result: "CONTINUING", reason: `评分仍处于或低于事件时的 ${after.toFixed(1)}` };
   }
-  return { result: "CONTINUING", reason: `rating partially recovered to ${current.toFixed(1)} but remains below ${before.toFixed(1)}` };
+  return { result: "CONTINUING", reason: `评分部分回升至 ${current.toFixed(1)}，但仍低于事件前的 ${before.toFixed(1)}` };
 }
 
 function evaluateListingChange(event: InsightEvent, snapshot: BestsellerRankSnapshot): ReviewDecision {
   const fields = event.evidence.listingChangedFields ?? [];
   if (fields.length === 0) {
-    return { result: "UNCLEAR", reason: "Listing change fields are missing from event evidence" };
+    return { result: "UNCLEAR", reason: "事件证据缺少 Listing 变化字段" };
   }
   const matchesAfter = fields.every((field) => field === "title"
     ? normalizeListingText(snapshot.title) === normalizeListingText(event.evidence.titleAfter)
     : canonicalImageUrl(snapshot.imageUrl) === canonicalImageUrl(event.evidence.imageUrlAfter));
   if (matchesAfter) {
-    return { result: "CONTINUING", reason: `Listing change remains active for ${fields.join(", ")}` };
+    return { result: "CONTINUING", reason: `Listing 的 ${fields.join(", ")} 变化仍然生效` };
   }
   const matchesBefore = fields.every((field) => field === "title"
     ? normalizeListingText(snapshot.title) === normalizeListingText(event.evidence.titleBefore)
     : canonicalImageUrl(snapshot.imageUrl) === canonicalImageUrl(event.evidence.imageUrlBefore));
   if (matchesBefore) {
-    return { result: "REVERTED", reason: `Listing reverted to the pre-event ${fields.join(", ")}` };
+    return { result: "REVERTED", reason: `Listing 的 ${fields.join(", ")} 已回退到事件前的状态` };
   }
-  return { result: "UNCLEAR", reason: `Listing changed again after the original ${fields.join(", ")} event` };
+  return { result: "UNCLEAR", reason: `Listing 在事件（${fields.join(", ")}）之后又发生了新的变化` };
 }
 
 function evaluateMissingAsin(event: InsightEvent): ReviewDecision {
   if (dropAsinEventTypes.has(event.eventType)) {
     return {
       result: "CONFIRMED",
-      reason: "ASIN is still absent from the current captured BSR snapshot"
+      reason: "该 ASIN 仍不在当前采集的 BSR 快照中"
     };
   }
   return {
     result: "FAILED",
-    reason: "ASIN is absent from the current captured BSR snapshot"
+    reason: "该 ASIN 已不在当前采集的 BSR 快照中"
   };
 }
 
@@ -214,7 +214,7 @@ function evaluatePositiveAsinEvent(
   if (targetRank !== undefined && currentRank <= targetRank) {
     return {
       result: "CONFIRMED",
-      reason: `current BSR #${currentRank} is still inside Top${targetRank}`
+      reason: `当前 BSR #${currentRank} 仍保持在 Top${targetRank} 内`
     };
   }
 
@@ -222,7 +222,7 @@ function evaluatePositiveAsinEvent(
   if (originalRank !== null && originalRank !== undefined && currentRank <= originalRank) {
     return {
       result: "CONFIRMED",
-      reason: `current BSR #${currentRank} maintained or improved from original #${originalRank}`
+      reason: `当前 BSR #${currentRank} 保持或优于事件时的 #${originalRank}`
     };
   }
 
@@ -237,13 +237,13 @@ function evaluatePositiveAsinEvent(
   if (currentRank <= 100) {
     return {
       result: "CONTINUING",
-      reason: `current BSR #${currentRank} remains in the captured Top100 range`
+      reason: `当前 BSR #${currentRank} 仍在采集到的 Top100 范围内`
     };
   }
 
   return {
     result: "REVERTED",
-    reason: `current BSR #${currentRank} moved outside the original opportunity band`
+    reason: `当前 BSR #${currentRank} 已移出原始机会区间`
   };
 }
 
@@ -251,20 +251,20 @@ function evaluateDropAsinEvent(event: InsightEvent, snapshot: BestsellerRankSnap
   if (event.eventType === "DROPPED_FROM_TOP100") {
     return {
       result: "REVERTED",
-      reason: `ASIN returned to captured BSR at #${snapshot.rank}`
+      reason: `该 ASIN 已重新回到采集的 BSR 榜单 #${snapshot.rank}`
     };
   }
 
   if (event.eventType === "COUPON_REMOVED" && snapshot.couponText) {
     return {
       result: "REVERTED",
-      reason: "coupon is present again on the review snapshot"
+      reason: "复盘快照中 Coupon 再次出现"
     };
   }
   if (event.eventType === "DEAL_REMOVED" && snapshot.dealBadge) {
     return {
       result: "REVERTED",
-      reason: "deal badge is present again on the review snapshot"
+      reason: "复盘快照中 Deal 标识再次出现"
     };
   }
 
@@ -272,7 +272,7 @@ function evaluateDropAsinEvent(event: InsightEvent, snapshot: BestsellerRankSnap
   if (previousRank !== null && previousRank !== undefined && snapshot.rank <= previousRank) {
     return {
       result: "REVERTED",
-      reason: `current BSR #${snapshot.rank} recovered to the pre-event band #${previousRank}`
+      reason: `当前 BSR #${snapshot.rank} 已回升至事件前的 #${previousRank} 区间`
     };
   }
 
@@ -280,13 +280,13 @@ function evaluateDropAsinEvent(event: InsightEvent, snapshot: BestsellerRankSnap
   if (originalRank !== null && originalRank !== undefined && snapshot.rank >= originalRank) {
     return {
       result: "CONFIRMED",
-      reason: `rank drop persisted at BSR #${snapshot.rank}, versus event BSR #${originalRank}`
+      reason: `排名下滑持续：当前 BSR #${snapshot.rank}（事件时 #${originalRank}）`
     };
   }
 
   return {
     result: "CONTINUING",
-    reason: `current BSR #${snapshot.rank} improved, but not enough to confirm recovery`
+    reason: `当前 BSR #${snapshot.rank} 有所改善，但尚不足以确认已恢复`
   };
 }
 
@@ -294,7 +294,7 @@ function evaluateBrandEvent(event: InsightEvent, brand: BrandMatrixSnapshot | nu
   if (!brand) {
     return {
       result: event.eventType === "BRAND_MATRIX_DROP" ? "CONFIRMED" : "FAILED",
-      reason: "brand is absent from the current brand matrix"
+      reason: "该品牌已不在当前品牌矩阵中"
     };
   }
 
@@ -303,18 +303,18 @@ function evaluateBrandEvent(event: InsightEvent, brand: BrandMatrixSnapshot | nu
     if (brand.productCountTop100 >= originalTop100 || brand.rankUpCount > 0 || brand.newEntryCount > 0) {
       return {
         result: "CONFIRMED",
-        reason: `brand matrix still shows ${brand.productCountTop100} Top100 ASINs`
+        reason: `品牌矩阵仍有 ${brand.productCountTop100} 个 Top100 ASIN`
       };
     }
     if (brand.productCountTop100 > 0) {
       return {
         result: "CONTINUING",
-        reason: `brand remains visible with ${brand.productCountTop100} Top100 ASINs`
+        reason: `品牌仍可见，当前 ${brand.productCountTop100} 个 Top100 ASIN`
       };
     }
     return {
       result: "FAILED",
-      reason: "brand surge disappeared from the current brand matrix"
+      reason: "品牌上攻已从当前品牌矩阵中消失"
     };
   }
 
@@ -322,18 +322,18 @@ function evaluateBrandEvent(event: InsightEvent, brand: BrandMatrixSnapshot | nu
     if (brand.productCountTop100 < originalTop100 || brand.droppedCount > 0) {
       return {
         result: "CONFIRMED",
-        reason: `brand matrix weakness persisted with ${brand.productCountTop100} Top100 ASINs`
+        reason: `品牌矩阵疲软持续，当前 ${brand.productCountTop100} 个 Top100 ASIN`
       };
     }
     return {
       result: "REVERTED",
-      reason: `brand recovered to ${brand.productCountTop100} Top100 ASINs`
+      reason: `品牌已恢复至 ${brand.productCountTop100} 个 Top100 ASIN`
     };
   }
 
   return {
     result: brand.productCountTop100 > 0 ? "CONTINUING" : "UNCLEAR",
-    reason: `brand matrix has ${brand.productCountTop100} current Top100 ASINs`
+    reason: `品牌矩阵当前有 ${brand.productCountTop100} 个 Top100 ASIN`
   };
 }
 
@@ -345,18 +345,18 @@ function continuingEvidenceReason(
   const eventPrice = event.evidence.priceAfter ?? null;
   const currentPrice = price?.currentPrice ?? snapshot.currentPrice ?? null;
   if ((event.eventType === "PRICE_DROP" || event.eventType === "PRICE_NEW_LOW") && eventPrice !== null && currentPrice !== null && currentPrice <= eventPrice) {
-    return `price is still at or below event price ${formatMoney(eventPrice)}`;
+    return `价格仍处于或低于事件时的 ${formatMoney(eventPrice)}`;
   }
   if (event.eventType === "COUPON_ADDED" && snapshot.couponText) {
-    return "coupon is still present on the review snapshot";
+    return "复盘快照中 Coupon 仍然存在";
   }
   if (event.eventType === "DEAL_ADDED" && snapshot.dealBadge) {
-    return "deal badge is still present on the review snapshot";
+    return "复盘快照中 Deal 标识仍然存在";
   }
   const reviewCountAfter = event.evidence.reviewCountAfter ?? null;
   const currentReviewCount = snapshot.reviewCount ?? null;
   if (event.eventType === "REVIEW_SPIKE" && currentReviewCount !== null && reviewCountAfter !== null && currentReviewCount >= reviewCountAfter) {
-    return `review count is still at or above event level ${reviewCountAfter}`;
+    return `评论数仍处于或高于事件时的 ${reviewCountAfter}`;
   }
   return null;
 }
@@ -367,21 +367,21 @@ function buildNote(
   decision: ReviewDecision,
   context: { snapshot?: BestsellerRankSnapshot | null; price?: ProductPriceHistory | null; brand?: BrandMatrixSnapshot | null } = {}
 ): string {
-  const target = event.asin ? `ASIN ${event.asin}` : event.brand ? `brand ${event.brand}` : "event target";
+  const target = event.asin ? `ASIN ${event.asin}` : event.brand ? `品牌 ${event.brand}` : "事件对象";
   const details = [
-    `Auto review ${date}: ${decision.result}.`,
-    `${target}; ${decision.reason}.`,
-    `Original BSR ${formatRank(event.evidence.currentRank ?? null)}; current BSR ${formatRank(context.snapshot?.rank ?? null)}.`,
-    context.price ? `Current price ${formatMoney(context.price.currentPrice ?? null)}.` : null,
-    context.brand ? `Brand Top100 count ${context.brand.productCountTop100}.` : null
+    `自动复盘 ${date}：${decision.result}。`,
+    `${target}；${decision.reason}。`,
+    `事件时 BSR ${formatRank(event.evidence.currentRank ?? null)}；当前 BSR ${formatRank(context.snapshot?.rank ?? null)}。`,
+    context.price ? `当前价格 ${formatMoney(context.price.currentPrice ?? null)}。` : null,
+    context.brand ? `品牌 Top100 ASIN 数 ${context.brand.productCountTop100}。` : null
   ].filter((item): item is string => Boolean(item));
   return details.join(" ");
 }
 
 function formatRank(rank: number | null): string {
-  return rank === null ? "n/a" : `#${rank}`;
+  return rank === null ? "暂无" : `#${rank}`;
 }
 
 function formatMoney(value: number | null): string {
-  return value === null ? "n/a" : `$${Math.round(value * 100) / 100}`;
+  return value === null ? "暂无" : `$${Math.round(value * 100) / 100}`;
 }

@@ -60,7 +60,7 @@ describe("evaluateDueInsightEventReviews", () => {
       status: "REVIEWED",
       reviewResult: "CONFIRMED"
     });
-    expect(priceDrop?.userNote).toContain("Auto review 2026-06-22");
+    expect(priceDrop?.userNote).toContain("自动复盘 2026-06-22");
     expect(newEntry).toMatchObject({
       status: "REVIEWED",
       reviewResult: "FAILED"
