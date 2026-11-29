@@ -167,7 +167,7 @@ onMounted(() => {
   min-height: 0;
 }
 
-.agent-error { color: #c2410c; margin: 0; }
+.agent-error { color: var(--apple-orange-text); margin: 0; }
 .agent-view-tabs { flex: 0 0 auto; }
 .agent-view-tabs :deep(.el-tabs__header) { margin: 0; }
 .agent-view-tabs :deep(.el-tabs__content) { display: none; }

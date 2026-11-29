@@ -27,7 +27,7 @@ button:active:not(:disabled) {
 .sidebar {
   gap: 8px;
   padding: 12px 10px 10px;
-  background: #fbfbfc;
+  background: var(--apple-canvas-raised);
   border-right: 1px solid var(--ops-line);
   box-shadow: none;
   backdrop-filter: none;
@@ -43,7 +43,7 @@ button:active:not(:disabled) {
   height: 32px;
   border-radius: 7px;
   background: var(--apple-label);
-  color: #ffffff;
+  color: var(--apple-canvas-raised);
   box-shadow: none;
 }
 
@@ -65,7 +65,7 @@ button:active:not(:disabled) {
 
 .sidebar-section-label {
   padding: 7px 9px 3px;
-  color: #9a9ba1;
+  color: var(--apple-label-quaternary);
   font-size: 10px;
   font-weight: 650;
 }
@@ -79,19 +79,19 @@ button:active:not(:disabled) {
   gap: 9px;
   padding: 0 9px;
   border-radius: 6px;
-  color: #5d5e63;
+  color: var(--apple-label-secondary);
   font-size: 12.5px;
   font-weight: 520;
 }
 
 .nav button:hover {
-  background: #f0f0f2;
+  background: var(--apple-canvas-sunken);
   color: var(--ops-text);
 }
 
 .nav button.active {
   background: var(--ops-blue-soft);
-  color: #005dbb;
+  color: var(--apple-blue-active);
   font-weight: 650;
 }
 
@@ -132,7 +132,7 @@ button:active:not(:disabled) {
 .topbar-section {
   min-height: 28px;
   padding: 0 8px;
-  background: #f3f3f5;
+  background: var(--apple-fill-tertiary);
   color: var(--ops-text-secondary);
 }
 
@@ -149,7 +149,7 @@ button:active:not(:disabled) {
 }
 
 .topbar-date-control {
-  background: #fafafa;
+  background: var(--apple-canvas-sunken);
 }
 
 .topbar-date-control input {
@@ -161,7 +161,7 @@ button:active:not(:disabled) {
 .topbar .worker-dot {
   min-height: 26px;
   border-radius: 6px;
-  background: #f6f6f8;
+  background: var(--apple-fill-tertiary);
   font-size: 11px;
 }
 
@@ -327,12 +327,12 @@ button:active:not(:disabled) {
 
 th {
   background: var(--apple-canvas-sunken);
-  color: #717278;
+  color: var(--apple-label-secondary);
   font-size: 11px;
 }
 
 tbody tr:hover {
-  background: #f6f8fb;
+  background: var(--apple-fill-tertiary);
 }
 
 @media (max-width: 1380px) {
@@ -391,13 +391,13 @@ tbody tr:hover {
     width: 32px;
     min-height: 32px;
     border-radius: 6px;
-    background: #f3f3f5;
+    background: var(--apple-fill-tertiary);
     color: var(--ops-text);
     border-color: var(--ops-line);
   }
 
   .topbar-toggle:hover {
-    background: #ebebee;
+    background: var(--apple-fill-secondary);
     color: var(--ops-text);
   }
 

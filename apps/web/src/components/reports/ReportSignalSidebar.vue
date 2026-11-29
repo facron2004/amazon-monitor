@@ -142,7 +142,7 @@ function strategyLabel(tag: StrategyTag): string {
 }
 
 .panel-title {
-  color: #172033;
+  color: var(--apple-label);
   font-size: 13px;
   font-weight: 800;
   gap: 8px;
@@ -192,7 +192,7 @@ function strategyLabel(tag: StrategyTag): string {
 }
 
 .brand-events strong {
-  color: #172033;
+  color: var(--apple-label);
   font-size: 12px;
 }
 
@@ -204,7 +204,7 @@ function strategyLabel(tag: StrategyTag): string {
 }
 
 .strategy-tags span {
-  color: #98a2b3;
+  color: var(--apple-label-tertiary);
   font-size: 12px;
 }
 </style>

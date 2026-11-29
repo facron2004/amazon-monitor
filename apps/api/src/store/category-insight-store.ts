@@ -71,7 +71,8 @@ export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightSto
         whereLte("b.snapshot_date", filter.endDate)
       );
       const clamped = clampLimit(filter.limit);
-      const limitSuffix = clamped > 0 ? `LIMIT ${clamped}` : "";
+      const limitSuffix = clamped > 0 ? "LIMIT ?" : "";
+      const limitParams = clamped > 0 ? [clamped] : [];
       return (
         db
           .prepare(
@@ -81,7 +82,7 @@ export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightSto
              ORDER BY b.product_count_top20 DESC, b.product_count_top50 DESC, b.product_count_top100 DESC, COALESCE(b.best_rank, 9999) ASC
              ${limitSuffix}`
           )
-          .all(...params) as unknown as BrandMatrixRow[]
+          .all(...params, ...limitParams) as unknown as BrandMatrixRow[]
       ).map(mapBrandMatrix);
     },
 

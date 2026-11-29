@@ -152,7 +152,7 @@
   padding: 12px;
   border: 1px solid rgba(161, 92, 0, 0.18);
   border-radius: 8px;
-  background: #fffaf0;
+  background: var(--apple-orange-tint);
 }
 
 .profit-action__head {

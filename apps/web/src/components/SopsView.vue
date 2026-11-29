@@ -267,14 +267,14 @@ async function runAction(
 }
 
 .sops-view__title > span {
-  color: #1677ff;
+  color: var(--apple-blue);
   font-size: 11px;
   font-weight: 750;
 }
 
 .sops-view__title h2 {
   align-items: center;
-  color: #101828;
+  color: var(--apple-label);
   display: flex;
   font-size: 22px;
   gap: 8px;
@@ -320,7 +320,7 @@ async function runAction(
 
 .sops-view__error {
   align-items: center;
-  background: #fff1f0;
+  background: var(--apple-red-tint);
   color: var(--apple-red-text);
   display: flex;
   font-size: 12px;

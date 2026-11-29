@@ -244,7 +244,7 @@ function handleCloseManagement(): void {
 }
 
 .category-header-select select {
-  background: #ffffff;
+  background: var(--apple-canvas-raised);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   font: inherit;
@@ -273,7 +273,7 @@ function handleCloseManagement(): void {
 .category-header-collect {
   background: var(--color-primary);
   border-color: var(--color-primary);
-  color: #ffffff;
+  color: var(--apple-canvas-raised);
 }
 
 .category-header-collect:disabled,
@@ -299,17 +299,17 @@ function handleCloseManagement(): void {
 }
 
 .category-manage-backdrop {
-  background: rgba(15, 23, 42, 0.32);
+  background: var(--material-scrim);
   inset: 0;
   position: fixed;
   z-index: 50;
 }
 
 .category-manage-modal {
-  background: #ffffff;
+  background: var(--apple-canvas-raised);
   border: 1px solid var(--border-color);
   border-radius: 14px;
-  box-shadow: -16px 0 40px rgba(15, 23, 42, 0.18);
+  box-shadow: var(--material-scrim-shadow);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -439,7 +439,7 @@ function handleCloseManagement(): void {
   background: var(--color-primary);
   border: 1px solid var(--color-primary);
   border-radius: 8px;
-  color: #ffffff;
+  color: var(--apple-canvas-raised);
   cursor: pointer;
   font: inherit;
   font-size: 13px;

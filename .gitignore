@@ -58,3 +58,6 @@ tmp/
 output/
 /bsr-daily-*.md
 /bsr-trend-*.md
+
+# Qoder AI tool artifacts
+.qoder-credits/

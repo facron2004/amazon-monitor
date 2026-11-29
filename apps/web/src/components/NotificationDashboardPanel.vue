@@ -160,7 +160,7 @@ function rateTone(rate: number): string {
 .kpi-card {
   background: var(--apple-canvas-sunken);
   border: 1px solid var(--apple-separator);
-  border-left: 3px solid #cbd5e1;
+  border-left: 3px solid var(--apple-separator-opaque);
   border-radius: 8px;
   padding: 12px 14px;
   display: flex;
@@ -169,13 +169,13 @@ function rateTone(rate: number): string {
   min-width: 0;
 }
 
-.kpi-total { border-left-color: #3b82f6; }
-.kpi-success { border-left-color: #10b981; }
-.kpi-failed { border-left-color: #ef4444; }
-.kpi-rate-good { border-left-color: #10b981; }
+.kpi-total { border-left-color: var(--apple-blue); }
+.kpi-success { border-left-color: var(--apple-green); }
+.kpi-failed { border-left-color: var(--apple-red); }
+.kpi-rate-good { border-left-color: var(--apple-green); }
 .kpi-rate-warn { border-left-color: var(--apple-orange); }
-.kpi-rate-bad { border-left-color: #ef4444; }
-.kpi-active { border-left-color: #8b5cf6; }
+.kpi-rate-bad { border-left-color: var(--apple-red); }
+.kpi-active { border-left-color: var(--apple-purple); }
 
 .kpi-top {
   display: flex;

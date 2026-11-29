@@ -208,9 +208,9 @@
 .ads-access-note {
   margin: 0;
   padding: 10px 14px;
-  border: 1px solid #d8dee8;
+  border: 1px solid var(--apple-separator-opaque);
   border-radius: 6px;
-  color: #536171;
+  color: var(--apple-label-secondary);
   background: var(--apple-canvas-sunken);
   font-size: 13px;
 }

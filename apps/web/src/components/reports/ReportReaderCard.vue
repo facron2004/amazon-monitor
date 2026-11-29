@@ -104,9 +104,9 @@ const emit = defineEmits<{
 
 pre.report {
   background: var(--apple-canvas-sunken);
-  border: 1px solid #e4e7ec;
+  border: 1px solid var(--apple-separator);
   border-radius: 6px;
-  color: #253043;
+  color: var(--apple-label);
   font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   font-size: 12px;
   line-height: 1.7;

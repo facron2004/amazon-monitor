@@ -64,7 +64,7 @@ function formatTime(value: string | null): string {
 }
 
 .agent-freshness--unsafe {
-  background: #fff8ed;
+  background: var(--apple-orange-tint);
   border-color: var(--apple-orange-tint);
   color: var(--apple-orange-text);
 }

@@ -222,7 +222,7 @@ function marketplaceCode(value: string): string | null {
 .sp-api-panel__health strong { font-size: 12px; }
 .sp-api-panel__steps { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 14px; }
 .sp-api-panel__step { align-items: flex-start; gap: 9px; }
-.sp-api-panel__step-index { align-items: center; background: #eff8ff; border-radius: 50%; color: #175cd3; display: inline-flex; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; width: 20px; }
+.sp-api-panel__step-index { align-items: center; background: var(--apple-blue-tint); border-radius: 50%; color: var(--apple-blue-active); display: inline-flex; font-size: 12px; font-weight: 700; height: 20px; justify-content: center; width: 20px; }
 .sp-api-panel__form { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 12px; }
 .sp-api-panel__form label { display: grid; gap: 5px; }
 .sp-api-panel__form label > span, .sp-api-panel__backfill > span { color: var(--muted); font-size: 11px; font-weight: 600; }

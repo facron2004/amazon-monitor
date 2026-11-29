@@ -115,7 +115,7 @@ function navigate(target: "data-sources" | "collectors"): void {
 }
 
 .readiness-title {
-  color: #172033;
+  color: var(--apple-label);
   font-size: 13px;
   font-weight: 700;
   justify-content: space-between;
@@ -138,16 +138,16 @@ function navigate(target: "data-sources" | "collectors"): void {
 }
 
 .readiness-summary strong {
-  color: #172033;
+  color: var(--apple-label);
   font-size: 16px;
 }
 
 .readiness-list {
-  border-top: 1px solid #e6e9ee;
+  border-top: 1px solid var(--apple-separator);
 }
 
 .readiness-row {
-  border-bottom: 1px solid #e6e9ee;
+  border-bottom: 1px solid var(--apple-separator);
   display: grid;
   gap: 6px;
   padding: 10px 0;
@@ -166,7 +166,7 @@ function navigate(target: "data-sources" | "collectors"): void {
 }
 
 .readiness-row-label {
-  color: #253043;
+  color: var(--apple-label);
   min-width: 0;
 }
 
@@ -187,7 +187,7 @@ function navigate(target: "data-sources" | "collectors"): void {
 }
 
 .readiness-source {
-  color: #8a93a2;
+  color: var(--apple-label-secondary);
   font-size: 10px;
   min-width: 0;
   overflow: hidden;
@@ -208,7 +208,7 @@ function navigate(target: "data-sources" | "collectors"): void {
 }
 
 .readiness-complete {
-  color: #027a48;
+  color: var(--apple-green-text);
   font-size: 12px;
   padding: 4px 0;
 }

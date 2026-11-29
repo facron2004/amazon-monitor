@@ -217,11 +217,11 @@ export function createAgentStore(db: DatabaseSync): AgentStoreMethods {
         .get(Number(result.lastInsertRowid)) as unknown as AgentRunEventRow;
       return mapAgentRunEvent(row);
     },
-    listAgentRunEvents(runId, afterSequence = 0) {
+    listAgentRunEvents(runId, afterSequence = 0, limit = 1000) {
       const rows = db.prepare(
         `SELECT * FROM agent_run_events WHERE run_id = ? AND sequence > ?
-         ORDER BY sequence ASC LIMIT 1000`,
-      ).all(runId, Math.max(0, Math.floor(afterSequence))) as unknown as AgentRunEventRow[];
+         ORDER BY sequence ASC LIMIT ?`,
+      ).all(runId, Math.max(0, Math.floor(afterSequence)), clampLimit(limit, 1000)) as unknown as AgentRunEventRow[];
       return rows.map(mapAgentRunEvent);
     },
     listAgentMeteringEvents(runId, offset = 0, limit = 1000) {

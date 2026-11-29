@@ -48,28 +48,44 @@
   --apple-blue: #0071e3;
   --apple-blue-hover: #0077ed;
   --apple-blue-active: #0066cc;
+  --apple-blue-ring: #60a5fa;
+  --apple-blue-border: #93c5fd;
   --apple-blue-tint: rgba(0, 113, 227, 0.1);
   --apple-blue-tint-strong: rgba(0, 113, 227, 0.16);
 
   --apple-green: #34c759;
   --apple-green-text: #1d8348;
   --apple-green-tint: #eaf7ee;
+  --apple-green-ring: #4ade80;
   --apple-orange: #ff9f0a;
   --apple-orange-text: #a15c00;
   --apple-orange-tint: #fff4e0;
+  --apple-orange-ring: #fb923c;
+  --apple-orange-border: #fdba74;
+  --apple-orange-canvas: #fffaf5;
   --apple-red: #ff3b30;
   --apple-red-text: #b3261e;
   --apple-red-tint: #fdeceb;
+  --apple-red-ring: #f87171;
+  --apple-red-border: #fecaca;
   --apple-purple: #af52de;
   --apple-purple-tint: #f5ebfb;
   --apple-teal: #30b0c7;
   --apple-yellow: #ffd60a;
+
+  /* Intel tone gradients - dual-stop accents for story cards */
+  --tone-alert-start: #e11d48;
+  --tone-alert-end: #fb7185;
+  --tone-signal-start: #14b8a6;
+  --tone-signal-end: #2dd4bf;
 
   /* Materials - translucency is reserved for persistent chrome only */
   --material-chrome: rgba(249, 249, 251, 0.72);
   --material-chrome-solid: var(--apple-canvas-sunken);
   --material-surface: rgba(255, 255, 255, 0.94);
   --material-popover: rgba(255, 255, 255, 0.86);
+  --material-scrim: rgba(15, 23, 42, 0.32);
+  --material-scrim-shadow: -16px 0 40px rgba(15, 23, 42, 0.18);
   --blur-chrome: saturate(180%) blur(28px);
 
   /* ==================================================================
@@ -236,9 +252,113 @@
   --color-text-secondary: var(--apple-label-secondary);
   --driver-color: var(--apple-blue);
 
+  /* Status border tints - low-alpha strokes for success/warning/danger chips */
+  --border-success: rgba(29, 131, 72, 0.14);
+  --border-warning: rgba(161, 92, 0, 0.14);
+  --border-danger: rgba(179, 38, 30, 0.14);
+
+  /* Agent workspace - sage-green conversation palette */
+  --agent-session-hover: #f5f5f1;
+  --agent-session-active: #1f2a24;
+  --agent-chip-bg: #f3f6ed;
+  --agent-chip-border: #dce6d2;
+  --agent-chip-text: #4c6544;
+  --agent-bubble: #f3f3ef;
+  --agent-bubble-user: #27342d;
+  --agent-answer-bg: #fbfbf8;
+  --agent-answer-border: #e4e7df;
+  --agent-fresh-bg: #edf7ef;
+  --agent-fresh-text: #377247;
+  --agent-fresh-stale-bg: #fff4df;
+  --agent-fresh-stale-text: #9a6517;
+  --agent-label-muted: #7a8079;
+  --agent-label-soft: #858b83;
+  --agent-label-faint: #8a8f88;
+  --agent-label-tertiary: #6e746d;
+  --agent-label-strong: #343732;
+  --agent-confidence: #52724e;
+  --agent-pulse: #6c8c62;
+  --agent-pulse-ring: rgba(108, 140, 98, 0.14);
+  --agent-trace-node: #eef0ea;
+  --agent-proposal-bg: #fafaf6;
+  --agent-proposal-border: #e3e5de;
+
   /* Legacy radius names - the four-level scale above, by role */
   --radius-xs: var(--radius-control);
   --radius-sm: var(--radius-control);
   --radius-md: var(--radius-card);
   --radius-lg: var(--radius-panel);
+}
+
+/* ==================================================================
+   10. Element Plus bridge
+   Scoped to html so these win over Element Plus, whose stylesheet is
+   injected after this file when a lazily loaded view mounts.
+   ================================================================== */
+html:root {
+  --el-color-primary: var(--apple-blue);
+  --el-color-primary-rgb: 0, 113, 227;
+  --el-color-primary-light-3: #4aa8ff;
+  --el-color-primary-light-5: #8cc2ff;
+  --el-color-primary-light-7: #bcdcff;
+  --el-color-primary-light-8: var(--apple-blue-tint);
+  --el-color-primary-light-9: #ecf5ff;
+  --el-color-primary-dark-2: #0062cc;
+
+  --el-color-success: var(--apple-green-text);
+  --el-color-success-light-9: var(--apple-green-tint);
+  --el-color-warning: var(--apple-orange-text);
+  --el-color-warning-light-9: var(--apple-orange-tint);
+  --el-color-danger: var(--apple-red-text);
+  --el-color-danger-light-9: var(--apple-red-tint);
+  --el-color-error: var(--apple-red-text);
+  --el-color-error-light-9: var(--apple-red-tint);
+  --el-color-info: var(--apple-label-secondary);
+  --el-color-info-light-9: var(--apple-canvas-sunken);
+
+  --el-font-family: var(--font-family);
+  --el-font-size-base: 12px;
+  --el-font-size-small: 11px;
+  --el-font-size-extra-small: 10.5px;
+
+  --el-border-radius-base: 6px;
+  --el-border-radius-small: 4px;
+  --el-border-radius-round: 9999px;
+
+  --el-bg-color: #ffffff;
+  --el-bg-color-page: var(--apple-canvas);
+  --el-bg-color-overlay: #ffffff;
+
+  --el-text-color-primary: var(--apple-label);
+  --el-text-color-regular: var(--apple-label-secondary);
+  --el-text-color-secondary: var(--apple-label-tertiary);
+  --el-text-color-placeholder: var(--apple-label-quaternary);
+  --el-text-color-disabled: var(--apple-label-quaternary);
+
+  --el-border-color: rgba(0, 0, 0, 0.12);
+  --el-border-color-light: rgba(0, 0, 0, 0.08);
+  --el-border-color-lighter: rgba(0, 0, 0, 0.06);
+  --el-border-color-extra-light: rgba(0, 0, 0, 0.04);
+  --el-border-color-hover: rgba(0, 0, 0, 0.2);
+
+  --el-fill-color: rgba(120, 120, 128, 0.12);
+  --el-fill-color-light: rgba(120, 120, 128, 0.09);
+  --el-fill-color-lighter: rgba(120, 120, 128, 0.06);
+  --el-fill-color-blank: #ffffff;
+  --el-fill-color-dark: rgba(120, 120, 128, 0.16);
+
+  --el-box-shadow: 0 12px 32px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
+  --el-box-shadow-light: 0 6px 18px rgba(0, 0, 0, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  --el-box-shadow-lighter: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --el-box-shadow-dark: 0 24px 60px rgba(0, 0, 0, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
+
+  --el-overlay-color: rgba(0, 0, 0, 0.32);
+  --el-overlay-color-light: rgba(0, 0, 0, 0.24);
+  --el-mask-color: rgba(255, 255, 255, 0.86);
+  --el-mask-color-extra-light: rgba(255, 255, 255, 0.4);
+
+  --el-transition-duration: 0.24s;
+  --el-transition-duration-fast: 0.16s;
+  --el-transition-function-ease-in-out-bezier: cubic-bezier(0.32, 0.72, 0, 1);
+  --el-transition-function-fast-bezier: cubic-bezier(0.32, 0.72, 0, 1);
 }

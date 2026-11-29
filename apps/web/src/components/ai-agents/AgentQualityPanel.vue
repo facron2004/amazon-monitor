@@ -268,7 +268,7 @@ function formatRateWithSample(rate: number | null, sample: number): string {
 .agent-quality__table th,
 .agent-quality__table td {
   border-bottom: 1px solid var(--apple-canvas-sunken);
-  color: #3a3a3c;
+  color: var(--apple-label);
   font-size: 11px;
   padding: 10px 8px;
   text-align: right;

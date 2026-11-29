@@ -216,9 +216,10 @@ describe("density primitives", () => {
 
 describe("Element Plus density", () => {
   it("shrinks the base font and radius scale", () => {
-    expect(appleThemeCss).toContain("--el-font-size-base: 12px;");
-    expect(appleThemeCss).toContain("--el-border-radius-base: 6px;");
-    expect(appleThemeCss).toContain("--el-border-radius-small: 4px;");
+    // The --el-* variable bridge lives in tokens.css (single source of truth).
+    expect(tokensCss).toContain("--el-font-size-base: 12px;");
+    expect(tokensCss).toContain("--el-border-radius-base: 6px;");
+    expect(tokensCss).toContain("--el-border-radius-small: 4px;");
   });
 
   it("compacts the table, tag and button internals", () => {

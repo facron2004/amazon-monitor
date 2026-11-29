@@ -133,8 +133,8 @@ function formatUpdated(value: string): string {
 }
 
 .sop-library-row.selected {
-  background: #f3f8ff;
-  border-left-color: #1677ff;
+  background: var(--apple-blue-tint);
+  border-left-color: var(--apple-blue);
 }
 
 .sop-library-row__top,
@@ -160,7 +160,7 @@ function formatUpdated(value: string): string {
 }
 
 .sop-library-row > strong {
-  color: #1d2939;
+  color: var(--apple-label);
   font-size: 14px;
   line-height: 1.4;
 }

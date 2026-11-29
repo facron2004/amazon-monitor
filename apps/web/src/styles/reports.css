@@ -23,7 +23,7 @@
 }
 
 .report-kpi :deep(.el-statistic__content) {
-  color: #172033;
+  color: var(--apple-label);
   font-size: 27px;
   font-weight: 800;
 }

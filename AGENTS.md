@@ -7,7 +7,7 @@
 - **名称**：Amazon 关键词竞品价格与排名监控系统
 - **Monorepo**：npm workspaces — `packages/shared`、`apps/api`、`apps/web`
 - **技术栈**：Node 22.12+ / Vue 3 + Vite + Pinia / Express 4 / Playwright / node:sqlite
-- **测试**：Vitest 4.x — 264 个文件，1608 个用例
+- **测试**：Vitest 4.x — 265 个文件，1248 个用例
 - **类型检查**：`npx tsc --noEmit`（api）、`npx vue-tsc --noEmit`（web）
 
 ## 编码标准
@@ -111,9 +111,11 @@ Amazon 页面 → Playwright 采集 → Parser 解析 → Pipeline 处理 → St
 
 ```bash
 cd apps/api && npx tsc --noEmit          # API 类型检查
-cd apps/web && npx vue-tsc --noEmit      # 前端类型检查
-npx vitest run --silent                   # 全量测试
+cd apps/web && npx vue-tsc --noEmit    # 前端类型检查
+npm run test:unit                      # 全量测试（按 workspace 依次运行）
 ```
+
+注意：不要在仓库根目录直接运行 `npx vitest run` — 根目录没有 vitest 配置，web 的 `.vue` 测试会因缺少 `@vitejs/plugin-vue` 转换而失败，且 scripts 下的重测试会因并行资源争用超时。`npm run test:unit` 按 workspace 串行执行，是唯一可靠的全量入口。
 
 ## 已知限制
 

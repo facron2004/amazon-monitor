@@ -53,7 +53,7 @@ select {
 }
 
 .brand strong {
-  color: #f8fbff;
+  color: var(--apple-canvas-raised);
   font-size: 19px;
 }
 
@@ -133,7 +133,7 @@ select {
 .sidebar input {
   background: rgba(15, 23, 42, 0.32);
   border-color: rgba(148, 163, 184, 0.18);
-  color: #f8fbff;
+  color: var(--apple-canvas-raised);
   box-shadow: none;
 }
 
@@ -217,7 +217,7 @@ select {
 }
 
 h1 {
-  color: #111827;
+  color: var(--apple-label);
   font-size: 38px;
   line-height: 1.02;
   max-width: 12ch;
@@ -340,7 +340,7 @@ th {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: #f5f8fc;
+  background: var(--apple-canvas-sunken);
   color: var(--apple-label-secondary);
 }
 

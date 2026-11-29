@@ -12,10 +12,10 @@ import { LockKeyhole } from "@lucide/vue";
 <style scoped>
 .readonly-notice {
   align-items: center;
-  background: #ffffff;
+  background: var(--apple-canvas-raised);
   border: 1px solid var(--apple-label-secondary);
   border-radius: 6px;
-  color: #3a3a3c;
+  color: var(--apple-label);
   display: flex;
   font-size: 14px;
   font-weight: 600;

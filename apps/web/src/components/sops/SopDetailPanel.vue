@@ -138,7 +138,7 @@ function formatTime(value: string): string {
 }
 
 .sop-detail-panel h3 {
-  color: #101828;
+  color: var(--apple-label);
   font-size: 20px;
   line-height: 1.35;
   margin: 5px 0 0;

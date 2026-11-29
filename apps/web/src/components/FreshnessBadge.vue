@@ -175,20 +175,20 @@ const aggregateDetail = computed(() => entries.value.map((entry) => details(entr
 
 .is-fresh {
   background: var(--color-success-bg);
-  border-color: rgba(29, 131, 72, 0.14);
+  border-color: var(--border-success);
   color: var(--color-success-text);
 }
 
 .is-aging {
   background: var(--color-warning-bg);
-  border-color: rgba(161, 92, 0, 0.14);
+  border-color: var(--border-warning);
   color: var(--color-warning-text);
 }
 
 .is-stale,
 .is-failed {
   background: var(--color-danger-bg);
-  border-color: rgba(179, 38, 30, 0.14);
+  border-color: var(--border-danger);
   color: var(--color-danger-text);
 }
 

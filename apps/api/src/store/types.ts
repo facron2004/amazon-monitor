@@ -826,7 +826,7 @@ export interface AgentStore {
     type: string;
     payload?: Record<string, unknown>;
   }): AgentRunEvent;
-  listAgentRunEvents(runId: number, afterSequence?: number): AgentRunEvent[];
+  listAgentRunEvents(runId: number, afterSequence?: number, limit?: number): AgentRunEvent[];
   listAgentMeteringEvents(runId: number, offset?: number, limit?: number): AgentRunEvent[];
   createAgentStep(input: {
     runId: number;

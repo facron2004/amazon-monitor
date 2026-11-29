@@ -84,8 +84,19 @@ describe("auth dialog", () => {
 describe("read-only notice", () => {
   it("keeps the notice text above the 4.5:1 body-text contrast floor", () => {
     const source = readComponent("ReadOnlyNotice.vue");
-    const color = source.match(/color:\s*(#[0-9a-f]{6})/i)?.[1];
-    const background = source.match(/background:\s*(#[0-9a-f]{6})/i)?.[1];
+    const tokensCss = readFileSync(
+      fileURLToPath(new URL("../styles/tokens.css", import.meta.url)),
+      "utf8",
+    );
+    // Both color and background are token references — resolve each from
+    // tokens.css so the contrast check works against the real rendered value.
+    const resolveToken = (property: "color" | "background"): string | undefined => {
+      const token = source.match(new RegExp(`${property}:\\s*var\\((--[a-z-]+)\\)`, "i"))?.[1];
+      if (!token) return undefined;
+      return tokensCss.match(new RegExp(`${token}:\\s*(#[0-9a-f]{6})`, "i"))?.[1];
+    };
+    const color = resolveToken("color") ?? source.match(/color:\s*(#[0-9a-f]{6})/i)?.[1];
+    const background = resolveToken("background") ?? source.match(/background:\s*(#[0-9a-f]{6})/i)?.[1];
     const fontSize = Number(source.match(/font-size:\s*(\d+)px/)?.[1]);
 
     expect(color).toBeTruthy();

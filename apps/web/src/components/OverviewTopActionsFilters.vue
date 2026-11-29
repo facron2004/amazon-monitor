@@ -111,8 +111,8 @@ function includeSelected(values: string[], selected: string): string[] {
 .top-actions-filters {
   align-items: end;
   background: var(--apple-canvas);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-  border-top: 1px solid rgba(0, 0, 0, 0.06);
+  border-bottom: 1px solid var(--apple-separator);
+  border-top: 1px solid var(--apple-separator);
   display: grid;
   gap: 8px;
   grid-template-columns: auto repeat(4, minmax(112px, 1fr)) 32px;
@@ -136,7 +136,7 @@ function includeSelected(values: string[], selected: string): string[] {
   align-items: center;
   background: var(--apple-blue);
   border-radius: 999px;
-  color: #ffffff;
+  color: var(--apple-canvas-raised);
   display: inline-flex;
   font-size: 10px;
   height: 18px;
@@ -159,7 +159,7 @@ label > span {
 
 select {
   appearance: none;
-  background-color: #ffffff;
+  background-color: var(--apple-canvas-raised);
   background-image:
     linear-gradient(45deg, transparent 50%, var(--apple-label-secondary) 50%),
     linear-gradient(135deg, var(--apple-label-secondary) 50%, transparent 50%);
@@ -168,7 +168,7 @@ select {
     calc(100% - 9px) 50%;
   background-repeat: no-repeat;
   background-size: 4px 4px, 4px 4px;
-  border: 1px solid rgba(0, 0, 0, 0.12);
+  border: 1px solid var(--apple-separator-strong);
   border-radius: 7px;
   color: var(--apple-label);
   font: inherit;
@@ -180,8 +180,8 @@ select {
 }
 
 select:focus {
-  border-color: rgba(0, 113, 227, 0.6);
-  box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.12);
+  border-color: var(--apple-blue-tint-strong);
+  box-shadow: var(--shadow-glow);
   outline: 0;
 }
 
@@ -193,8 +193,8 @@ select:disabled {
 .top-actions-filter-reset {
   align-items: center;
   align-self: end;
-  background: #ffffff;
-  border: 1px solid rgba(0, 0, 0, 0.12);
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-separator-strong);
   border-radius: 7px;
   color: var(--apple-label-secondary);
   display: inline-flex;
@@ -205,7 +205,7 @@ select:disabled {
 }
 
 .top-actions-filter-reset:hover:not(:disabled) {
-  border-color: rgba(0, 113, 227, 0.4);
+  border-color: var(--apple-blue-tint-strong);
   color: var(--apple-blue);
 }
 

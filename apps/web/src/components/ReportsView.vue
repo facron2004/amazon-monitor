@@ -8,21 +8,10 @@ import {
   ElRow,
   ElStatistic
 } from "element-plus";
-import {
-  workflowReportPeriodLabels,
-  type AiReportWriterResponse
-} from "@amazon-monitor/shared";
+import { workflowReportPeriodLabels } from "@amazon-monitor/shared";
 import type { InsightReportPeriod } from "../api-types";
-import { aiApi } from "../api-ai";
-import {
-  downloadDailyReportExcel,
-  downloadDailyReportMarkdown,
-  downloadDailyReportPdf,
-  downloadPeriodReportMarkdown,
-  downloadPeriodReportPdf
-} from "../api-reports";
 import { useReportsStore } from "../stores/reports";
-import { toErrorMessage } from "../utils/error-message";
+import { useReportsWorkspace, type ReportPane } from "../composables/useReportsWorkspace";
 import DailyReportArchivePanel from "./reports/DailyReportArchivePanel.vue";
 import DailyReportReadinessPanel from "./reports/DailyReportReadinessPanel.vue";
 import PeriodReportArchivePanel from "./reports/PeriodReportArchivePanel.vue";
@@ -36,7 +25,6 @@ import AgentDataFreshness from "./ai-agents/AgentDataFreshness.vue";
 import { useWriteAccess } from "../composables/useWriteAccess";
 import ReadOnlyNotice from "./ReadOnlyNotice.vue";
 
-type ReportPane = "periodArchive" | "archive" | "insight" | "writer" | "ai" | "daily" | "category";
 interface Props {
   date: string;
   period: InsightReportPeriod;
@@ -55,32 +43,43 @@ const emit = defineEmits<{
   navigate: [target: "data-sources" | "logs"];
 }>();
 
-const reportsStore = useReportsStore();
 const { canWrite } = useWriteAccess("manage_reports");
+const reportsStore = useReportsStore();
 const {
-  dailyReport: report,
   categoryReport,
-  periodInsightReport,
-  periodArchive,
   periodHistory,
   periodHistoryTotal,
-  archive,
   history,
-  historyTotal,
+  historyTotal
+} = storeToRefs(reportsStore);
+const {
+  report,
+  periodInsightReport,
+  periodArchive,
+  archive,
   generating,
   periodGenerating,
   selectingArchive,
-  selectingPeriodArchive
-} = storeToRefs(reportsStore);
+  selectingPeriodArchive,
+  activePane,
+  dailyExporting,
+  periodExporting,
+  exportError,
+  archiveError,
+  reportWriter,
+  reportWriterLoading,
+  reportWriterError,
+  dailyReportDate,
+  generateDailyArchive,
+  generatePeriodArchive,
+  selectArchivedReport,
+  selectPeriodReport,
+  exportPeriod,
+  exportDaily,
+  requestReportWriter,
+  clearErrors
+} = useReportsWorkspace(() => props.period);
 
-const activePane = ref<ReportPane>("periodArchive");
-const dailyExporting = ref(false);
-const periodExporting = ref(false);
-const exportError = ref("");
-const archiveError = ref("");
-const reportWriter = ref<AiReportWriterResponse | null>(null);
-const reportWriterLoading = ref(false);
-const reportWriterError = ref("");
 const paneOptions: Array<{ value: ReportPane; label: string }> = [
   { value: "periodArchive", label: "周期归档" },
   { value: "archive", label: "归档日报" },
@@ -101,7 +100,7 @@ const reportWindow = computed(() => {
   const periodReport = periodInsightReport.value;
   return periodReport ? `${periodReport.startDate} - ${periodReport.endDate}` : report.value?.date ?? props.date;
 });
-const dailyReportDate = computed(() => props.date || report.value?.date || periodInsightReport.value?.endDate || "");
+const effectiveReportDate = computed(() => props.date || dailyReportDate.value);
 const reportLabel = computed(() => (props.period === "monthly" ? "月度" : "周度"));
 const summary = computed(() => periodInsightReport.value?.summary ?? null);
 
@@ -202,93 +201,19 @@ function requestAiSummary(): void {
   activePane.value = "ai";
 }
 
-async function requestReportWriter(): Promise<void> {
+async function runReportWriter(): Promise<void> {
   if (!canWrite.value) return;
-  if (!dailyReportDate.value) return;
-  reportWriterLoading.value = true;
-  reportWriterError.value = "";
-  activePane.value = "writer";
-  try {
-    reportWriter.value = await aiApi.createReport(dailyReportDate.value, props.period);
-  } catch (error) {
-    reportWriter.value = null;
-    reportWriterError.value = toErrorMessage(error);
-  } finally {
-    reportWriterLoading.value = false;
-  }
+  await requestReportWriter();
 }
 
-async function generateDailyArchive(): Promise<void> {
+async function runGenerateDailyArchive(): Promise<void> {
   if (!canWrite.value) return;
-  if (!dailyReportDate.value) return;
-  archiveError.value = "";
-  try {
-    await reportsStore.generateDaily(dailyReportDate.value);
-    activePane.value = "archive";
-  } catch (error) {
-    archiveError.value = toErrorMessage(error);
-  }
+  await generateDailyArchive();
 }
 
-async function generatePeriodArchive(): Promise<void> {
-  if (!canWrite.value || !dailyReportDate.value) return;
-  archiveError.value = "";
-  try {
-    await reportsStore.generatePeriod(dailyReportDate.value, props.period);
-    activePane.value = "periodArchive";
-  } catch (error) {
-    archiveError.value = toErrorMessage(error);
-  }
-}
-
-async function selectArchivedReport(date: string): Promise<void> {
-  archiveError.value = "";
-  try {
-    await reportsStore.selectArchive(date);
-    activePane.value = "archive";
-  } catch (error) {
-    archiveError.value = toErrorMessage(error);
-  }
-}
-
-async function selectPeriodReport(endDate: string): Promise<void> {
-  archiveError.value = "";
-  try {
-    await reportsStore.selectPeriodArchive(endDate, props.period);
-    activePane.value = "periodArchive";
-  } catch (error) {
-    archiveError.value = toErrorMessage(error);
-  }
-}
-
-async function exportPeriod(format: "markdown" | "pdf"): Promise<void> {
-  if (!periodArchive.value) return;
-  periodExporting.value = true;
-  exportError.value = "";
-  try {
-    const download = format === "pdf" ? downloadPeriodReportPdf : downloadPeriodReportMarkdown;
-    await download(periodArchive.value.endDate, periodArchive.value.period);
-  } catch (error) {
-    exportError.value = toErrorMessage(error);
-  } finally {
-    periodExporting.value = false;
-  }
-}
-
-async function exportDaily(format: "markdown" | "pdf" | "excel"): Promise<void> {
-  const date = archive.value?.reportDate ?? dailyReportDate.value;
-  if (!date) return;
-  dailyExporting.value = true;
-  exportError.value = "";
-  try {
-    if (format === "pdf") await downloadDailyReportPdf(date);
-    else if (format === "markdown") await downloadDailyReportMarkdown(date);
-    else await downloadDailyReportExcel(date);
-  } catch (error) {
-    exportError.value = toErrorMessage(error);
-  } finally {
-    dailyExporting.value = false;
-  }
+async function runGeneratePeriodArchive(): Promise<void> {
+  if (!canWrite.value) return;
+  await generatePeriodArchive();
 }
 
 function selectPane(value: string): void {
@@ -305,9 +230,9 @@ function selectPane(value: string): void {
       :period="period"
       :report-window="reportWindow"
       :can-write="canWrite"
-      :date-available="Boolean(dailyReportDate)"
-      :period-archive-current="periodArchive?.endDate === dailyReportDate"
-      :daily-archive-current="archive?.reportDate === dailyReportDate"
+      :date-available="Boolean(effectiveReportDate)"
+      :period-archive-current="periodArchive?.endDate === effectiveReportDate"
+      :daily-archive-current="archive?.reportDate === effectiveReportDate"
       :period-archive-available="Boolean(periodArchive)"
       :daily-archive-available="Boolean(archive)"
       :period-generating="periodGenerating"
@@ -315,9 +240,9 @@ function selectPane(value: string): void {
       :period-exporting="periodExporting"
       :daily-exporting="dailyExporting"
       @update:period="emit('update:period', $event)"
-      @generate-period="generatePeriodArchive"
+      @generate-period="runGeneratePeriodArchive"
       @export-period="exportPeriod"
-      @generate-daily="generateDailyArchive"
+      @generate-daily="runGenerateDailyArchive"
       @export-daily="exportDaily"
     />
 
@@ -328,7 +253,7 @@ function selectPane(value: string): void {
       :title="archiveError || exportError"
       type="error"
       show-icon
-      @close="archiveError = ''; exportError = ''"
+      @close="clearErrors"
     />
 
     <ElAlert
@@ -374,7 +299,7 @@ function selectPane(value: string): void {
 
         <ReportReviewQueuePanel
           :events="periodInsightReport?.reviewDueEvents ?? []"
-          :current-date="periodInsightReport?.endDate ?? dailyReportDate"
+          :current-date="periodInsightReport?.endDate ?? effectiveReportDate"
         />
 
         <ReportReviewOutcomePanel :events="periodInsightReport?.reviewedEvents ?? []" />
@@ -394,11 +319,11 @@ function selectPane(value: string): void {
           :show-ai-status="showAiStatus"
           :ai-status="aiStatus"
           :report-writer-loading="reportWriterLoading"
-          :report-writer-disabled="!canWrite || !dailyReportDate"
+          :report-writer-disabled="!canWrite || !effectiveReportDate"
           :ai-disabled="!canWrite || !periodInsightReport"
           :has-ai-summary="hasAiSummaryText"
           @update:model-value="selectPane"
-          @request-report-writer="requestReportWriter"
+          @request-report-writer="runReportWriter"
           @request-ai-summary="requestAiSummary"
         />
       </main>

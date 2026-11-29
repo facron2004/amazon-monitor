@@ -107,7 +107,7 @@ const emit = defineEmits<{
 
 .agent-run-row:hover,
 .agent-run-row.selected {
-  background: #f5f9ff;
+  background: var(--apple-blue-tint);
 }
 
 .agent-run-row.selected {

@@ -173,7 +173,7 @@
 .rules-readiness {
   background: var(--apple-canvas-sunken);
   border: 1px solid var(--border-color);
-  border-left: 3px solid #8e8e93;
+  border-left: 3px solid var(--apple-label-quaternary);
   border-radius: var(--radius-md);
   display: grid;
   gap: 10px;
@@ -181,8 +181,8 @@
 }
 
 .rules-readiness.is-live {
-  background: #f2faf5;
-  border-left-color: #248a4b;
+  background: var(--apple-green-tint);
+  border-left-color: var(--apple-green-text);
 }
 
 .rules-readiness > div {

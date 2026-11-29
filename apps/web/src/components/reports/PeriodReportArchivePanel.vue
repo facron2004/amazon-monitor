@@ -99,7 +99,7 @@ function formatUpdatedAt(value: string): string {
 }
 
 .period-archive-title {
-  color: #172033;
+  color: var(--apple-label);
   font-size: 13px;
   font-weight: 700;
   justify-content: space-between;
@@ -110,7 +110,7 @@ function formatUpdatedAt(value: string): string {
 }
 
 .period-archive-metrics {
-  border-bottom: 1px solid #e6e9ee;
+  border-bottom: 1px solid var(--apple-separator);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: -4px 0 10px;
@@ -127,11 +127,11 @@ function formatUpdatedAt(value: string): string {
 }
 
 .period-archive-metrics div + div {
-  border-left: 1px solid #e6e9ee;
+  border-left: 1px solid var(--apple-separator);
 }
 
 .period-archive-metrics strong {
-  color: #111827;
+  color: var(--apple-label);
   font-size: 18px;
   grid-column: 1 / -1;
 }
@@ -157,8 +157,8 @@ function formatUpdatedAt(value: string): string {
 
 .period-archive-row:hover,
 .period-archive-row.active {
-  background: #f0f5ff;
-  border-color: #b9cff7;
+  background: var(--apple-blue-tint);
+  border-color: var(--apple-blue-border);
 }
 
 .period-archive-row > span {
@@ -173,12 +173,12 @@ function formatUpdatedAt(value: string): string {
 }
 
 .period-archive-row strong {
-  color: #172033;
+  color: var(--apple-label);
   font-size: 12px;
 }
 
 .period-archive-row small {
-  color: #7b8494;
+  color: var(--apple-label-secondary);
   font-size: 10px;
   gap: 3px;
 }

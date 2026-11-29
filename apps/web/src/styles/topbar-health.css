@@ -53,7 +53,7 @@
 }
 
 .worker-dot.is-alive .worker-dot-pulse {
-  background: #22c55e;
+  background: var(--apple-green);
 }
 
 .worker-dot.is-stale .worker-dot-pulse {

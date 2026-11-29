@@ -72,7 +72,7 @@ function reload(): void {
 
 .async-view-error button {
   align-items: center;
-  background: #ffffff;
+  background: var(--apple-canvas-raised);
   border: 1px solid var(--apple-separator-opaque);
   border-radius: 7px;
   color: var(--apple-label);

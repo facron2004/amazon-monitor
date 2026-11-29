@@ -372,7 +372,7 @@ onUnmounted(() => {
 .settings-header > div:first-child { display: grid; gap: 3px; }
 .settings-header small,
 .active-summary span,
-.active-summary small { color: #767c74; }
+.active-summary small { color: var(--apple-label-secondary); }
 .processes,
 .connection-bar,
 .active-summary > div,
@@ -380,19 +380,19 @@ onUnmounted(() => {
 .form-actions { flex-wrap: wrap; gap: 8px; }
 .connection-bar :deep(.el-select) { min-width: 340px; }
 .connection-status { float: right; margin-left: 18px; }
-.active-summary { background: #f7f8f6; border-radius: 10px; padding: 10px 12px; }
-.active-summary code { color: #315c46; }
+.active-summary { background: var(--apple-canvas-sunken); border-radius: 10px; padding: 10px 12px; }
+.active-summary code { color: var(--agent-confidence); }
 .connection-form {
   display: grid;
   gap: 10px;
   grid-template-columns: repeat(3, minmax(180px, 1fr));
 }
 .form-field { display: grid; gap: 5px; }
-.form-field > span { color: #61675f; font-size: 12px; font-weight: 600; }
+.form-field > span { color: var(--apple-label-secondary); font-size: 12px; font-weight: 600; }
 .form-field-wide { grid-column: span 2; }
 .reasoning-option { align-self: end; min-height: 32px; }
 .form-actions { grid-column: 1 / -1; justify-content: flex-end; }
-.settings-message { color: #9a5b13; margin: 0; }
+.settings-message { color: var(--apple-orange-text); margin: 0; }
 @media (max-width: 1120px) {
   .settings-header,
   .active-summary { align-items: flex-start; flex-direction: column; gap: 10px; }

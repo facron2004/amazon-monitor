@@ -231,10 +231,10 @@ function nodeMeta(node: WorkflowRunNode): string {
 
 <style scoped>
 .agent-os-workflow-timeline {
-  background: #ffffff;
+  background: var(--apple-canvas-raised);
   border: 1px solid var(--apple-separator);
   border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--shadow-md);
   min-width: 0;
   padding: 18px;
 }
@@ -316,7 +316,7 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-timeline__rail::after {
-  background: #dbe4f0;
+  background: var(--apple-separator-opaque);
   content: "";
   left: 50%;
   position: absolute;
@@ -332,9 +332,9 @@ function nodeMeta(node: WorkflowRunNode): string {
 
 .agent-os-timeline__dot {
   align-items: center;
-  border: 3px solid #ffffff;
+  border: 3px solid var(--apple-canvas-raised);
   border-radius: 50%;
-  box-shadow: 0 0 0 1px #cbd5e1;
+  box-shadow: 0 0 0 1px var(--apple-separator-opaque);
   display: inline-flex;
   height: 26px;
   justify-content: center;
@@ -351,15 +351,15 @@ function nodeMeta(node: WorkflowRunNode): string {
 
 .agent-os-timeline__dot.is-waiting {
   background: var(--apple-blue-tint);
-  box-shadow: 0 0 0 1px #60a5fa;
+  box-shadow: 0 0 0 1px var(--apple-blue-ring);
   color: var(--apple-blue);
 }
 
 .agent-os-timeline__dot.is-running,
 .agent-os-timeline__dot.is-waiting_approval {
   background: var(--apple-orange-tint);
-  box-shadow: 0 0 0 1px #fb923c;
-  color: #c2410c;
+  box-shadow: 0 0 0 1px var(--apple-orange-ring);
+  color: var(--apple-orange-text);
 }
 
 .agent-os-timeline__dot.is-running :deep(svg) {
@@ -367,14 +367,14 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-timeline__dot.is-succeeded {
-  background: #ecfdf3;
-  box-shadow: 0 0 0 1px #4ade80;
+  background: var(--apple-green-tint);
+  box-shadow: 0 0 0 1px var(--apple-green-ring);
   color: var(--apple-green-text);
 }
 
 .agent-os-timeline__dot.is-failed {
   background: var(--apple-red-tint);
-  box-shadow: 0 0 0 1px #f87171;
+  box-shadow: 0 0 0 1px var(--apple-red-ring);
   color: var(--apple-red-text);
 }
 
@@ -387,7 +387,7 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-timeline__item.is-current .agent-os-timeline__content {
-  border-color: #93c5fd;
+  border-color: var(--apple-blue-border);
   box-shadow: inset 3px 0 0 var(--apple-blue);
 }
 
@@ -456,7 +456,7 @@ function nodeMeta(node: WorkflowRunNode): string {
 
 .agent-os-approval.is-rejected {
   background: var(--apple-red-tint);
-  border-color: #fecaca;
+  border-color: var(--apple-red-border);
   color: var(--apple-red-text);
 }
 
@@ -654,8 +654,8 @@ function nodeMeta(node: WorkflowRunNode): string {
 
 .agent-os-timeline-retry {
   align-items: center;
-  background: #ffffff;
-  border: 1px solid #fdba74;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-orange-border);
   border-radius: 7px;
   color: var(--apple-orange-text);
   cursor: pointer;
@@ -671,7 +671,7 @@ function nodeMeta(node: WorkflowRunNode): string {
 }
 
 .agent-os-timeline-retry:hover {
-  background: #fffaf5;
+  background: var(--apple-orange-canvas);
 }
 
 .agent-os-timeline-empty {

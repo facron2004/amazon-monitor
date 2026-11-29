@@ -773,77 +773,11 @@ h3 {
 
 /* ==================================================================
    10. Element Plus
-   Scoped to html so these win over Element Plus, whose stylesheet is
-   injected after this file when a lazily loaded view mounts.
+   The --el-* variable bridge lives in tokens.css (single source of
+   truth for custom properties). It is scoped to html there so these
+   win over Element Plus, whose stylesheet is injected after tokens
+   when a lazily loaded view mounts.
    ================================================================== */
-html:root {
-  --el-color-primary: var(--apple-blue);
-  --el-color-primary-rgb: 0, 113, 227;
-  --el-color-primary-light-3: #4aa8ff;
-  --el-color-primary-light-5: #8cc2ff;
-  --el-color-primary-light-7: #bcdcff;
-  --el-color-primary-light-8: var(--apple-blue-tint);
-  --el-color-primary-light-9: #ecf5ff;
-  --el-color-primary-dark-2: #0062cc;
-
-  --el-color-success: var(--apple-green-text);
-  --el-color-success-light-9: var(--apple-green-tint);
-  --el-color-warning: var(--apple-orange-text);
-  --el-color-warning-light-9: var(--apple-orange-tint);
-  --el-color-danger: var(--apple-red-text);
-  --el-color-danger-light-9: var(--apple-red-tint);
-  --el-color-error: var(--apple-red-text);
-  --el-color-error-light-9: var(--apple-red-tint);
-  --el-color-info: var(--apple-label-secondary);
-  --el-color-info-light-9: var(--apple-canvas-sunken);
-
-  --el-font-family: var(--font-family);
-  --el-font-size-base: 12px;
-  --el-font-size-small: 11px;
-  --el-font-size-extra-small: 10.5px;
-
-  --el-border-radius-base: 6px;
-  --el-border-radius-small: 4px;
-  --el-border-radius-round: 9999px;
-
-  --el-bg-color: #ffffff;
-  --el-bg-color-page: var(--apple-canvas);
-  --el-bg-color-overlay: #ffffff;
-
-  --el-text-color-primary: var(--apple-label);
-  --el-text-color-regular: var(--apple-label-secondary);
-  --el-text-color-secondary: var(--apple-label-tertiary);
-  --el-text-color-placeholder: var(--apple-label-quaternary);
-  --el-text-color-disabled: var(--apple-label-quaternary);
-
-  --el-border-color: rgba(0, 0, 0, 0.12);
-  --el-border-color-light: rgba(0, 0, 0, 0.08);
-  --el-border-color-lighter: rgba(0, 0, 0, 0.06);
-  --el-border-color-extra-light: rgba(0, 0, 0, 0.04);
-  --el-border-color-hover: rgba(0, 0, 0, 0.2);
-
-  --el-fill-color: rgba(120, 120, 128, 0.12);
-  --el-fill-color-light: rgba(120, 120, 128, 0.09);
-  --el-fill-color-lighter: rgba(120, 120, 128, 0.06);
-  --el-fill-color-blank: #ffffff;
-  --el-fill-color-dark: rgba(120, 120, 128, 0.16);
-
-  --el-box-shadow: 0 12px 32px rgba(0, 0, 0, 0.1), 0 0 0 0.5px rgba(0, 0, 0, 0.05);
-  --el-box-shadow-light: 0 6px 18px rgba(0, 0, 0, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
-  --el-box-shadow-lighter: 0 2px 8px rgba(0, 0, 0, 0.06);
-  --el-box-shadow-dark: 0 24px 60px rgba(0, 0, 0, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.06);
-
-  --el-overlay-color: rgba(0, 0, 0, 0.32);
-  --el-overlay-color-light: rgba(0, 0, 0, 0.24);
-  --el-mask-color: rgba(255, 255, 255, 0.86);
-  --el-mask-color-extra-light: rgba(255, 255, 255, 0.4);
-
-  --el-transition-duration: 0.24s;
-  --el-transition-duration-fast: 0.16s;
-  --el-transition-function-ease-in-out-bezier: cubic-bezier(0.32, 0.72, 0, 1);
-  --el-transition-function-fast-bezier: cubic-bezier(0.32, 0.72, 0, 1);
-}
-
 html .el-dialog {
   padding: 0;
   overflow: hidden;

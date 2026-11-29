@@ -142,10 +142,10 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
 
 <style scoped>
 .agent-os-goal-card {
-  background: #ffffff;
+  background: var(--apple-canvas-raised);
   border: 1px solid var(--apple-separator);
   border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+  box-shadow: var(--shadow-md);
   min-width: 0;
   padding: 18px;
 }
@@ -260,7 +260,7 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
 }
 
 .agent-os-goal-progress :deep(.el-progress-bar__outer) {
-  background: #eaf0f8;
+  background: var(--apple-canvas-sunken);
 }
 
 .agent-os-constraints {
@@ -362,8 +362,8 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
 
 .agent-os-state__retry {
   align-items: center;
-  background: #ffffff;
-  border: 1px solid #fdba74;
+  background: var(--apple-canvas-raised);
+  border: 1px solid var(--apple-orange-border);
   border-radius: 7px;
   color: var(--apple-orange-text);
   cursor: pointer;
@@ -379,7 +379,7 @@ function statusIcon(status: GoalSummary["status"]): typeof CircleCheck {
 }
 
 .agent-os-state__retry:hover {
-  background: #fffaf5;
+  background: var(--apple-orange-canvas);
 }
 
 .agent-os-state__retry:focus-visible,

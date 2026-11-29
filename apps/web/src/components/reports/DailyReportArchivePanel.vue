@@ -106,7 +106,7 @@ function formatUpdatedAt(value: string): string {
 }
 
 .archive-title {
-  color: #172033;
+  color: var(--apple-label);
   font-size: 13px;
   font-weight: 700;
   justify-content: space-between;
@@ -117,7 +117,7 @@ function formatUpdatedAt(value: string): string {
 }
 
 .archive-metrics {
-  border-bottom: 1px solid #e6e9ee;
+  border-bottom: 1px solid var(--apple-separator);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: -4px 0 10px;
@@ -135,11 +135,11 @@ function formatUpdatedAt(value: string): string {
 }
 
 .archive-metrics > div + div {
-  border-left: 1px solid #e6e9ee;
+  border-left: 1px solid var(--apple-separator);
 }
 
 .archive-metrics strong {
-  color: #111827;
+  color: var(--apple-label);
   font-size: 18px;
   grid-column: 1 / -1;
 }
@@ -167,13 +167,13 @@ function formatUpdatedAt(value: string): string {
 }
 
 .archive-row:hover {
-  background: #f6f7f9;
-  border-color: #e1e5ea;
+  background: var(--apple-fill-tertiary);
+  border-color: var(--apple-separator-opaque);
 }
 
 .archive-row.active {
-  background: #f0f5ff;
-  border-color: #b9cff7;
+  background: var(--apple-blue-tint);
+  border-color: var(--apple-blue-border);
 }
 
 .archive-row-main,
@@ -184,12 +184,12 @@ function formatUpdatedAt(value: string): string {
 }
 
 .archive-row-main strong {
-  color: #172033;
+  color: var(--apple-label);
   font-size: 13px;
 }
 
 .archive-row small {
-  color: #7b8494;
+  color: var(--apple-label-secondary);
   font-size: 10px;
   overflow: hidden;
   text-overflow: ellipsis;

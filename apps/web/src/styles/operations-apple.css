@@ -11,7 +11,7 @@
   padding: 24px 14px 16px;
   overflow-y: auto;
   overflow-x: hidden;
-  background: #fbfcfe;
+  background: var(--apple-canvas-raised);
   border-right: 1px solid var(--ops-line);
   box-shadow: none;
   color: var(--ops-text);
@@ -34,8 +34,8 @@
   height: 34px;
   flex: 0 0 34px;
   border-radius: 10px;
-  background: #243c60;
-  color: #ffffff;
+  background: var(--apple-label);
+  color: var(--apple-canvas-raised);
 }
 
 .brand-mark svg { color: inherit; }
@@ -88,13 +88,13 @@
 }
 
 .nav button:hover {
-  background: #edf1f6;
+  background: var(--apple-canvas-sunken);
   border-color: transparent;
   color: var(--ops-text);
 }
 
 .nav button.active {
-  background: #e7eefb;
+  background: var(--apple-blue-tint);
   border-color: transparent;
   box-shadow: none;
   color: var(--ops-blue);
@@ -361,12 +361,12 @@
 
 .overview-operations__primary-grid .operations-metric--risk,
 .overview-operations__secondary-grid .operations-metric--risk {
-  background: #fff8f7;
+  background: var(--apple-red-tint);
 }
 
 .overview-operations__primary-grid .operations-metric--attention,
 .overview-operations__secondary-grid .operations-metric--attention {
-  background: #fffbf2;
+  background: var(--apple-orange-tint);
 }
 
 .top-actions-panel,
@@ -420,7 +420,7 @@ th {
 }
 
 tbody tr:hover {
-  background: #f7faff;
+  background: var(--apple-blue-tint);
 }
 
 @media (max-width: 1180px) {

@@ -161,7 +161,7 @@ function selectDailyExport(value: string | number | object): void {
 }
 
 .reports-head h2 {
-  color: #172033;
+  color: var(--apple-label);
   font-size: 26px;
   line-height: 1.2;
   margin: 3px 0 0;
