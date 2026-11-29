@@ -892,6 +892,7 @@ td small {
   box-shadow: 0 2px 4px rgba(202, 138, 4, 0.2);
 }
 
+.smtp-banner h2,
 .smtp-banner h3 {
   margin: 0 0 6px 0;
   color: var(--color-warning-text);

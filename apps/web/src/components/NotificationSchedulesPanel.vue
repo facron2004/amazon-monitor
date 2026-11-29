@@ -29,14 +29,14 @@ const emit = defineEmits<Emits>();
       <span>{{ notificationSchedules.length }} 个计划</span>
     </div>
     <form class="notification-form" @submit.prevent="emit('create-notification')">
-      <input v-model="notificationForm.name" placeholder="计划名称" />
-      <select v-model="notificationForm.channel">
+      <input v-model="notificationForm.name" aria-label="通知计划名称" placeholder="计划名称" />
+      <select v-model="notificationForm.channel" aria-label="通知发送通道">
         <option value="email">邮箱</option>
         <option value="feishu">飞书</option>
       </select>
-      <input v-model="notificationForm.target" :placeholder="notificationForm.channel === 'email' ? 'ops@example.com' : 'https://open.feishu.cn/open-apis/bot/v2/hook/...'" />
-      <input v-model="notificationForm.sendTime" type="time" />
-      <select v-model="notificationForm.status">
+      <input v-model="notificationForm.target" aria-label="通知目标（邮箱地址或飞书 Webhook 地址）" :placeholder="notificationForm.channel === 'email' ? 'ops@example.com' : 'https://open.feishu.cn/open-apis/bot/v2/hook/...'" />
+      <input v-model="notificationForm.sendTime" aria-label="每日发送时间" type="time" />
+      <select v-model="notificationForm.status" aria-label="通知计划状态">
         <option value="enabled">启用</option>
         <option value="disabled">停用</option>
       </select>

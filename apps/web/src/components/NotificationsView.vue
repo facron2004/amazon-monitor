@@ -28,7 +28,7 @@ const emit = defineEmits<Emits>();
     <div class="smtp-banner">
       <div class="smtp-icon">i</div>
       <div>
-        <h3>邮件发送与排期设置</h3>
+        <h2 class="smtp-banner-title">邮件发送与排期设置</h2>
         <p>
           在这里配置周期发送。邮箱通道会直接使用 API 服务环境中的 SMTP 设置。EXE 推荐将配置文件放在 <code>%APPDATA%\Amazon Monitor\.env</code>，也支持放在 EXE 同目录；开发环境继续读取项目根目录的 <code>.env</code>。
         </p>
