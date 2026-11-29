@@ -247,7 +247,9 @@
 }
 
 .top-actions-empty small {
-  color: var(--apple-label-tertiary);
+  /* WCAG: small hint text needs 4.5:1; the tertiary label token only
+     reaches ~3.2:1 on the sunken canvas. */
+  color: var(--apple-label-secondary);
 }
 
 .top-actions-list {

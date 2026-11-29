@@ -152,7 +152,9 @@ label {
 }
 
 label > span {
-  color: var(--apple-label-tertiary);
+  /* WCAG: 10px labels need 4.5:1; the tertiary label token only reaches
+     ~3.3:1 on the canvas, the secondary label token clears it. */
+  color: var(--apple-label-secondary);
   font-size: 10px;
   font-weight: 650;
 }

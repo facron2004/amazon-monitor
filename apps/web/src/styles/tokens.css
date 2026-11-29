@@ -54,7 +54,9 @@
   --apple-blue-tint-strong: rgba(0, 113, 227, 0.16);
 
   --apple-green: #34c759;
-  --apple-green-text: #1d8348;
+  /* WCAG: green-700 shades stay ≥4.5:1 on both white and the green tint;
+     the previous value only reached ~4.3:1 on the tint. */
+  --apple-green-text: #15803d;
   --apple-green-tint: #eaf7ee;
   --apple-green-ring: #4ade80;
   --apple-orange: #ff9f0a;

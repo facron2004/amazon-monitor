@@ -792,7 +792,9 @@ td small {
   align-items: center;
   justify-content: center;
   padding: 56px 24px;
-  color: var(--text-muted);
+  /* WCAG: the 14.5px hint text needs 4.5:1; the muted (tertiary) token only
+     reaches ~3.6:1 on white. */
+  color: var(--apple-label-secondary);
   gap: 12px;
 }
 

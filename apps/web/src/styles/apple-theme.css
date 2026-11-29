@@ -1115,7 +1115,10 @@ html .el-notification {
 }
 
 .ap-kpi-strip__note {
-  color: var(--apple-label-tertiary);
+  /* WCAG: the note ships at 11px (below the large-text threshold), so it
+     needs 4.5:1. The tertiary label token only reaches ~3.2:1 on the strip
+     surface; the secondary label token clears 4.5:1 while staying muted. */
+  color: var(--apple-label-secondary);
   font-size: var(--text-2xs);
   white-space: nowrap;
 }
@@ -1213,7 +1216,9 @@ html .el-notification {
 
 .ap-cell--stack > small {
   display: block;
-  color: var(--apple-label-tertiary);
+  /* WCAG: 11px sub-lines need 4.5:1; the tertiary token only reaches ~3.6:1
+     on white table cells. */
+  color: var(--apple-label-secondary);
   font-size: var(--text-2xs);
   line-height: 1.35;
 }
@@ -1238,7 +1243,9 @@ html .el-notification {
   gap: 8px;
   min-height: 48px;
   padding: 10px;
-  color: var(--apple-label-tertiary);
+  /* WCAG: the xs empty hint needs 4.5:1; use the secondary label token
+     since the tertiary one fails on light surfaces. */
+  color: var(--apple-label-secondary);
   font-size: var(--text-xs);
 }
 

@@ -382,7 +382,9 @@
 
 .overview-shell .operations-metric__label { color: var(--ops-secondary); font-size: 12px; }
 
-.overview-shell .operations-metric small { color: var(--ops-muted); font-size: 11px; }
+/* WCAG: 11px notes need 4.5:1; the muted (tertiary) token only reaches ~3.2:1
+   on the metric surface, so these notes use the secondary label token. */
+.overview-shell .operations-metric small { color: var(--apple-label-secondary); font-size: 11px; }
 
 .overview-shell .operations-metric strong { line-height: 1.2; }
 
