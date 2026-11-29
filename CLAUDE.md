@@ -85,7 +85,7 @@ npx vitest run apps/api/src/amazon/retry.test.ts  # 单文件
 npx vitest run --silent                           # 静默模式
 ```
 
-当前：80 个测试文件，715 个测试用例。
+当前：266 个测试文件，1625 个测试用例（`npm run test:unit` 按 workspace 串行执行）。
 
 ## 编码约定
 
