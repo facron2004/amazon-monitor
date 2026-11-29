@@ -118,6 +118,9 @@ function resultTone(result: InsightReviewResult): TagType {
 .target-cell strong,
 .target-cell small,
 .note-text {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

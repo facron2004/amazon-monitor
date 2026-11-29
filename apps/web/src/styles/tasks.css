@@ -177,7 +177,9 @@
   border-bottom: 1px solid var(--apple-separator);
   color: var(--apple-label);
   font-size: 11px;
-  padding: 10px 8px;
+  /* Density budget: 6px padding + 11px text + border ≈ 30px rows; the
+     previous 10px padding pushed rows to 38px against a 30px gate. */
+  padding: var(--density-cell-pad-y) var(--density-cell-pad-x);
   text-align: right;
 }
 

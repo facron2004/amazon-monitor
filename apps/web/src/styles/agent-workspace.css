@@ -36,6 +36,9 @@
   background: var(--agent-session-active);
   color: var(--apple-canvas-raised);
 }
+/* The timestamp keeps its muted grey on light rows; on the dark active row it
+   must flip to the raised tone (the muted grey only reaches ~2.5:1 there). */
+.agent-session.is-active time { color: var(--apple-canvas-raised); }
 .agent-session time { color: var(--apple-label-secondary); font-size: 11px; }
 .agent-cockpit__conversation {
   display: flex;
