@@ -16,6 +16,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **采集错误文案净化**：总览新鲜度徽章 / 采集中心失败横幅 / 评论 VOC 状态卡 / 采集任务与日志表的 Playwright 原始错误（含 ANSI 转义符、调用栈、本地截图路径）改为清晰的首因摘要。
+- **采集任务队列表分页与搜索**：任务队列增加 50 条/页分页（此前全量渲染历史队列）；搜索"任务 ID、目标或错误"现在真正匹配目标名称（关键词文本 / 类目名 / SKU），修复了此前只能匹配数字 ID 导致搜不到任何任务的问题。
+- **权限拒绝提示本地化**：403 响应改为中文角色指引（"当前账号为只读角色……请切换到运营或管理员账号"），不再透出英文 "Forbidden: role cannot modify this business domain"。
+- **AI 任务描述标签本地化**：Agent 生成任务的描述字段（原因 / 风险 / 置信度 / 依据）由英文标签改为中文。
+- **初始包体积回归**：确认弹窗的 ElMessageBox 改为懒加载（此前把 Element Plus 及其依赖拖进每个登录用户的初始包），初始 JS 389KB → 278KB、初始 CSS 163KB → 119KB，`verify:web-bundle` 重新通过。
+- **全站无障碍 100**：修复所有视图的 WCAG 对比度（小字 tertiary/quaternary → secondary、绿色 / 青色 / 蓝色文字 token 加深）、进度条可访问名称（25 处）、筛选控件 aria-label（40+ 处）、标题层级、表格溢出与行高密度；全部视图 Lighthouse Accessibility 与 Best Practices 达 100。
+- **查询性能**：`insight_events` 增加复合索引 `(status, review_due_date)`（复盘到期队列 71ms → 1.1ms）、品牌矩阵增加日期前置索引（全表扫描 → 索引查找）。
+- **采集失败截图保留策略**：`data/collector-screenshots/` 增加 14 天保留期修剪（挂 runtime-pruner），修复磁盘随失败采集无限膨胀。
+
+### Changed
+
+- **服务文案全面中文化**：竞品 / 列表健康 / 评论 VOC / 利润 / 库存 / 广告 / 每日运营 / 报告撰写等 13 个后端服务的用户可见建议 / 原因 / 风险 / 影响文案（约 250 条）与通知邮件简报（约 85 条）由英文翻译为简体中文。
+- **通知简报中文版**：竞争情报简报（文本 + HTML 渲染）的章节标题、指标标签、执行摘要改为中文。
+- **文档测试计数刷新**：CLAUDE.md / AGENTS.md 的测试规模更新为实测值（266 文件 / 1625 用例）。
+
 ## [1.4.0] - 2026-11-21
 
 ### Added
