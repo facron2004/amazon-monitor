@@ -3,7 +3,7 @@ import { buildAgentActionTask } from "./agent-action-task";
 
 describe("buildAgentActionTask", () => {
   it("preserves the Agent run, evidence, risk, and domain mapping", () => {
-    expect(buildAgentActionTask({
+    const task = buildAgentActionTask({
       runId: 23,
       agentType: "ads_analyst",
       output: {
@@ -21,7 +21,8 @@ describe("buildAgentActionTask", () => {
         needs_human_approval: true
       },
       relatedAsin: "B0TEST1234"
-    })).toMatchObject({
+    });
+    expect(task).toMatchObject({
       sourceType: "ai_run",
       sourceId: "23",
       taskType: "ad",
@@ -29,6 +30,10 @@ describe("buildAgentActionTask", () => {
       relatedAsin: "B0TEST1234",
       aiRecommendation: "Reduce the bid after approval"
     });
+    expect(task.description).toContain("原因：ACOS is above target");
+    expect(task.description).toContain("风险：Traffic may decline");
+    expect(task.description).toContain("Agent 置信度：82%");
+    expect(task.description).toContain("依据：ACOS 42%");
   });
 
   it("routes Product Research recommendations into competitor work", () => {

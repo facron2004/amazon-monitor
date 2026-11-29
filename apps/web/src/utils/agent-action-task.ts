@@ -27,10 +27,10 @@ export function buildAgentActionTask(context: AgentActionTaskContext): CreateTas
     sourceId: String(context.runId),
     title: context.action.action,
     description: [
-      `Reason: ${context.action.reason}`,
-      `Risk: ${context.action.risk}`,
-      `Agent confidence: ${Math.round(context.output.confidence * 100)}%`,
-      ...context.output.evidence.map((item) => `Evidence: ${item}`)
+      `原因：${context.action.reason}`,
+      `风险：${context.action.risk}`,
+      `Agent 置信度：${Math.round(context.output.confidence * 100)}%`,
+      ...context.output.evidence.map((item) => `依据：${item}`)
     ].join("\n"),
     taskType: agentTaskTypes[context.agentType],
     priority: context.action.priority,
