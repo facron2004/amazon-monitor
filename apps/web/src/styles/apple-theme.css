@@ -160,8 +160,48 @@
   display: none;
 }
 
-.sidebar-version {
+/* Account block: signed-in user + logout. `margin-top: auto` on the version
+   link used to be the only bottom anchor; the account block takes over the
+   auto margin so both stack at the sidebar bottom. */
+.sidebar-account {
+  align-items: center;
+  border-top: 1px solid var(--apple-separator);
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
   margin-top: auto;
+  padding: 10px 8px 4px;
+}
+
+.sidebar-account__id {
+  min-width: 0;
+}
+
+.sidebar-account__id strong {
+  color: var(--apple-label);
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-account__id span {
+  color: var(--apple-label-secondary);
+  font-size: 10.5px;
+}
+
+.sidebar-account__logout {
+  color: var(--apple-label-secondary);
+  flex: 0 0 auto;
+}
+
+.sidebar-account__logout:hover:not(:disabled) {
+  color: var(--apple-label);
+}
+
+.sidebar-version {
   padding: 12px 8px 2px;
   border-top: 1px solid var(--apple-separator);
 }

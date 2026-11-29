@@ -1,13 +1,44 @@
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, watch } from "vue";
-import { Database, X } from "@lucide/vue";
+import { Database, LogOut, X } from "@lucide/vue";
 import type { TabKey } from "../constants/tabs";
 import { tabs } from "../constants/tabs";
 import { APP_VERSION, VERSION_RELEASE_DATE } from "../constants/version";
 import { useWriteAccess } from "../composables/useWriteAccess";
+import { useSessionStore } from "../stores/session";
 
 const { canWrite: canViewProfit } = useWriteAccess("view_profit");
 const { canWrite: canViewAds } = useWriteAccess("view_ads");
+
+const sessionStore = useSessionStore();
+const session = computed(() => sessionStore.user);
+
+const roleLabels: Record<string, string> = {
+  admin: "管理员",
+  operator: "运营",
+  developer: "开发",
+  viewer: "只读"
+};
+
+const accountLabel = computed(() => {
+  if (!session.value) return null;
+  const name = session.value.displayName?.trim() || session.value.username;
+  const role = roleLabels[session.value.role] ?? session.value.role;
+  return { name, role };
+});
+
+const loggingOut = ref(false);
+
+async function handleLogout(): Promise<void> {
+  if (loggingOut.value) return;
+  loggingOut.value = true;
+  try {
+    await sessionStore.logout();
+    emit("close");
+  } finally {
+    loggingOut.value = false;
+  }
+}
 
 const props = defineProps<{
   activeTab: TabKey;
@@ -163,6 +194,23 @@ const systemTabs = computed(() => tabs.filter((tab) => ["rules", "data-sources",
           <span>{{ tab.label }}</span>
         </button>
       </nav>
+    </div>
+
+    <div v-if="accountLabel" class="sidebar-account">
+      <div class="sidebar-account__id">
+        <strong :title="accountLabel.name">{{ accountLabel.name }}</strong>
+        <span>{{ accountLabel.role }}</span>
+      </div>
+      <button
+        class="icon-button sidebar-account__logout"
+        type="button"
+        aria-label="退出登录"
+        title="退出登录"
+        :disabled="loggingOut"
+        @click="handleLogout"
+      >
+        <LogOut :size="16" />
+      </button>
     </div>
 
     <a class="sidebar-version" href="/CHANGELOG.md" target="_blank" rel="noopener noreferrer" :title="`版本 v${APP_VERSION} · 发布于 ${VERSION_RELEASE_DATE}`">
