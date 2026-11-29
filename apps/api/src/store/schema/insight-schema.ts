@@ -34,6 +34,10 @@ CREATE INDEX IF NOT EXISTS idx_insight_events_type ON insight_events(event_type,
 CREATE INDEX IF NOT EXISTS idx_insight_events_level ON insight_events(event_level);
 CREATE INDEX IF NOT EXISTS idx_insight_events_status ON insight_events(status);
 CREATE INDEX IF NOT EXISTS idx_insight_events_review_due ON insight_events(review_due_date);
+-- Review-due queries filter status IN (TODO, REVIEW_PENDING) and sort by
+-- review_due_date; without this composite the planner picks the status index
+-- and pays a temp b-tree sort per query (measured 71ms on 17k rows).
+CREATE INDEX IF NOT EXISTS idx_insight_events_status_due ON insight_events(status, review_due_date);
 
 CREATE TABLE IF NOT EXISTS insight_event_notes (
   id TEXT PRIMARY KEY,

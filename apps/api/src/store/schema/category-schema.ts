@@ -170,6 +170,9 @@ CREATE TABLE IF NOT EXISTS amazon_brand_matrix_snapshot (
   UNIQUE(category_id, snapshot_date, brand)
 );
 CREATE INDEX IF NOT EXISTS idx_brand_matrix_category_date ON amazon_brand_matrix_snapshot(category_id, snapshot_date);
+-- Date-first lookups (listBrandMatrix with only date/endDate, no category)
+-- cannot use the category-leading index and degrade to a full scan.
+CREATE INDEX IF NOT EXISTS idx_brand_matrix_date ON amazon_brand_matrix_snapshot(snapshot_date, category_id);
 CREATE INDEX IF NOT EXISTS idx_brand_matrix_brand ON amazon_brand_matrix_snapshot(brand, snapshot_date);
 
 CREATE TABLE IF NOT EXISTS amazon_competitor_signal_log (
