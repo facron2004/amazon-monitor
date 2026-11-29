@@ -170,17 +170,21 @@ function changeLabel(change: number | null): string {
 thead .matrix-keyword-column { z-index: 4; }
 .matrix-keyword-column strong, .matrix-keyword-column small { display: block; }
 .matrix-keyword-column strong { color: var(--apple-label); font-size: 12px; }
-.matrix-keyword-column small { margin-top: 2px; color: var(--apple-label-tertiary); font-size: 10.5px; font-weight: 500; }
+/* WCAG: the 10.5px site/market sub-line needs 4.5:1; the tertiary token only
+   reaches ~3.2:1 on the sunken keyword column. */
+.matrix-keyword-column small { margin-top: 2px; color: var(--apple-label-secondary); font-size: 10.5px; font-weight: 500; }
 .matrix-product-column { width: 152px; min-width: 152px; }
 .matrix-product-head { display: grid; gap: 2px; }
 .matrix-product-head strong { color: var(--apple-label); font-size: 11.5px; }
-.matrix-product-head small { overflow: hidden; color: var(--apple-label-tertiary); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.matrix-product-head small { overflow: hidden; color: var(--apple-label-secondary); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .matrix-kind { width: max-content; padding: 2px 5px; border-radius: 4px; background: var(--apple-canvas-sunken); color: var(--apple-label-secondary); font-size: 10px; }
 .matrix-kind.owned { background: var(--apple-blue-tint); color: var(--apple-blue-active); }
 .matrix-cell { display: grid; gap: 5px; min-height: 44px; }
 .matrix-ranks { display: grid; grid-template-columns: auto 1fr; gap: 1px 8px; align-items: baseline; }
 .matrix-ranks strong { grid-row: span 2; color: var(--apple-label); font-size: 16px; font-variant-numeric: tabular-nums; }
-.matrix-ranks span { color: var(--apple-label-tertiary); font-size: 10px; white-space: nowrap; }
+/* WCAG: the 10px rank sub-lines need 4.5:1; the tertiary token only
+   reaches ~3.6:1 on the white cells. */
+.matrix-ranks span { color: var(--apple-label-secondary); font-size: 10px; white-space: nowrap; }
 .matrix-ranks .positive { color: var(--apple-green-text); }
 .matrix-ranks .negative { color: var(--apple-red-text); }
 .matrix-signals { display: flex; flex-wrap: wrap; gap: 3px; }
