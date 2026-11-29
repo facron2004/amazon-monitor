@@ -117,6 +117,7 @@ function promoLabel(item: CompetitorPoolItem): string | null {
                 class="watch-select"
                 size="small"
                 :model-value="watchLevelFor(item)"
+                :aria-label="`${item.asin} 的竞品等级`"
                 :disabled="!canManageCompetitors || watchStateUpdatingAsin === item.asin"
                 :loading="watchStateUpdatingAsin === item.asin"
                 @update:model-value="updateWatchLevel(item, $event)"
@@ -134,18 +135,18 @@ function promoLabel(item: CompetitorPoolItem): string | null {
           </td>
           <td class="link-col">
             <ElTooltip content="切换重点竞品" placement="top">
-              <ElButton circle text class="table-icon-button" :disabled="!canManageCompetitors" @click.stop="emit('toggle-key-competitor', item)">
+              <ElButton circle text class="table-icon-button" :aria-label="`切换 ${item.asin} 的重点竞品标记`" :disabled="!canManageCompetitors" @click.stop="emit('toggle-key-competitor', item)">
                 <Star v-if="item.isKeyCompetitor" :size="17" />
                 <StarOff v-else :size="17" />
               </ElButton>
             </ElTooltip>
             <ElTooltip content="打开活动日历" placement="top">
-              <ElButton circle text class="table-icon-button" @click.stop="emit('open-product-activity-calendar', item)">
+              <ElButton circle text class="table-icon-button" :aria-label="`打开 ${item.asin} 的活动日历`" @click.stop="emit('open-product-activity-calendar', item)">
                 <CalendarDays :size="17" />
               </ElButton>
             </ElTooltip>
             <ElTooltip content="打开 Amazon" placement="top">
-              <ElButton circle text class="table-icon-button" @click.stop="emit('open-amazon', item)">
+              <ElButton circle text class="table-icon-button" :aria-label="`在 Amazon 打开 ${item.asin}`" @click.stop="emit('open-amazon', item)">
                 <ExternalLink :size="17" />
               </ElButton>
             </ElTooltip>
@@ -165,7 +166,9 @@ function promoLabel(item: CompetitorPoolItem): string | null {
 }
 
 .rating-col small {
-  color: var(--text-muted);
+  /* WCAG: the 10.5px caption needs 4.5:1; the muted token only reaches
+     ~3.6:1 on white rows. */
+  color: var(--apple-label-secondary);
   display: block;
   font-size: 10.5px;
   margin-top: 1px;
@@ -265,7 +268,9 @@ function promoLabel(item: CompetitorPoolItem): string | null {
 .tier-col small {
   display: block;
   margin-top: 2px;
-  color: var(--text-muted);
+  /* WCAG: the 10px ice-type caption needs 4.5:1; the muted token only
+     reaches ~3.5:1 on the row tint. */
+  color: var(--apple-label-secondary);
   font-size: 10px;
   line-height: 1.3;
 }

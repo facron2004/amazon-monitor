@@ -753,7 +753,9 @@ h3 {
 }
 
 .eyebrow {
-  color: var(--apple-blue);
+  /* WCAG: eyebrows render at 10.5px on light grey headers; the base blue
+     only reaches ~3.8:1 there, the active shade clears 4.5:1 everywhere. */
+  color: var(--apple-blue-active);
   font-size: 10.5px;
   font-weight: 650;
   letter-spacing: 0.09em;
@@ -942,6 +944,14 @@ html .el-tag {
   border-radius: 4px;
   font-size: 11px;
   font-weight: 550;
+}
+
+/* WCAG: primary-tinted tags (e.g. "核心") render the primary blue on the
+   light-blue tint at 11px, where the base blue only reaches ~4.26:1. The
+   active shade keeps the hue and clears 4.5:1 on tint backgrounds. EP
+   colors the content span directly, so the override targets the span. */
+html .el-tag--primary .el-tag__content {
+  color: var(--apple-blue-active);
 }
 
 html .el-button {

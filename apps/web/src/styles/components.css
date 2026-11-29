@@ -700,7 +700,9 @@
 
 td small {
   display: block;
-  color: var(--text-muted);
+  /* WCAG: table sub-lines need 4.5:1; the muted (tertiary) token only
+     reaches ~3.6:1 on white rows. */
+  color: var(--apple-label-secondary);
   font-size: 11.5px;
   margin-top: 4px;
   max-width: 180px;

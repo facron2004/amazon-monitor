@@ -56,7 +56,7 @@ function selectCard(eventKey: string): void {
 <template>
   <section :class="['lane-panel', `lane-panel--${props.tone}`]">
     <header class="lane-panel-head">
-      <h3>{{ props.title }} <span class="lane-panel-count">{{ props.count }}</span></h3>
+      <h2>{{ props.title }} <span class="lane-panel-count">{{ props.count }}</span></h2>
       <p>{{ props.explainer }}</p>
     </header>
 
@@ -126,7 +126,7 @@ function selectCard(eventKey: string): void {
 .lane-panel--promotions { border-top: 3px solid var(--apple-orange-text); }
 .lane-panel--fading { border-top: 3px solid var(--apple-red-text); }
 
-.lane-panel-head h3 {
+.lane-panel-head h2 {
   align-items: center;
   color: var(--text-primary);
   display: inline-flex;
@@ -138,14 +138,14 @@ function selectCard(eventKey: string): void {
 .lane-panel-count {
   background: var(--apple-canvas-sunken);
   border-radius: 999px;
-  color: var(--text-muted);
+  color: var(--apple-label-secondary);
   font-size: 11px;
   font-weight: 700;
   padding: 2px 8px;
 }
 
 .lane-panel-head p {
-  color: var(--text-muted);
+  color: var(--apple-label-secondary);
   font-size: 11.5px;
   margin: 4px 0 0;
 }
@@ -191,7 +191,7 @@ function selectCard(eventKey: string): void {
 }
 
 .lane-card-meta small {
-  color: var(--text-muted);
+  color: var(--apple-label-secondary);
   display: block;
   font-size: 11px;
   font-weight: 500;
@@ -208,7 +208,7 @@ function selectCard(eventKey: string): void {
 .lane-card-delta.is-up { background: var(--apple-green-tint); color: var(--apple-green-text); }
 .lane-card-delta.is-down { background: var(--apple-red-tint); color: var(--apple-red-text); }
 .lane-card-delta.is-flat { background: var(--apple-canvas-sunken); color: var(--apple-label-secondary); }
-.lane-card-delta.is-neutral { background: var(--apple-canvas-sunken); color: var(--apple-label-tertiary); }
+.lane-card-delta.is-neutral { background: var(--apple-canvas-sunken); color: var(--apple-label-secondary); }
 
 .lane-card-tag {
   color: var(--text-secondary);
@@ -224,7 +224,7 @@ function selectCard(eventKey: string): void {
   color: var(--text-secondary);
   cursor: pointer;
   display: inline-flex;
-  height: 22px;
+  height: 24px;
   justify-content: center;
   padding: 0;
   width: 24px;
@@ -259,7 +259,7 @@ function selectCard(eventKey: string): void {
 }
 
 .lane-panel-table small {
-  color: var(--text-muted);
+  color: var(--apple-label-secondary);
   font-size: 11px;
 }
 
@@ -278,7 +278,7 @@ function selectCard(eventKey: string): void {
 }
 
 .lane-panel-table li span {
-  color: var(--text-muted);
+  color: var(--apple-label-secondary);
 }
 
 .lane-panel-table li strong {

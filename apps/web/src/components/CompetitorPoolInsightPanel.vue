@@ -248,12 +248,16 @@ function statDeltaText(
 
 .competitor-insight-stats li small {
   display: block;
-  color: var(--text-muted);
+  /* WCAG: the 10.5px label needs 4.5:1; the muted token only reaches ~3.2:1
+     on the sunken stat tile. */
+  color: var(--apple-label-secondary);
   font-size: 10.5px;
 }
 
 .competitor-insight-stats li em {
-  color: var(--apple-label-quaternary);
+  /* WCAG: the 10.5px delta needs 4.5:1; the quaternary token only reaches
+     ~2.3:1 on the sunken stat tile. */
+  color: var(--apple-label-secondary);
   font-size: 10.5px;
   font-style: normal;
   font-weight: 600;
@@ -262,7 +266,8 @@ function statDeltaText(
 .competitor-insight-top small {
   display: block;
   margin-bottom: 4px;
-  color: var(--text-muted);
+  /* WCAG: the 10.5px hint needs 4.5:1 on the white aside. */
+  color: var(--apple-label-secondary);
   font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -358,7 +363,9 @@ function statDeltaText(
 
 .competitor-insight-asin {
   display: block;
-  color: var(--text-muted);
+  /* WCAG: the 10.5px ASIN needs 4.5:1; the muted token only reaches ~3.2:1
+     on the sunken row. */
+  color: var(--apple-label-secondary);
   font-family: inherit;
   font-size: 10.5px;
   font-weight: 500;

@@ -191,12 +191,12 @@ const items = computed<KpiItem[]>(() => [
   color: var(--text-muted);
 }
 .kpi-card-delta.is-none {
-  color: var(--apple-label-quaternary);
+  color: var(--apple-label-secondary);
 }
 
 .kpi-card-note {
   overflow: hidden;
-  color: var(--text-muted);
+  color: var(--apple-label-secondary);
   font-size: 10.5px;
   text-overflow: ellipsis;
   white-space: nowrap;

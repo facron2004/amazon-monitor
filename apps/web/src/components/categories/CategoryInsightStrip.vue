@@ -162,7 +162,9 @@ function jumpToBoard(brand: string | null): void {
 }
 
 .insight-strip-body small {
-  color: var(--text-muted);
+  /* WCAG: the 11px hint needs 4.5:1; the muted (tertiary) token only reaches
+     ~3.6:1 on the white strip. */
+  color: var(--apple-label-secondary);
   display: block;
   font-size: 11px;
 }

@@ -74,7 +74,7 @@ function handleCloseManagement(): void {
 
     <div class="category-header-controls">
       <label class="category-header-select">
-        <select :value="props.selectedCategoryId ?? ''" @change="handleCategoryChange">
+        <select aria-label="选择类目" :value="props.selectedCategoryId ?? ''" @change="handleCategoryChange">
           <option value="" disabled>请选择类目</option>
           <option v-for="category in categories" :key="category.id" :value="category.id">
             {{ categoryLabel(category.name) }} · {{ category.marketplace }}

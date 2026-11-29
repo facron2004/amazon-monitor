@@ -194,12 +194,16 @@ const items = computed(() => props.kpis);
   color: var(--text-muted);
 }
 .kpi-card-delta.is-none {
-  color: var(--apple-label-quaternary);
+  /* WCAG: the 10.5px delta needs 4.5:1; the quaternary token only reaches
+     ~2.3:1 on the sunken strip. */
+  color: var(--apple-label-secondary);
 }
 
 .kpi-card-note {
   overflow: hidden;
-  color: var(--text-muted);
+  /* WCAG: the 10.5px note needs 4.5:1; the muted (tertiary) token only
+     reaches ~3.2:1 on the sunken strip. */
+  color: var(--apple-label-secondary);
   font-size: 10.5px;
   text-overflow: ellipsis;
   white-space: nowrap;

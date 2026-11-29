@@ -154,18 +154,18 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
           @input="handleQueryInput"
         />
       </div>
-      <select :value="categoryBrandFilter" @change="handleBrandChange">
+      <select aria-label="按品牌筛选" :value="categoryBrandFilter" @change="handleBrandChange">
         <option value="all">全部品牌</option>
         <option v-for="brand in categoryBrandOptions" :key="brand" :value="brand">{{ brand }}</option>
       </select>
-      <select :value="iceTypeFilter" @change="handleIceTypeChange">
+      <select aria-label="按冰型筛选" :value="iceTypeFilter" @change="handleIceTypeChange">
         <option value="all">全部 ICE TYPE</option>
         <option v-for="label in categoryIceTypeOptions" :key="label" :value="label">{{ label }}</option>
       </select>
-      <select :value="dealCouponFilter" @change="handleDealCouponChange">
+      <select aria-label="按活动筛选" :value="dealCouponFilter" @change="handleDealCouponChange">
         <option v-for="option in DEAL_COUPON_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
       </select>
-      <select :value="categoryRankWindow" @change="handleRankWindowChange">
+      <select aria-label="按榜单范围筛选" :value="categoryRankWindow" @change="handleRankWindowChange">
         <option v-for="option in RANK_WINDOW_OPTIONS" :key="option.value" :value="option.value">{{ option.label }}</option>
       </select>
       <button type="button" class="bsr-board-refresh" title="重置筛选" @click="handleRefresh">
@@ -257,7 +257,7 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
 
     <div class="bsr-board-pager">
       <div class="bsr-board-pager-pages">
-        <button type="button" class="pager-nav" :disabled="paged.page <= 1" @click="gotoPage(paged.page - 1)">
+        <button type="button" class="pager-nav" aria-label="上一页" :disabled="paged.page <= 1" @click="gotoPage(paged.page - 1)">
           <ChevronLeft :size="14" />
         </button>
         <button
@@ -269,13 +269,13 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
         >
           {{ page }}
         </button>
-        <button type="button" class="pager-nav" :disabled="paged.page >= pageCount" @click="gotoPage(paged.page + 1)">
+        <button type="button" class="pager-nav" aria-label="下一页" :disabled="paged.page >= pageCount" @click="gotoPage(paged.page + 1)">
           <ChevronRight :size="14" />
         </button>
       </div>
       <div class="bsr-board-pager-right">
         <label>
-          <select :value="bsrTablePageSize" @change="handlePageSizeChange">
+          <select aria-label="每页条数" :value="bsrTablePageSize" @change="handlePageSizeChange">
             <option v-for="size in [10, 20, 50, 100]" :key="size" :value="size">{{ size }} 条/页</option>
           </select>
         </label>
@@ -286,6 +286,7 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
             min="1"
             :max="pageCount"
             :value="paged.page"
+            aria-label="跳转到页码"
             @change="(event) => gotoPage(Number((event.target as HTMLInputElement).value))"
           />
         </span>
@@ -343,7 +344,7 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
 }
 
 .rank-cell > small {
-  color: var(--text-muted);
+  color: var(--apple-label-secondary);
   font-size: 10px;
   white-space: nowrap;
 }

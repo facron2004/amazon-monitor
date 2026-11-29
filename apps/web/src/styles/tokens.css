@@ -75,7 +75,11 @@
   --apple-red-border: #fecaca;
   --apple-purple: #af52de;
   --apple-purple-tint: #f5ebfb;
-  --apple-teal: #30b0c7;
+  /* WCAG: teal is also used as small-text color (promo chips, insight
+     values); the brighter cyan only reached ~2.6:1 on white. This teal-700
+     shade keeps the hue and clears 4.5:1 for text and stays legible in
+     tint backgrounds; solid fills that used the brighter value read fine. */
+  --apple-teal: #0e7490;
   --apple-yellow: #ffd60a;
 
   /* Intel tone gradients - dual-stop accents for story cards */
