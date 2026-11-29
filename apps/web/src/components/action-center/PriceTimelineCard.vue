@@ -100,7 +100,7 @@ onBeforeUnmount(disposeChart);
     </header>
 
     <ElSkeleton v-if="loading" animated :rows="3" />
-    <ElEmpty v-else-if="!summary" description="No price history evidence yet" :image-size="56" />
+    <ElEmpty v-else-if="!summary" description="暂无价格历史证据" :image-size="56" />
     <template v-else>
       <div class="timeline-kpis">
         <ElStatistic title="标价" :value="summary.latestCurrentPrice ?? 0" prefix="$" :precision="2" />

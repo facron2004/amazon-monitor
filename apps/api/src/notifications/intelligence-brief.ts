@@ -140,39 +140,39 @@ export function collectNotificationBriefData(
 
 export function buildNotificationBriefText(data: NotificationBriefData, links: NotificationBriefLinks = {}): string {
   return [
-    "# Amazon Competitive Intelligence Brief",
+    "# Amazon 竞争情报简报",
     "",
     `${data.date} · ${data.monitorScope}`,
-    `${data.criticalCount} Critical Changes · ${data.productsChanged} Products Changed`,
+    `${data.criticalCount} 个关键变化 · ${data.productsChanged} 个商品发生变化`,
     "",
-    "## Today in 30 seconds",
+    "## 30 秒速览",
     ...buildExecutiveSummary(data).map((line) => `- ${line}`),
     "",
-    "## Critical Alerts",
-    ...(data.criticalEvents.length ? data.criticalEvents.map(formatEventText) : ["- No critical or important events recorded"]),
+    "## 关键预警",
+    ...(data.criticalEvents.length ? data.criticalEvents.map(formatEventText) : ["- 未记录关键或重要事件"]),
     "",
-    "## Market Movement",
-    `- Products Changed: ${data.productsChanged}`,
-    `- Price Drops: ${data.marketMetrics.priceDrops}`,
-    `- Ranking Surges: ${data.marketMetrics.rankingSurges}`,
-    `- New Listings: ${data.marketMetrics.newListings}`,
-    `- Market read: ${data.marketMetrics.activityInsight}`,
+    "## 市场动态",
+    `- 发生变化商品数：${data.productsChanged}`,
+    `- 降价次数：${data.marketMetrics.priceDrops}`,
+    `- 排名拉升：${data.marketMetrics.rankingSurges}`,
+    `- 新上榜：${data.marketMetrics.newListings}`,
+    `- 市场解读：${data.marketMetrics.activityInsight}`,
     "",
-    "## Leaderboard Movers",
+    "## 排行榜异动",
     ...formatMoversText(data.rankingMovers),
     "",
-    "## Price & Promotion Watch (BSR Coupon / Deal)",
-    ...(data.priceAlerts.length ? data.priceAlerts.map(formatPriceAlertText) : ["- No price or promotion alerts recorded"]),
+    "## 价格与促销关注（BSR Coupon / Deal）",
+    ...(data.priceAlerts.length ? data.priceAlerts.map(formatPriceAlertText) : ["- 未记录到价格或促销预警"]),
     "",
-    "## Keyword Movement",
-    ...(data.keywordMovements.length ? data.keywordMovements.map(formatKeywordMovementText) : ["- No keyword ranking movement recorded"]),
+    "## 关键词排名变化",
+    ...(data.keywordMovements.length ? data.keywordMovements.map(formatKeywordMovementText) : ["- 未记录到关键词排名变化"]),
     "",
-    `## Other Changes (${data.otherChanges.total})`,
+    `## 其他变化（${data.otherChanges.total}）`,
     ...formatOtherChangesText(data.otherChanges),
     "",
-    "## Email actions",
-    links.dashboardUrl ? `- View full market brief: ${links.dashboardUrl}` : "- View full market brief: configure PUBLIC_BASE_URL",
-    links.reportUrl ? `- Download Excel evidence: ${links.reportUrl}` : "- Download Excel evidence: included as attachment"
+    "## 邮件操作",
+    links.dashboardUrl ? `- 查看完整市场简报：${links.dashboardUrl}` : "- 查看完整市场简报：请配置 PUBLIC_BASE_URL",
+    links.reportUrl ? `- 下载 Excel 证据：${links.reportUrl}` : "- 下载 Excel 证据：已作为附件附带"
   ].join("\n");
 }
 
@@ -185,12 +185,12 @@ export function buildExecutiveSummary(data: NotificationBriefData): string[] {
     return `${prefix} ${event.title}: ${compactText(headline, 150)}`;
   });
   if (data.marketMetrics.rankingSurges > 0 && lines.length < 4) {
-    lines.push(`🟠 ${data.marketMetrics.rankingSurges} ranking movements recorded; ${data.marketMetrics.priceDrops} price drops and ${data.marketMetrics.couponChanges} promotion changes need context.`);
+    lines.push(`🟠 记录到 ${data.marketMetrics.rankingSurges} 次排名异动；${data.marketMetrics.priceDrops} 次降价和 ${data.marketMetrics.couponChanges} 次促销变化需结合背景判断。`);
   }
   if (data.keywordMovements.length > 0 && lines.length < 4) {
-    lines.push(`🟢 ${data.keywordMovements.length} monitored keyword movements are ready for review in the dashboard.`);
+    lines.push(`🟢 ${data.keywordMovements.length} 个监控关键词排名变化已可在控制台复盘。`);
   }
-  return lines.length ? lines.slice(0, 4) : ["🟢 No material critical changes were recorded; review the full brief for the latest market state."];
+  return lines.length ? lines.slice(0, 4) : ["🟢 未记录到关键性变化；请查看完整简报了解最新市场状态。"];
 }
 
 function buildCriticalEvents(insightEvents: InsightEvent[], categorySignals: CategorySignalLog[], alerts: AlertLog[], bsrChanges: BsrRankChange[]): NotificationBriefEvent[] {
@@ -222,7 +222,7 @@ function buildInsightEvent(event: InsightEvent): NotificationBriefEvent {
     id: event.id,
     severity: event.eventLevel === "P0" || event.scoreLevel === "S" ? "critical" : "important",
     tag: eventTag(event.eventType),
-    title: `${eventTag(event.eventType)} ${event.brand ?? event.asin ?? "Market signal"}`,
+    title: `${eventTag(event.eventType)} ${event.brand ?? event.asin ?? "市场信号"}`,
     asin: event.asin,
     brand: event.brand,
     productTitle: event.evidence.title ?? null,
@@ -260,8 +260,8 @@ function buildAlertEvent(alert: AlertLog): NotificationBriefEvent {
   return {
     id: `alert:${alert.id ?? `${alert.alertDate}:${alert.keyword}:${alert.asin}:${alert.alertType}`}`,
     severity: alert.alertLevel === "critical" || alert.alertLevel === "high" ? "critical" : "important",
-    tag: "⚠ Market Alert / 市场告警",
-    title: `⚠ Market Alert / 市场告警 ${alert.brand ?? alert.asin}`,
+    tag: "⚠ 市场告警",
+    title: `⚠ 市场告警 ${alert.brand ?? alert.asin}`,
     asin: alert.asin,
     brand: alert.brand,
     productTitle: alert.title,
@@ -278,7 +278,7 @@ function buildAlertEvent(alert: AlertLog): NotificationBriefEvent {
 function buildBsrEvent(change: BsrRankChange): NotificationBriefEvent {
   const metric = rankMetric(change.previousRank, change.currentRank, change.rankChange);
   const up = change.changeType === "new_entry" || (change.rankChange ?? 0) > 0;
-  const tag = up ? "🚀 Ranking Surge / 排名拉升" : "⚠ Ranking Drop / 排名下滑";
+  const tag = up ? "🚀 排名拉升" : "⚠ 排名下滑";
   return {
     id: `bsr:${change.sourceType}:${change.sourceId ?? ""}:${change.category}:${change.asin}`,
     severity: up && (change.rankChange ?? 0) >= 20 ? "critical" : "important",
@@ -291,7 +291,7 @@ function buildBsrEvent(change: BsrRankChange): NotificationBriefEvent {
     productUrl: change.productUrl,
     primaryMetric: metric,
     metrics: metric ? [metric] : [],
-    insight: `${change.category} BSR changed ${formatRank(change.previousRank)} → ${formatRank(change.currentRank)}.`,
+    insight: `${change.category} BSR 变化 ${formatRank(change.previousRank)} → ${formatRank(change.currentRank)}。`,
     action: "检查该 ASIN 的价格、Coupon 与核心关键词走势，确认排名变化是否可持续。",
     priority: (up ? 250 : 150) + Math.abs(change.rankChange ?? 0)
   };
@@ -304,7 +304,7 @@ function insightMetrics(event: InsightEvent): Array<NotificationBriefMetric | nu
     priceMetric(evidence.priceBefore ?? null, evidence.priceAfter ?? null, evidence.priceChangeRate ?? null),
     reviewMetric(evidence.reviewCountBefore ?? null, evidence.reviewCountAfter ?? null, evidence.reviewCountChange ?? null),
     textMetric("Coupon", evidence.couponBefore ?? null, evidence.couponAfter ?? null),
-    numberMetric("Rating", evidence.ratingBefore ?? null, evidence.ratingAfter ?? null, evidence.ratingChange ?? null)
+    numberMetric("评分", evidence.ratingBefore ?? null, evidence.ratingAfter ?? null, evidence.ratingChange ?? null)
   ];
 }
 
@@ -321,16 +321,16 @@ function rankingMover(change: BsrRankChange, direction: "up" | "down"): Notifica
 function buildPriceAlerts(input: { priceHistory: ProductPriceHistory[]; categorySnapshots: BestsellerRankSnapshot[]; activityEvents: CompetitorActivityEvent[]; insightEvents: InsightEvent[]; dailyChanges: DailyChange[] }): NotificationBriefPriceAlert[] {
   const alerts: NotificationBriefPriceAlert[] = [];
   for (const item of input.priceHistory) {
-    if (item.currentPrice !== null && item.t90LowPrice !== null && item.currentPrice <= item.t90LowPrice) alerts.push({ label: "90D Low", asin: item.asin, brand: item.brand, title: item.title, before: null, now: formatPrice(item.currentPrice), detail: "Current price is at or below the recorded 90-day low.", productUrl: item.productUrl ?? null, priority: 80 });
-    if (item.couponText || item.dealBadge) alerts.push({ label: item.dealBadge ? "Deal Active" : "Coupon Active", asin: item.asin, brand: item.brand, title: item.title, before: null, now: promotionText(item.couponText, item.dealBadge), detail: "Promotion is active in the latest category snapshot.", productUrl: item.productUrl ?? null, priority: 55 });
+    if (item.currentPrice !== null && item.t90LowPrice !== null && item.currentPrice <= item.t90LowPrice) alerts.push({ label: "90 天最低", asin: item.asin, brand: item.brand, title: item.title, before: null, now: formatPrice(item.currentPrice), detail: "当前价格已达到或低于近 90 天记录最低价。", productUrl: item.productUrl ?? null, priority: 80 });
+    if (item.couponText || item.dealBadge) alerts.push({ label: item.dealBadge ? "Deal 进行中" : "Coupon 进行中", asin: item.asin, brand: item.brand, title: item.title, before: null, now: promotionText(item.couponText, item.dealBadge), detail: "最新类目快照中促销正在进行。", productUrl: item.productUrl ?? null, priority: 55 });
   }
-  for (const item of input.categorySnapshots.filter((snapshot) => snapshot.couponText || snapshot.dealBadge)) alerts.push({ label: item.dealBadge ? "Deal Active" : "Coupon Active", asin: item.asin, brand: item.brand, title: item.title, before: null, now: promotionText(item.couponText, item.dealBadge), detail: "Promotion is active in the latest BSR snapshot.", productUrl: item.productUrl ?? null, priority: 50 });
-  for (const event of input.activityEvents.filter((item) => ["price_drop", "coupon_start", "coupon_increase", "deal_start"].includes(item.eventType))) alerts.push({ label: activityLabel(event.eventType), asin: event.asin ?? "-", brand: event.brand, title: event.title ?? event.asin ?? "Market event", before: event.priceBefore === null ? null : formatPrice(event.priceBefore), now: event.priceAfter === null ? event.couponAfter ?? event.dealType : formatPrice(event.priceAfter), detail: compactText(event.eventSummary, 160), productUrl: null, priority: eventLevelPriority(event.eventLevel) });
+  for (const item of input.categorySnapshots.filter((snapshot) => snapshot.couponText || snapshot.dealBadge)) alerts.push({ label: item.dealBadge ? "Deal 进行中" : "Coupon 进行中", asin: item.asin, brand: item.brand, title: item.title, before: null, now: promotionText(item.couponText, item.dealBadge), detail: "最新 BSR 快照中促销正在进行。", productUrl: item.productUrl ?? null, priority: 50 });
+  for (const event of input.activityEvents.filter((item) => ["price_drop", "coupon_start", "coupon_increase", "deal_start"].includes(item.eventType))) alerts.push({ label: activityLabel(event.eventType), asin: event.asin ?? "-", brand: event.brand, title: event.title ?? event.asin ?? "市场事件", before: event.priceBefore === null ? null : formatPrice(event.priceBefore), now: event.priceAfter === null ? event.couponAfter ?? event.dealType : formatPrice(event.priceAfter), detail: compactText(event.eventSummary, 160), productUrl: null, priority: eventLevelPriority(event.eventLevel) });
   for (const event of input.insightEvents.filter((item) => ["PRICE_DROP", "PRICE_NEW_LOW", "COUPON_ADDED", "DEAL_ADDED"].includes(item.eventType))) {
-    const price = insightMetrics(event).find((metric) => metric?.label === "Price") ?? null;
-    alerts.push({ label: event.eventType === "PRICE_NEW_LOW" ? "New Low" : event.eventType === "COUPON_ADDED" ? "Coupon Added" : event.eventType === "DEAL_ADDED" ? "Deal Started" : "Price Drop", asin: event.asin ?? "-", brand: event.brand, title: event.evidence.title ?? event.eventTitle, before: price?.before ?? null, now: price?.now ?? null, detail: compactText(event.eventSummary, 160), productUrl: event.evidence.productUrl ?? null, priority: insightPriority(event) });
+    const price = insightMetrics(event).find((metric) => metric?.label === "价格") ?? null;
+    alerts.push({ label: event.eventType === "PRICE_NEW_LOW" ? "新低" : event.eventType === "COUPON_ADDED" ? "新增 Coupon" : event.eventType === "DEAL_ADDED" ? "Deal 开始" : "降价", asin: event.asin ?? "-", brand: event.brand, title: event.evidence.title ?? event.eventTitle, before: price?.before ?? null, now: price?.now ?? null, detail: compactText(event.eventSummary, 160), productUrl: event.evidence.productUrl ?? null, priority: insightPriority(event) });
   }
-  for (const change of input.dailyChanges.filter((item) => ["price_drop", "historical_low", "new_coupon"].includes(item.changeType))) alerts.push({ label: change.changeType === "historical_low" ? "New Low" : change.changeType === "new_coupon" ? "Coupon Added" : "Price Drop", asin: change.asin, brand: change.brand, title: change.title, before: formatPrice(change.yesterdayPrice), now: formatPrice(change.todayPrice), detail: `${change.keyword} · ${change.changeType}`, productUrl: null, priority: 60 });
+  for (const change of input.dailyChanges.filter((item) => ["price_drop", "historical_low", "new_coupon"].includes(item.changeType))) alerts.push({ label: change.changeType === "historical_low" ? "新低" : change.changeType === "new_coupon" ? "新增 Coupon" : "降价", asin: change.asin, brand: change.brand, title: change.title, before: formatPrice(change.yesterdayPrice), now: formatPrice(change.todayPrice), detail: `${change.keyword} · ${change.changeType}`, productUrl: null, priority: 60 });
   const unique = new Map<string, NotificationBriefPriceAlert>();
   for (const alert of alerts) {
     if (alert.asin === "-") continue;
@@ -385,30 +385,30 @@ function buildMarketMetrics(input: { insightEvents: InsightEvent[]; categorySign
   }
   const signalCount = sets.priceDrops.size + sets.rankingSurges.size + sets.newListings.size + sets.couponChanges.size + input.keywordMovements.length;
   const activityLevel = signalCount >= 20 ? "high" : signalCount >= 8 ? "medium" : signalCount > 0 ? "low" : "quiet";
-  const drivers = [{ count: sets.priceDrops.size, label: "pricing" }, { count: sets.rankingSurges.size, label: "ranking" }, { count: sets.couponChanges.size, label: "promotion" }].sort((left, right) => right.count - left.count).filter((item) => item.count > 0).slice(0, 2).map((item) => item.label);
-  return { priceDrops: sets.priceDrops.size, rankingSurges: sets.rankingSurges.size, newListings: sets.newListings.size, keywordMovements: input.keywordMovements.length, couponChanges: sets.couponChanges.size, activityLevel, activityInsight: activityLevel === "quiet" ? "No material movement was recorded." : `Activity is ${capitalize(activityLevel)}, mainly driven by ${drivers.length ? drivers.join(" and ") : "mixed signals"}.` };
+  const drivers = [{ count: sets.priceDrops.size, label: "价格" }, { count: sets.rankingSurges.size, label: "排名" }, { count: sets.couponChanges.size, label: "促销" }].sort((left, right) => right.count - left.count).filter((item) => item.count > 0).slice(0, 2).map((item) => item.label);
+  return { priceDrops: sets.priceDrops.size, rankingSurges: sets.rankingSurges.size, newListings: sets.newListings.size, keywordMovements: input.keywordMovements.length, couponChanges: sets.couponChanges.size, activityLevel, activityInsight: activityLevel === "quiet" ? "未记录到实质性异动。" : `活跃度为${activityLevelLabel(activityLevel)}，主要由${drivers.length ? drivers.join("和") : "混合信号"}驱动。` };
 }
 
 function buildOtherChanges(input: { insightEvents: InsightEvent[]; categorySignals: CategorySignalLog[]; activityEvents: CompetitorActivityEvent[]; dailyChanges: DailyChange[] }): NotificationBriefData["otherChanges"] {
-  const buckets = new Map<string, Set<string>>([["Price changes", new Set<string>()], ["Review changes", new Set<string>()], ["Listing updates", new Set<string>()], ["Coupon / Deal updates", new Set<string>()], ["Rating changes", new Set<string>()]]);
+  const buckets = new Map<string, Set<string>>([["价格变化", new Set<string>()], ["评论变化", new Set<string>()], ["Listing 更新", new Set<string>()], ["Coupon / Deal 更新", new Set<string>()], ["评分变化", new Set<string>()]]);
   for (const change of input.dailyChanges) {
-    if (change.changeType.includes("price") || change.changeType === "historical_low") buckets.get("Price changes")!.add(`${change.asin}|${change.keyword}`);
-    if (change.changeType.includes("coupon")) buckets.get("Coupon / Deal updates")!.add(`${change.asin}|${change.keyword}`);
+    if (change.changeType.includes("price") || change.changeType === "historical_low") buckets.get("价格变化")!.add(`${change.asin}|${change.keyword}`);
+    if (change.changeType.includes("coupon")) buckets.get("Coupon / Deal 更新")!.add(`${change.asin}|${change.keyword}`);
   }
   for (const signal of input.categorySignals) {
-    if (signal.signalType === "price_drop") buckets.get("Price changes")!.add(`${signal.asin}|${signal.categoryId}`);
-    if (["new_coupon", "new_deal"].includes(signal.signalType)) buckets.get("Coupon / Deal updates")!.add(`${signal.asin}|${signal.categoryId}`);
+    if (signal.signalType === "price_drop") buckets.get("价格变化")!.add(`${signal.asin}|${signal.categoryId}`);
+    if (["new_coupon", "new_deal"].includes(signal.signalType)) buckets.get("Coupon / Deal 更新")!.add(`${signal.asin}|${signal.categoryId}`);
   }
   for (const event of input.activityEvents) {
-    if (event.eventType === "price_drop") buckets.get("Price changes")!.add(`${event.asin}|${event.eventKey}`);
-    if (event.eventType === "review_growth") buckets.get("Review changes")!.add(`${event.asin}|${event.eventKey}`);
-    if (["coupon_start", "coupon_end", "coupon_increase", "deal_start", "deal_end"].includes(event.eventType)) buckets.get("Coupon / Deal updates")!.add(`${event.asin}|${event.eventKey}`);
+    if (event.eventType === "price_drop") buckets.get("价格变化")!.add(`${event.asin}|${event.eventKey}`);
+    if (event.eventType === "review_growth") buckets.get("评论变化")!.add(`${event.asin}|${event.eventKey}`);
+    if (["coupon_start", "coupon_end", "coupon_increase", "deal_start", "deal_end"].includes(event.eventType)) buckets.get("Coupon / Deal 更新")!.add(`${event.asin}|${event.eventKey}`);
   }
   for (const event of input.insightEvents) {
-    if (["REVIEW_SPIKE", "REVIEW_NEGATIVE_CLUSTER"].includes(event.eventType)) buckets.get("Review changes")!.add(`${event.asin}|${event.id}`);
-    if (event.eventType === "LISTING_CHANGED") buckets.get("Listing updates")!.add(`${event.asin}|${event.id}`);
-    if (["COUPON_ADDED", "COUPON_REMOVED", "DEAL_ADDED", "DEAL_REMOVED"].includes(event.eventType)) buckets.get("Coupon / Deal updates")!.add(`${event.asin}|${event.id}`);
-    if (["RATING_DROP", "OWNED_RATING_DROP"].includes(event.eventType)) buckets.get("Rating changes")!.add(`${event.asin}|${event.id}`);
+    if (["REVIEW_SPIKE", "REVIEW_NEGATIVE_CLUSTER"].includes(event.eventType)) buckets.get("评论变化")!.add(`${event.asin}|${event.id}`);
+    if (event.eventType === "LISTING_CHANGED") buckets.get("Listing 更新")!.add(`${event.asin}|${event.id}`);
+    if (["COUPON_ADDED", "COUPON_REMOVED", "DEAL_ADDED", "DEAL_REMOVED"].includes(event.eventType)) buckets.get("Coupon / Deal 更新")!.add(`${event.asin}|${event.id}`);
+    if (["RATING_DROP", "OWNED_RATING_DROP"].includes(event.eventType)) buckets.get("评分变化")!.add(`${event.asin}|${event.id}`);
   }
   const counts = [...buckets.entries()].map(([label, values]) => ({ label, count: values.size })).filter((item) => item.count > 0);
   return { total: counts.reduce((sum, item) => sum + item.count, 0), counts };
@@ -421,19 +421,19 @@ function countChangedProducts(input: { insightEvents: InsightEvent[]; categorySi
 function buildMonitorScope(store: Store, orgId: number): string {
   const categories = store.listCategoryMonitors({ orgId, status: "enabled" }).map((item) => item.name.trim()).filter(Boolean);
   const keywords = store.listKeywords({ orgId, status: "enabled" }).map((item) => item.keyword.trim()).filter(Boolean);
-  if (categories.length) return categories.length > 2 ? `${categories.slice(0, 2).join(" · ")} + ${categories.length - 2} more markets` : categories.join(" · ");
-  if (keywords.length) return keywords.length > 2 ? `${keywords.slice(0, 2).join(" · ")} + ${keywords.length - 2} more keywords` : keywords.join(" · ");
-  return "Current monitored scope";
+  if (categories.length) return categories.length > 2 ? `${categories.slice(0, 2).join(" · ")} 等 ${categories.length} 个市场` : categories.join(" · ");
+  if (keywords.length) return keywords.length > 2 ? `${keywords.slice(0, 2).join(" · ")} 等 ${keywords.length} 个关键词` : keywords.join(" · ");
+  return "当前监控范围";
 }
 
 function formatEventText(event: NotificationBriefEvent): string {
-  const metric = event.primaryMetric ? `${event.primaryMetric.label} ${event.primaryMetric.before} -> ${event.primaryMetric.now}` : "No primary metric";
-  return `- [${event.severity}] ${event.title} / ${event.asin ?? "market"}：${metric}。Why it matters: ${event.insight} Next action: ${event.action}`;
+  const metric = event.primaryMetric ? `${event.primaryMetric.label} ${event.primaryMetric.before} -> ${event.primaryMetric.now}` : "无主要指标";
+  return `- [${event.severity}] ${event.title} / ${event.asin ?? "market"}：${metric}。影响：${event.insight} 下一步：${event.action}`;
 }
-function formatMoversText(movers: NotificationBriefData["rankingMovers"]): string[] { const lines = [...movers.gainers.map((mover) => `- ↑ ${mover.label} ${formatRank(mover.previousRank)} -> ${formatRank(mover.currentRank)}`), ...movers.losers.map((mover) => `- ↓ ${mover.label} ${formatRank(mover.previousRank)} -> ${formatRank(mover.currentRank)}`)]; return lines.length ? lines : ["- No BSR movers recorded"]; }
+function formatMoversText(movers: NotificationBriefData["rankingMovers"]): string[] { const lines = [...movers.gainers.map((mover) => `- ↑ ${mover.label} ${formatRank(mover.previousRank)} -> ${formatRank(mover.currentRank)}`), ...movers.losers.map((mover) => `- ↓ ${mover.label} ${formatRank(mover.previousRank)} -> ${formatRank(mover.currentRank)}`)]; return lines.length ? lines : ["- 未记录到 BSR 榜单异动"]; }
 function formatPriceAlertText(alert: NotificationBriefPriceAlert): string { return `- [${alert.label}] ${alert.brand ?? alert.asin} ${alert.asin}：${alert.before ?? "-"} -> ${alert.now ?? "-"}。${alert.detail}`; }
 function formatKeywordMovementText(movement: NotificationBriefKeywordMovement): string { return `- ${movement.keyword} / ${movement.brand ?? movement.asin}：${formatRank(movement.previousRank)} -> ${formatRank(movement.currentRank)}${movement.rankChange === null ? "" : ` ${movement.rankChange > 0 ? "↑" : "↓"}${Math.abs(movement.rankChange)}`}`; }
-function formatOtherChangesText(otherChanges: NotificationBriefData["otherChanges"]): string[] { return otherChanges.counts.length ? otherChanges.counts.map((item) => `- ${item.count} ${item.label}`) : ["- No additional changes recorded"]; }
+function formatOtherChangesText(otherChanges: NotificationBriefData["otherChanges"]): string[] { return otherChanges.counts.length ? otherChanges.counts.map((item) => `- ${item.label} ${item.count} 项`) : ["- 未记录到其他变化"]; }
 
 function isImportantInsight(event: InsightEvent): boolean { return event.eventLevel !== "P2" && (event.scoreLevel === "S" || event.scoreLevel === "A" || event.eventLevel === "P0" || event.eventLevel === "P1"); }
 function isImportantLevel(level: AlertLog["alertLevel"]): boolean { return level === "critical" || level === "high"; }
@@ -442,24 +442,24 @@ function alertLevelPriority(level: AlertLog["alertLevel"]): number { return leve
 function eventLevelPriority(level: CompetitorActivityEvent["eventLevel"]): number { return level === "critical" ? 85 : level === "high" ? 75 : level === "medium" ? 60 : 45; }
 
 function eventTag(eventType: InsightEvent["eventType"]): string {
-  if (["RANK_SURGE", "NEW_TOP100_ENTRY", "NEW_TOP50_ENTRY", "NEW_TOP20_ENTRY", "BRAND_MATRIX_SURGE"].includes(eventType)) return "🚀 Ranking Surge / 排名拉升";
-  if (["PRICE_DROP", "PRICE_NEW_LOW"].includes(eventType)) return "💰 Price War / 价格异动";
-  if (["COUPON_ADDED", "COUPON_REMOVED", "DEAL_ADDED", "DEAL_REMOVED"].includes(eventType)) return "🎟 Promotion Change / 促销变化";
-  if (eventType === "NEW_PRODUCT_BREAKOUT") return "🆕 New Launch / 新品突破";
-  if (["REVIEW_SPIKE", "REVIEW_NEGATIVE_CLUSTER"].includes(eventType)) return "⭐ Review Spike / Review 异动";
-  if (["LISTING_CHANGED", "LISTING_HEALTH_LOW"].includes(eventType)) return "📝 Listing Updated / Listing 变化";
-  if (["CORE_COMPETITOR_RISK", "RANK_DROP", "DROPPED_FROM_TOP100"].includes(eventType)) return "⚠ Market Threat / 市场威胁";
-  return `${insightEventTypeLabels[eventType]} / Market Signal`;
+  if (["RANK_SURGE", "NEW_TOP100_ENTRY", "NEW_TOP50_ENTRY", "NEW_TOP20_ENTRY", "BRAND_MATRIX_SURGE"].includes(eventType)) return "🚀 排名拉升";
+  if (["PRICE_DROP", "PRICE_NEW_LOW"].includes(eventType)) return "💰 价格异动";
+  if (["COUPON_ADDED", "COUPON_REMOVED", "DEAL_ADDED", "DEAL_REMOVED"].includes(eventType)) return "🎟 促销变化";
+  if (eventType === "NEW_PRODUCT_BREAKOUT") return "🆕 新品突破";
+  if (["REVIEW_SPIKE", "REVIEW_NEGATIVE_CLUSTER"].includes(eventType)) return "⭐ Review 异动";
+  if (["LISTING_CHANGED", "LISTING_HEALTH_LOW"].includes(eventType)) return "📝 Listing 变化";
+  if (["CORE_COMPETITOR_RISK", "RANK_DROP", "DROPPED_FROM_TOP100"].includes(eventType)) return "⚠ 市场威胁";
+  return `${insightEventTypeLabels[eventType]} / 市场信号`;
 }
-function signalTag(signalType: CategorySignalLog["signalType"]): string { if (signalType === "major_rank_up" || signalType.startsWith("new_top")) return "🚀 Ranking Surge / 排名拉升"; if (signalType === "price_drop") return "💰 Price War / 价格异动"; if (["new_coupon", "new_deal"].includes(signalType)) return "🎟 Promotion Change / 促销变化"; if (signalType === "new_product_breakout") return "🆕 New Launch / 新品突破"; return "⚠ Market Signal / 市场信号"; }
+function signalTag(signalType: CategorySignalLog["signalType"]): string { if (signalType === "major_rank_up" || signalType.startsWith("new_top")) return "🚀 排名拉升"; if (signalType === "price_drop") return "💰 价格异动"; if (["new_coupon", "new_deal"].includes(signalType)) return "🎟 促销变化"; if (signalType === "new_product_breakout") return "🆕 新品突破"; return "⚠ 市场信号"; }
 function signalAction(signalType: CategorySignalLog["signalType"]): string { return signalType === "price_drop" || signalType === "new_coupon" || signalType === "new_deal" ? "检查该 ASIN 的价格、Coupon、Deal 与 Sponsored Ads 是否同步变化。" : "检查该 ASIN 的核心关键词和排名历史，确认信号是否形成持续趋势。"; }
-function activityLabel(eventType: CompetitorActivityEvent["eventType"]): string { return eventType === "price_drop" ? "Price Drop" : eventType === "deal_start" ? "Deal Started" : "Coupon Added"; }
+function activityLabel(eventType: CompetitorActivityEvent["eventType"]): string { return eventType === "price_drop" ? "降价" : eventType === "deal_start" ? "Deal 开始" : "新增 Coupon"; }
 
-function rankMetric(before: number | null, now: number | null, change?: number | null): NotificationBriefMetric | null { if (before === null && now === null) return null; const delta = change ?? (before !== null && now !== null ? before - now : null); return { label: "BSR", before: formatRank(before), now: formatRank(now), delta: delta && delta !== 0 ? `${delta > 0 ? "↑" : "↓"}${Math.abs(delta)} positions` : undefined }; }
-function priceMetric(before: number | null, now: number | null, changeRate?: number | null): NotificationBriefMetric | null { if (before === null && now === null) return null; const rate = changeRate ?? (before !== null && before !== 0 && now !== null ? (now - before) / before : null); return { label: "Price", before: formatPrice(before), now: formatPrice(now), delta: rate && rate !== 0 ? `${rate > 0 ? "↑" : "↓"}${formatPercent(Math.abs(rate))}` : undefined }; }
-function reviewMetric(before: number | null, now: number | null, change?: number | null): NotificationBriefMetric | null { if (before === null && now === null) return null; const delta = change ?? (before !== null && now !== null ? now - before : null); return { label: "Reviews", before: formatCount(before), now: formatCount(now), delta: delta && delta !== 0 ? `${delta > 0 ? "+" : ""}${formatCount(delta)}` : undefined }; }
+function rankMetric(before: number | null, now: number | null, change?: number | null): NotificationBriefMetric | null { if (before === null && now === null) return null; const delta = change ?? (before !== null && now !== null ? before - now : null); return { label: "BSR", before: formatRank(before), now: formatRank(now), delta: delta && delta !== 0 ? `${delta > 0 ? "↑" : "↓"}${Math.abs(delta)} 名` : undefined }; }
+function priceMetric(before: number | null, now: number | null, changeRate?: number | null): NotificationBriefMetric | null { if (before === null && now === null) return null; const rate = changeRate ?? (before !== null && before !== 0 && now !== null ? (now - before) / before : null); return { label: "价格", before: formatPrice(before), now: formatPrice(now), delta: rate && rate !== 0 ? `${rate > 0 ? "↑" : "↓"}${formatPercent(Math.abs(rate))}` : undefined }; }
+function reviewMetric(before: number | null, now: number | null, change?: number | null): NotificationBriefMetric | null { if (before === null && now === null) return null; const delta = change ?? (before !== null && now !== null ? now - before : null); return { label: "评论数", before: formatCount(before), now: formatCount(now), delta: delta && delta !== 0 ? `${delta > 0 ? "+" : ""}${formatCount(delta)}` : undefined }; }
 function numberMetric(label: string, before: number | null, now: number | null, change?: number | null): NotificationBriefMetric | null { if (before === null && now === null) return null; const delta = change ?? (before !== null && now !== null ? now - before : null); return { label, before: before === null ? "-" : formatNumber(before, 1), now: now === null ? "-" : formatNumber(now, 1), delta: delta && delta !== 0 ? `${delta > 0 ? "+" : ""}${formatNumber(delta, 1)}` : undefined }; }
-function textMetric(label: string, before: string | null, now: string | null): NotificationBriefMetric | null { return before || now ? { label, before: before || "None", now: now || "None" } : null; }
+function textMetric(label: string, before: string | null, now: string | null): NotificationBriefMetric | null { return before || now ? { label, before: before || "无", now: now || "无" } : null; }
 function formatRank(value: number | null): string { return value === null ? "-" : `#${formatNumber(value)}`; }
 function formatPrice(value: number | null): string { return value === null ? "-" : `$${value.toFixed(2)}`; }
 function formatCount(value: number | null): string { return value === null ? "-" : formatNumber(value); }
@@ -467,4 +467,4 @@ function formatPercent(value: number): string { return `${(value * 100).toFixed(
 function formatNumber(value: number, maximumFractionDigits = 0): string { return new Intl.NumberFormat("en-US", { maximumFractionDigits }).format(value); }
 function promotionText(couponText: string | null | undefined, dealBadge: string | null | undefined): string | null { const values = [couponText?.trim(), dealBadge?.trim()].filter((value): value is string => Boolean(value)); return values.length ? values.join(" / ") : null; }
 function compactText(value: string, maxLength: number): string { const normalized = value.replace(/\s+/g, " ").trim(); return normalized.length > maxLength ? `${normalized.slice(0, maxLength - 1)}…` : normalized; }
-function capitalize(value: string): string { return value.slice(0, 1).toUpperCase() + value.slice(1); }
+function activityLevelLabel(level: "high" | "medium" | "low" | "quiet"): string { return level === "high" ? "高" : level === "medium" ? "中" : level === "low" ? "低" : "平静"; }

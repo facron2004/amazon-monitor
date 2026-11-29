@@ -136,10 +136,10 @@ describe("notification schedules", () => {
 
     const html = buildNotificationSummaryHtmlContent(store, "2026-05-19");
     const text = buildNotificationContent(store, "2026-05-19");
-    expect(html).toContain("LEADERBOARD MOVERS");
+    expect(html).toContain("排行榜异动");
     expect(html).toContain("#40");
     expect(html).toContain("#12");
-    expect(html).toContain("KEYWORD MOVEMENT");
+    expect(html).toContain("关键词排名变化");
     expect(html).toContain("ice maker");
     expect(text).toContain("↑23");
   });
@@ -211,10 +211,10 @@ describe("notification schedules", () => {
     expect(send.body.status).toBe("success");
     expect(sender.sent).toHaveLength(1);
     expect(sender.sent[0].content).toContain("BSR Coupon / Deal");
-    expect(sender.sent[0].content).toContain("Today in 30 seconds");
-    expect(sender.sent[0].content).toContain("Market Movement");
-    expect(sender.sent[0].content).toContain("Price & Promotion Watch");
-    expect(sender.sent[0].content).toContain("Keyword Movement");
+    expect(sender.sent[0].content).toContain("30 秒速览");
+    expect(sender.sent[0].content).toContain("市场动态");
+    expect(sender.sent[0].content).toContain("价格与促销关注");
+    expect(sender.sent[0].content).toContain("关键词排名变化");
     expect(sender.sent[0].content).toContain("Action Center 概览");
     expect(sender.sent[0].content).toContain("今日必须看");
     expect(sender.sent[0].content).toContain("负责人 Alice");
@@ -225,10 +225,10 @@ describe("notification schedules", () => {
     expect(sender.sent[0].content).toContain("B0IMGTEST1");
     expect(sender.sent[0].content).toContain("Save $5 with coupon / Limited Time Deal");
     expect(sender.sent[0].htmlContent).toContain("Excel");
-    expect(sender.sent[0].htmlContent).toContain("TODAY IN 30 SECONDS");
-    expect(sender.sent[0].htmlContent).toContain("CRITICAL ALERTS");
-    expect(sender.sent[0].htmlContent).toContain("MARKET MOVEMENT");
-    expect(sender.sent[0].htmlContent).toContain("KEYWORD MOVEMENT");
+    expect(sender.sent[0].htmlContent).toContain("今日 30 秒速览");
+    expect(sender.sent[0].htmlContent).toContain("关键预警");
+    expect(sender.sent[0].htmlContent).toContain("市场动态");
+    expect(sender.sent[0].htmlContent).toContain("关键词排名变化");
     expect(sender.sent[0].htmlContent).toContain("Action Center 概览");
     expect(sender.sent[0].htmlContent).toContain("今日必须看");
     expect(sender.sent[0].htmlContent).toContain("负责人 Alice");

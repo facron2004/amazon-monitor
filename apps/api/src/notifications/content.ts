@@ -46,7 +46,7 @@ function buildNotificationContentFromBrief(store: Store, date: string, brief: No
     insightDetails,
     "",
     "## BSR Coupon / Deal",
-    ...(bsrPromoLines.length ? bsrPromoLines : ["- No BSR coupon/deal items"])
+    ...(bsrPromoLines.length ? bsrPromoLines : ["- 无 BSR Coupon / Deal 商品"])
   ].join("\n");
 }
 
@@ -61,10 +61,10 @@ export function buildFeishuNotificationContent(
   return [
     content,
     "",
-    "## Excel report",
+    "## Excel 报告",
     excelUrl
-      ? `Download: ${excelUrl}`
-      : "Excel download link is not configured. Set PUBLIC_BASE_URL to let Feishu messages include the .xlsx report link."
+      ? `下载：${excelUrl}`
+      : "未配置 Excel 下载链接。设置 PUBLIC_BASE_URL 后，飞书消息将附带 .xlsx 报告链接。"
   ].join("\n");
 }
 

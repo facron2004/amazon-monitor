@@ -84,7 +84,7 @@ async function handleFile(event: Event, kind: ImportKind): Promise<void> {
   if (!file) return;
   fileError.value = null;
   if (kind === "products" && allowSpApiOverride.value && !overrideReason.value.trim()) {
-    fileError.value = "Enter an override reason before replacing SP-API sales fields.";
+    fileError.value = "替换 SP-API 销量字段前，请先填写覆盖原因。";
     return;
   }
   let payload: DataSourceImportPayload;
@@ -115,7 +115,7 @@ async function handleFile(event: Event, kind: ImportKind): Promise<void> {
 }
 
 async function filePayload(file: File): Promise<DataSourceImportPayload> {
-  if (file.size > 5 * 1024 * 1024) throw new Error("Import files must not exceed 5 MB");
+  if (file.size > 5 * 1024 * 1024) throw new Error("导入文件不能超过 5 MB");
   if (file.name.toLowerCase().endsWith(".csv")) {
     return { format: "csv", content: await file.text() };
   }

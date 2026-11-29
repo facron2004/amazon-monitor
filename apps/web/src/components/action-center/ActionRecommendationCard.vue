@@ -24,16 +24,16 @@ const summary = computed(() => buildActionRecommendationSummary(props.event, pro
     />
 
     <ElDescriptions :column="1" size="small" border>
-      <ElDescriptionsItem label="Status">
+      <ElDescriptionsItem label="状态">
         <ElTag effect="light" round>{{ summary.statusLabel }}</ElTag>
       </ElDescriptionsItem>
-      <ElDescriptionsItem label="Owner">
+      <ElDescriptionsItem label="负责人">
         <span class="recommendation-meta">
           <UserRound :size="13" />
           {{ summary.ownerLabel }}
         </span>
       </ElDescriptionsItem>
-      <ElDescriptionsItem label="Review">
+      <ElDescriptionsItem label="复盘">
         <span class="recommendation-meta">
           <CalendarClock :size="13" />
           {{ summary.reviewDueLabel }}

@@ -33,7 +33,7 @@ const emit = defineEmits<{
       <RefreshCw :size="22" class="spinning" />
       <p>正在加载 Agent 运行记录…</p>
     </div>
-    <ElEmpty v-else-if="runs.length === 0" description="No runs match current filters." :image-size="76" />
+    <ElEmpty v-else-if="runs.length === 0" description="没有符合当前筛选的运行记录。" :image-size="76" />
 
     <ElScrollbar v-else class="agent-run-scroll">
       <article
