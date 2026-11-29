@@ -6,6 +6,7 @@ import {
   snapshotDataSourceLabel,
   snapshotSyncStatusLabel
 } from "../utils/snapshotProvenance";
+import { summarizeCollectorError } from "../utils/collector-error-display";
 
 type Severity = "fresh" | "aging" | "stale" | "failed" | "empty";
 
@@ -63,7 +64,8 @@ function details(entry: FreshnessEntry): string {
     `状态：${snapshotSyncStatusLabel(item.syncStatus)}`,
     `更新时间：${item.lastSyncedAt ?? item.lastCompletedAt ?? "暂无"}`
   ];
-  if (item.syncError) parts.push(`失败原因：${item.syncError}`);
+  const failureSummary = summarizeCollectorError(item.syncError);
+  if (failureSummary) parts.push(`失败原因：${failureSummary}`);
   return parts.join("；");
 }
 

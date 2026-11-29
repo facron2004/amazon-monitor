@@ -4,6 +4,7 @@ import { storeToRefs } from "pinia";
 import { ElPagination } from "element-plus";
 import { useCollectorsStore } from "../../stores/collectors";
 import { formatLocalDateTime, statusText } from "../../utils/formatters";
+import { cleanCollectorError } from "../../utils/collector-error-display";
 import { collectorTaskTypeLabels, isReviewVocLog } from "./collector-display";
 
 const store = useCollectorsStore();
@@ -57,7 +58,7 @@ const logEmptyMessage = computed(() => {
             <td>{{ log.marketplace || "-" }}</td>
             <td><span :class="['collector-status', `is-${log.status}`]">{{ statusText(log.status) }}</span></td>
             <td>{{ log.pageCount }}</td><td>{{ log.successCount }}</td><td>{{ log.failCount }}</td><td>{{ log.retryCount }}</td>
-            <td class="collector-error-cell"><span :title="log.errorMessage ?? undefined">{{ log.errorMessage || "-" }}</span></td>
+            <td class="collector-error-cell"><span :title="cleanCollectorError(log.errorMessage) || undefined">{{ cleanCollectorError(log.errorMessage) || "-" }}</span></td>
           </tr>
         </tbody>
       </table>

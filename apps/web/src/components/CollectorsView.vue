@@ -9,6 +9,7 @@ import CollectorHealthPanel from "./collectors/CollectorHealthPanel.vue";
 import CollectorJobsTable from "./collectors/CollectorJobsTable.vue";
 import CollectorTaskLogs from "./collectors/CollectorTaskLogs.vue";
 import { useWriteAccess } from "../composables/useWriteAccess";
+import { summarizeCollectorError } from "../utils/collector-error-display";
 import ReadOnlyNotice from "./ReadOnlyNotice.vue";
 
 const props = defineProps<{ date: string }>();
@@ -97,7 +98,7 @@ function showFailures(): void {
       <AlertTriangle :size="18" />
       <div>
         <strong>{{ failedJobs.length }} 个失败任务需要处理</strong>
-        <span>最近失败 #{{ failedJobs[0].id }}：{{ failedJobs[0].errorMessage || "未记录错误原因，请检查 Worker 日志。" }}</span>
+        <span>最近失败 #{{ failedJobs[0].id }}：{{ summarizeCollectorError(failedJobs[0].errorMessage) || "未记录错误原因，请检查 Worker 日志。" }}</span>
       </div>
       <ElButton size="small" @click="showFailures">只看失败</ElButton>
     </div>

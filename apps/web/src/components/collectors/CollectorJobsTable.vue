@@ -5,6 +5,7 @@ import { ElButton, ElInput, ElOption, ElSelect } from "element-plus";
 import { FilterX, Search } from "@lucide/vue";
 import { useCollectorsStore } from "../../stores/collectors";
 import { formatLocalDateTime } from "../../utils/formatters";
+import { cleanCollectorError } from "../../utils/collector-error-display";
 import {
   collectorJobStatusLabels,
   collectorTaskTypeLabels,
@@ -115,8 +116,8 @@ const emptyMessage = computed(() => {
             <td>{{ job.nextAttemptAt ? formatLocalDateTime(job.nextAttemptAt) : "-" }}</td>
             <td><span :class="['collector-status', `is-${job.status}`]">{{ collectorJobStatusLabels[job.status] }}</span></td>
             <td class="collector-error-cell">
-              <span :title="job.taskType === 'review_voc' ? jobEvidence.get(job.id)?.failure : (job.errorMessage ?? undefined)">
-                {{ job.taskType === "review_voc" ? jobEvidence.get(job.id)?.failure : (job.errorMessage || "-") }}
+              <span :title="job.taskType === 'review_voc' ? cleanCollectorError(jobEvidence.get(job.id)?.failure) || undefined : (cleanCollectorError(job.errorMessage) || undefined)">
+                {{ job.taskType === "review_voc" ? (jobEvidence.get(job.id)?.failure ?? "-") : (cleanCollectorError(job.errorMessage) || "-") }}
               </span>
             </td>
             <td>

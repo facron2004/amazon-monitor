@@ -16,6 +16,7 @@ import { AlertTriangle, Clock3, Download, MessageSquare, Plus, RefreshCw, Sparkl
 import type { CollectJob, ReviewSentiment, ReviewVocLevel, ReviewVocSummary } from "@amazon-monitor/shared";
 import { useReviewVocStore } from "../stores/reviewVoc";
 import { isAiDataFreshnessSafe } from "../utils/ai-data-freshness";
+import { summarizeCollectorError } from "../utils/collector-error-display";
 import { snapshotDataSourceLabel, snapshotSyncStatusLabel } from "../utils/snapshotProvenance";
 import AgentActionTaskButton from "./AgentActionTaskButton.vue";
 import AgentDataFreshness from "./ai-agents/AgentDataFreshness.vue";
@@ -191,7 +192,7 @@ function describeCollectJob(job: CollectJob | null, summary: ReviewVocSummary | 
     return {
       tone: freshness.syncStatus === "failed" ? "danger" : "neutral",
       title: freshness.syncStatus === "failed" ? "Review 证据同步失败" : "尚无 Review 采集任务",
-      detail: [source, synced, freshness.syncError].filter(Boolean).join(" · ")
+      detail: [source, synced, summarizeCollectorError(freshness.syncError)].filter(Boolean).join(" · ")
     };
   }
   const retryAt = job.nextAttemptAt ? new Date(job.nextAttemptAt).getTime() : Number.NaN;
@@ -200,14 +201,14 @@ function describeCollectJob(job: CollectJob | null, summary: ReviewVocSummary | 
     return {
       tone: "warning",
       title: `采集冷却中，${formatSyncedAt(job.nextAttemptAt)} 后可再试`,
-      detail: [source, synced, job.errorMessage].filter(Boolean).join(" · ")
+      detail: [source, synced, summarizeCollectorError(job.errorMessage)].filter(Boolean).join(" · ")
     };
   }
   if (job.status === "failed") {
     return {
       tone: "danger",
       title: "最近采集失败",
-      detail: [source, synced, job.errorMessage ?? "采集失败"].join(" · ")
+      detail: [source, synced, summarizeCollectorError(job.errorMessage) || "采集失败"].join(" · ")
     };
   }
   if (job.status === "pending" || job.status === "processing") {
