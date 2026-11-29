@@ -1,4 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
+import { mkdtempSync, writeFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createStore, initSchema } from "../store.js";
 import { pruneRuntimeTables } from "./runtime-pruner.js";
@@ -107,8 +110,30 @@ describe("runtime pruner", () => {
     const claimed = store.claimNextJob("pruner-test", 60_000)!;
     store.completeJob(claimed.id, claimed.leaseOwner, claimed.leaseToken);
 
-    const result = pruneRuntimeTables(db);
-    expect(result).toEqual({ queueTerminalDeleted: 0, taskLogDeleted: 0, heartbeatDeleted: 0 });
+    const result = pruneRuntimeTables(db, { screenshotDir: join(tmpdir(), "pruner-noop-missing-dir") });
+    expect(result).toEqual({ queueTerminalDeleted: 0, taskLogDeleted: 0, heartbeatDeleted: 0, screenshotDeleted: 0 });
     expect(store.getJobStatus(job.id)?.status).toBe("completed");
+  });
+
+  it("deletes collector screenshots older than the retention window, keeping recent ones", () => {
+    const dir = mkdtempSync(join(tmpdir(), "screenshots-"));
+    try {
+      const oldDate = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      const today = new Date().toISOString().slice(0, 10);
+      writeFileSync(join(dir, `${oldDate}-ice-maker-p1-no-search-cards.png`), "old");
+      writeFileSync(join(dir, `${today}-ice-maker-p1-no-search-cards.png`), "fresh");
+      // Non-date filename falls back to mtime (now → recent, kept).
+      writeFileSync(join(dir, "legacy-screenshot.png"), "legacy");
+
+      const result = pruneRuntimeTables(db, { screenshotDir: dir });
+      expect(result.screenshotDeleted).toBe(1);
+
+      const remaining = readdirSync(dir);
+      expect(remaining).toContain(`${today}-ice-maker-p1-no-search-cards.png`);
+      expect(remaining).toContain("legacy-screenshot.png");
+      expect(remaining).not.toContain(`${oldDate}-ice-maker-p1-no-search-cards.png`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

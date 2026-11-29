@@ -1,4 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
+import { readdirSync, statSync, unlinkSync } from "node:fs";
+import { join } from "node:path";
 
 /**
  * 运行时数据修剪。
@@ -14,6 +16,10 @@ import type { DatabaseSync } from "node:sqlite";
  *   pending/processing 行永不删除（它们是活跃工作状态）。
  * - 任务日志：保留最近 N 条。
  * - Worker 心跳：每个 worker_id 一行（upsert），只清理久未上报的僵尸行。
+ * - 采集失败截图：data/collector-screenshots 下的 PNG 以采集日期开头
+ *   （YYYY-MM-DD-<target>-<reason>.png），超过保留天数的删除。失败截图
+ *   只服务于近期的排查；错误消息里引用的是本地路径，长期留档无意义且
+ *   会随失败次数线性膨胀磁盘。
  *
  * 调用时机：API 启动时一次 + 每 10 分钟一次。DELETE 走索引、单语句，
  * 在 WAL 模式下开销极低。
@@ -23,11 +29,14 @@ const QUEUE_TERMINAL_RETAIN_PER_TYPE = 500;
 const QUEUE_TERMINAL_MAX_TOTAL = 5000;
 const TASK_LOG_RETAIN = 2000;
 const HEARTBEAT_STALE_MS = 7 * 24 * 60 * 60 * 1000;
+const SCREENSHOT_RETAIN_DAYS = 14;
+const SCREENSHOT_DIR = join(process.cwd(), "data", "collector-screenshots");
 
 export interface PruneResult {
   queueTerminalDeleted: number;
   taskLogDeleted: number;
   heartbeatDeleted: number;
+  screenshotDeleted: number;
 }
 
 function pruneQueueTerminalRows(db: DatabaseSync): number {
@@ -83,11 +92,48 @@ function pruneWorkerHeartbeats(db: DatabaseSync): number {
   return Number(result.changes);
 }
 
-export function pruneRuntimeTables(db: DatabaseSync): PruneResult {
+function pruneCollectorScreenshots(directory: string = SCREENSHOT_DIR): number {
+  // Screenshot filenames start with the collection date (YYYY-MM-DD-...).
+  // Stat-based mtime is the fallback for anything not matching the pattern.
+  const cutoff = Date.now() - SCREENSHOT_RETAIN_DAYS * 24 * 60 * 60 * 1000;
+  let deleted = 0;
+  let entries: string[];
+  try {
+    entries = readdirSync(directory);
+  } catch {
+    return 0; // directory absent: nothing collected yet
+  }
+  for (const name of entries) {
+    if (!name.endsWith(".png")) continue;
+    let stale: boolean;
+    const dateMatch = name.match(/^(\d{4}-\d{2}-\d{2})-/);
+    if (dateMatch) {
+      const fileDate = new Date(`${dateMatch[1]}T23:59:59.999Z`).getTime();
+      stale = Number.isFinite(fileDate) && fileDate < cutoff;
+    } else {
+      try {
+        stale = statSync(join(directory, name)).mtimeMs < cutoff;
+      } catch {
+        continue;
+      }
+    }
+    if (!stale) continue;
+    try {
+      unlinkSync(join(directory, name));
+      deleted += 1;
+    } catch {
+      // file may already be gone; ignore
+    }
+  }
+  return deleted;
+}
+
+export function pruneRuntimeTables(db: DatabaseSync, options: { screenshotDir?: string } = {}): PruneResult {
   return {
     queueTerminalDeleted: pruneQueueTerminalRows(db),
     taskLogDeleted: pruneTaskLogs(db),
-    heartbeatDeleted: pruneWorkerHeartbeats(db)
+    heartbeatDeleted: pruneWorkerHeartbeats(db),
+    screenshotDeleted: pruneCollectorScreenshots(options.screenshotDir)
   };
 }
 
@@ -100,8 +146,8 @@ export function startRuntimePruner(db: DatabaseSync, log?: (message: string) => 
   const runOnce = () => {
     try {
       const result = pruneRuntimeTables(db);
-      if (result.queueTerminalDeleted + result.taskLogDeleted + result.heartbeatDeleted > 0 && log) {
-        log(`[maintenance] pruned runtime tables: queue=${result.queueTerminalDeleted}, taskLog=${result.taskLogDeleted}, heartbeat=${result.heartbeatDeleted}`);
+      if (result.queueTerminalDeleted + result.taskLogDeleted + result.heartbeatDeleted + result.screenshotDeleted > 0 && log) {
+        log(`[maintenance] pruned runtime tables: queue=${result.queueTerminalDeleted}, taskLog=${result.taskLogDeleted}, heartbeat=${result.heartbeatDeleted}, screenshot=${result.screenshotDeleted}`);
       }
     } catch (error) {
       console.error("[maintenance] runtime prune failed:", error);
