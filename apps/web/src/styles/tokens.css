@@ -25,9 +25,12 @@
     "Microsoft YaHei", "Noto Sans SC", "Helvetica Neue", Arial, sans-serif;
   --font-family-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, Consolas, monospace;
 
-  /* Neutral palette - Apple's true greys (no blue cast) */
+  /* Neutral palette - Apple's true greys (no blue cast).
+     WCAG: secondary is the darkest "muted" tone allowed — it must clear
+     4.5:1 on the lightest tint surfaces (e.g. the red danger tint), so it
+     stays at the darker end of Apple's secondary scale. */
   --apple-label: #1d1d1f;
-  --apple-label-secondary: #6e6e73;
+  --apple-label-secondary: #636366;
   --apple-label-tertiary: #86868b;
   --apple-label-quaternary: #a1a1a6;
 
@@ -334,7 +337,10 @@ html:root {
   --el-text-color-primary: var(--apple-label);
   --el-text-color-regular: var(--apple-label-secondary);
   --el-text-color-secondary: var(--apple-label-tertiary);
-  --el-text-color-placeholder: var(--apple-label-quaternary);
+  /* WCAG: placeholder text is real readable text (select placeholder items),
+     so it inherits the secondary tone instead of the quaternary that only
+     reaches ~2.6:1 on white. Disabled controls are exempt from contrast. */
+  --el-text-color-placeholder: var(--apple-label-secondary);
   --el-text-color-disabled: var(--apple-label-quaternary);
 
   --el-border-color: rgba(0, 0, 0, 0.12);

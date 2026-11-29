@@ -58,7 +58,7 @@ function clearAll(): void {
       <div class="filter-depth">
         <span>当前筛选</span>
         <strong>{{ summary.activeFilterCount }}</strong>
-        <ElProgress :percentage="summary.filterDepthPercent" :show-text="false" />
+        <ElProgress :percentage="summary.filterDepthPercent" :show-text="false" aria-label="筛选深度占比" />
       </div>
       <div class="filter-depth">
         <span>事件 / 案例</span>

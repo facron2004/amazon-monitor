@@ -51,7 +51,7 @@ const reasons = computed(() => props.event.scoreBreakdown.reasons.filter((reason
           <span>{{ row.label }}</span>
           <strong>{{ row.value }} / {{ row.max }}</strong>
         </div>
-        <ElProgress :percentage="row.percent" :color="row.color" :show-text="false" />
+        <ElProgress :percentage="row.percent" :color="row.color" :show-text="false" :aria-label="`${row.label} 得分构成占比`" />
       </div>
     </div>
 

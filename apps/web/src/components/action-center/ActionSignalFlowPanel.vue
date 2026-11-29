@@ -89,7 +89,7 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
         <section class="signal-flow-metric">
           <span>平均分</span>
           <strong>{{ summary.averageScore }}</strong>
-          <ElProgress :percentage="summary.averageScorePercent" :show-text="false" />
+          <ElProgress :percentage="summary.averageScorePercent" :show-text="false" aria-label="平均机会分占比" />
         </section>
       </div>
 
@@ -106,7 +106,7 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
             <ElTag :type="stage.tone" effect="light" round>{{ stage.label }}</ElTag>
             <strong>{{ stage.count }}</strong>
           </div>
-          <ElProgress :percentage="stage.percent" :show-text="false" :status="progressStatus(stage.tone)" />
+          <ElProgress :percentage="stage.percent" :show-text="false" :status="progressStatus(stage.tone)" :aria-label="`${stage.label} 阶段占比`" />
           <small>{{ stage.detail }} · {{ stage.percent }}%</small>
         </button>
       </div>
@@ -148,7 +148,7 @@ function progressStatus(tone: "danger" | "warning" | "success" | "info"): "excep
           </span>
 
           <span class="signal-score">
-            <ElProgress :percentage="row.scorePercent" :show-text="false" />
+            <ElProgress :percentage="row.scorePercent" :show-text="false" :aria-label="`${row.title} 事件得分占比`" />
             <b>{{ row.scoreTotal }}</b>
           </span>
         </button>

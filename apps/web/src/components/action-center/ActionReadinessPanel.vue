@@ -53,7 +53,7 @@ const healthCopy = computed(() => {
           <span>负责人覆盖</span>
           <strong>{{ summary.assignedPercent }}%</strong>
         </div>
-        <ElProgress :percentage="summary.assignedPercent" :show-text="false" />
+        <ElProgress :percentage="summary.assignedPercent" :show-text="false" aria-label="已分配占比" />
         <footer>
           <small>{{ summary.assignedCount }} / {{ summary.actionableCount }} 个打开动作</small>
           <ElButton link type="primary" :class="{ active: unassignedActive }" @click="emit('focus-unassigned')">
@@ -68,7 +68,7 @@ const healthCopy = computed(() => {
           <span>复盘排期</span>
           <strong>{{ summary.scheduledReviewPercent }}%</strong>
         </div>
-        <ElProgress :percentage="summary.scheduledReviewPercent" :show-text="false" />
+        <ElProgress :percentage="summary.scheduledReviewPercent" :show-text="false" aria-label="已排期复盘占比" />
         <footer>
           <small>{{ summary.scheduledReviewCount }} 个已排期复盘</small>
           <ElButton
@@ -206,7 +206,9 @@ const healthCopy = computed(() => {
 }
 
 .readiness-card :deep(.el-button.active span) {
-  color: var(--apple-blue);
+  /* WCAG: blue-on-sunken small text needs 4.5:1; the base blue only reaches
+     ~4.2:1 there, the active shade clears it. */
+  color: var(--apple-blue-active);
   font-weight: 700;
 }
 

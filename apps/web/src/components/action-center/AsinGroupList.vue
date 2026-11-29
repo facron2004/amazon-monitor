@@ -71,7 +71,7 @@ function toggleExpand(asin: string): void {
             <small>核心覆盖</small>
             <strong>{{ summary.corePercent }}%</strong>
           </span>
-          <ElProgress :percentage="summary.corePercent" :show-text="false" />
+          <ElProgress :percentage="summary.corePercent" :show-text="false" aria-label="核心竞品占比" />
         </div>
       </section>
     </div>

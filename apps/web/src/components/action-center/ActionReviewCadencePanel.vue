@@ -95,7 +95,7 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
         <section class="review-health-card">
           <span>需立即复盘</span>
           <strong>{{ summary.health.dueNowCount }}</strong>
-          <ElProgress :percentage="summary.health.dueNowPercent" :show-text="false" />
+          <ElProgress :percentage="summary.health.dueNowPercent" :show-text="false" aria-label="复盘到期占比" />
         </section>
         <section class="review-health-card">
           <span>P0 到期</span>
@@ -121,7 +121,7 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
             <ElTag :type="bucketTone[bucket.key]" effect="light" round>{{ bucket.label }}</ElTag>
             <strong>{{ bucket.count }}</strong>
           </div>
-          <ElProgress :percentage="bucketPercent(bucket)" :show-text="false" />
+          <ElProgress :percentage="bucketPercent(bucket)" :show-text="false" :aria-label="`${bucket.label} 复盘桶占比`" />
           <p>{{ bucket.totalScore }} 分 / {{ bucket.p0Count }} P0</p>
         </button>
       </div>
@@ -179,7 +179,7 @@ function isReviewCadenceRow(row: unknown): row is ReviewCadenceRow {
           <b>{{ row.event.eventTitle }}</b>
           <small>{{ dueCopy(row) }} / {{ row.event.brand || "未知品牌" }} / {{ row.event.asin || "品牌事件" }}</small>
           <span class="review-mobile-score">
-            <ElProgress :percentage="eventScorePercent(row.event.scoreTotal)" :show-text="false" />
+            <ElProgress :percentage="eventScorePercent(row.event.scoreTotal)" :show-text="false" :aria-label="`${row.event.eventTitle} 事件得分占比`" />
             <strong>{{ row.event.scoreTotal }}</strong>
           </span>
         </button>

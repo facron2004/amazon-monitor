@@ -73,7 +73,9 @@ const emit = defineEmits<{
 }
 
 .action-center-head__eyebrow {
-  color: var(--apple-label-tertiary);
+  /* WCAG: the xs eyebrow needs 4.5:1; the tertiary token only reaches ~3.3:1
+     on the toolbar canvas. */
+  color: var(--apple-label-secondary);
   font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: 0.06em;

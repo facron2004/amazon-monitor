@@ -37,7 +37,7 @@ const rows = computed(() => getActionEvidenceDeltaRows(props.event));
           <strong>{{ row.afterLabel }}</strong>
         </div>
 
-        <ElProgress :percentage="row.progress" :show-text="false" />
+        <ElProgress :percentage="row.progress" :show-text="false" :aria-label="`${row.label} 证据完成度`" />
         <small>{{ row.detail }}</small>
       </article>
     </div>

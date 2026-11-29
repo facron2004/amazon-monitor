@@ -108,7 +108,7 @@ function progressStatus(tone: BrandPlaybookTacticTone): "success" | "warning" | 
             <strong>{{ tactic.title }}</strong>
           </span>
           <small>{{ tactic.detail }}</small>
-          <ElProgress :percentage="tactic.strength" :show-text="false" :status="progressStatus(tactic.tone)" />
+          <ElProgress :percentage="tactic.strength" :show-text="false" :status="progressStatus(tactic.tone)" :aria-label="`${tactic.label} 强度占比`" />
         </article>
       </div>
 

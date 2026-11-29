@@ -963,6 +963,15 @@ html .el-button--primary {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 4px 12px rgba(0, 113, 227, 0.18);
 }
 
+/* WCAG: primary-as-text (link / text buttons) renders at small sizes on light
+   surfaces, where the base blue only reaches ~4.2:1. The active shade keeps
+   the hue family and clears 4.5:1 on white and sunken canvases. Solid primary
+   buttons (white on blue) are unaffected. */
+html .el-button--primary.is-link,
+html .el-button--primary.is-text {
+  color: var(--apple-blue-active);
+}
+
 /* A circle button keeps its own width: the shared horizontal padding would
    otherwise inflate every icon button and push it out of its cell. */
 html .el-button.is-circle {

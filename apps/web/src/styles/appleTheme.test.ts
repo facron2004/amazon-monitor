@@ -23,7 +23,7 @@ const styleFiles = readdirSync(stylesDir).filter((file) => file.endsWith(".css")
 describe("token source of truth", () => {
   it("declares the Apple neutral palette in tokens.css", () => {
     expect(tokensCss).toContain("--apple-label: #1d1d1f;");
-    expect(tokensCss).toContain("--apple-label-secondary: #6e6e73;");
+    expect(tokensCss).toContain("--apple-label-secondary: #636366;");
     expect(tokensCss).toContain("--apple-label-quaternary: #a1a1a6;");
     expect(tokensCss).toContain("--apple-canvas: #f5f5f7;");
     expect(tokensCss).toContain("--apple-canvas-raised: #ffffff;");

@@ -56,7 +56,7 @@ function isOwnershipLoadRow(row: unknown): row is OwnershipLoadRow {
         <section class="ownership-metric">
           <span>负责人覆盖</span>
           <strong>{{ summary.assignedPercent }}%</strong>
-          <ElProgress :percentage="summary.assignedPercent" :show-text="false" />
+          <ElProgress :percentage="summary.assignedPercent" :show-text="false" aria-label="负责人分配占比" />
         </section>
         <section class="ownership-metric">
           <span>未分配压力</span>
@@ -85,7 +85,7 @@ function isOwnershipLoadRow(row: unknown): row is OwnershipLoadRow {
         <ElTableColumn label="负载" min-width="170">
           <template #default="scope">
             <div class="load-cell">
-              <ElProgress :percentage="scorePercent(scope.row.totalScore)" :show-text="false" />
+              <ElProgress :percentage="scorePercent(scope.row.totalScore)" :show-text="false" :aria-label="`${scope.row.label} 得分占比`" />
               <strong>{{ scope.row.totalScore }}</strong>
             </div>
           </template>
@@ -130,7 +130,7 @@ function isOwnershipLoadRow(row: unknown): row is OwnershipLoadRow {
           </span>
           <small>{{ row.eventCount }} 条打开事件 / {{ row.reviewPendingCount }} 个复盘 / {{ row.topEventTitle }}</small>
           <span class="ownership-mobile-load">
-            <ElProgress :percentage="scorePercent(row.totalScore)" :show-text="false" />
+            <ElProgress :percentage="scorePercent(row.totalScore)" :show-text="false" :aria-label="`${row.label} 得分占比`" />
             <b>{{ row.totalScore }}</b>
           </span>
         </button>

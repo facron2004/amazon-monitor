@@ -340,7 +340,6 @@ function formatSignedPercent(value: number): string {
           v-if="reviewQueueSummary.totalCount > 0"
           type="button"
           class="chart-summary-item chart-summary-action chart-summary-review"
-          aria-label="聚焦复盘队列"
           @click="focusReviewQueue"
         >
           <span>复盘队列</span>
@@ -350,7 +349,7 @@ function formatSignedPercent(value: number): string {
               {{ reviewQueueSummary.healthLabel }}
             </ElTag>
           </small>
-          <ElProgress :percentage="reviewQueueSummary.dueNowPercent" :show-text="false" />
+          <ElProgress :percentage="reviewQueueSummary.dueNowPercent" :show-text="false" aria-label="复盘队列到期占比" />
         </button>
         <div v-else class="chart-summary-item">
           <span>复盘队列</span>
@@ -361,7 +360,6 @@ function formatSignedPercent(value: number): string {
           v-if="chartSummary.latestTrend"
           type="button"
           class="chart-summary-item chart-summary-action"
-          aria-label="显示最新趋势图"
           @click="showLatestTrendChart"
         >
           <span>最新趋势</span>

@@ -47,7 +47,7 @@ const pressureTone = computed(() => {
           <small>平均分</small>
           <strong>{{ summary.averageScore }}</strong>
         </span>
-        <ElProgress :percentage="summary.averageScore" :show-text="false" />
+        <ElProgress :percentage="summary.averageScore" :show-text="false" aria-label="平均机会分占比" />
       </div>
       <div class="summary-cues">
         <ElTag :type="pressureTone" effect="light" round>{{ summary.totalScore }} 分</ElTag>

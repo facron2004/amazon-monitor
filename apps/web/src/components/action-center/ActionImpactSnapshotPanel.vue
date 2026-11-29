@@ -54,7 +54,7 @@ function tagType(tone: ActionImpactSnapshotTone): ActionImpactSnapshotTone {
           <strong>{{ row.afterLabel }}</strong>
         </div>
 
-        <ElProgress :percentage="row.progress" :show-text="false" />
+        <ElProgress :percentage="row.progress" :show-text="false" :aria-label="`${row.label} 影响快照完成度`" />
         <small>{{ row.detail }}</small>
       </article>
     </div>

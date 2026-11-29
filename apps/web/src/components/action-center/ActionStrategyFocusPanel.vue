@@ -63,7 +63,7 @@ function isStrategyFocusRow(row: unknown): row is StrategyFocusRow {
       <ElTableColumn label="分数" min-width="170">
         <template #default="scope">
           <div class="score-flow-cell">
-            <ElProgress :percentage="scorePercent(scope.row.totalScore)" :show-text="false" />
+            <ElProgress :percentage="scorePercent(scope.row.totalScore)" :show-text="false" :aria-label="`${scope.row.label} 策略得分占比`" />
             <strong>{{ scope.row.totalScore }}</strong>
           </div>
         </template>

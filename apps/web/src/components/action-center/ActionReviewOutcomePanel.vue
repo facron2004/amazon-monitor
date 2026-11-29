@@ -64,12 +64,12 @@ function isReviewOutcomeRow(row: unknown): row is ReviewOutcomeRow {
       <section class="review-outcome-card">
         <span>成立率</span>
         <strong>{{ summary.health.validatedPercent }}%</strong>
-        <ElProgress :percentage="summary.health.validatedPercent" :show-text="false" />
+        <ElProgress :percentage="summary.health.validatedPercent" :show-text="false" aria-label="已验证占比" />
       </section>
       <section class="review-outcome-card">
         <span>待复盘</span>
         <strong>{{ summary.health.pendingReviewCount }}</strong>
-        <ElProgress :percentage="summary.health.pendingPercent" :show-text="false" />
+        <ElProgress :percentage="summary.health.pendingPercent" :show-text="false" aria-label="待验证占比" />
       </section>
       <section class="review-outcome-card">
         <span>最高结果</span>
@@ -92,7 +92,7 @@ function isReviewOutcomeRow(row: unknown): row is ReviewOutcomeRow {
         <ElTableColumn label="占比" min-width="150">
           <template #default="scope">
             <div class="share-cell">
-              <ElProgress :percentage="scope.row.percent" :show-text="false" />
+              <ElProgress :percentage="scope.row.percent" :show-text="false" :aria-label="`${scope.row.label} 结果占比`" />
               <strong>{{ scope.row.percent }}%</strong>
             </div>
           </template>
@@ -123,7 +123,7 @@ function isReviewOutcomeRow(row: unknown): row is ReviewOutcomeRow {
             <ElTag :type="row.tone" effect="light" round>{{ row.label }}</ElTag>
             <strong>{{ row.percent }}%</strong>
           </div>
-          <ElProgress :percentage="row.percent" :show-text="false" />
+          <ElProgress :percentage="row.percent" :show-text="false" :aria-label="`${row.label} 结果占比`" />
           <b>{{ row.topEventTitle }}</b>
           <small>{{ row.count }} 个已复盘事件 / {{ row.p0Count }} P0 / {{ row.totalScore }} 分</small>
           <div class="review-outcome-mobile-actions">

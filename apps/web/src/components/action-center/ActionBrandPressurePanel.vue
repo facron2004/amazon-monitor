@@ -100,7 +100,7 @@ function shareChangeType(value: number | null): "success" | "danger" | "info" {
         <ElTableColumn label="打开分" min-width="160">
           <template #default="scope">
             <div class="pressure-cell">
-              <ElProgress :percentage="pressurePercent(scope.row.value)" :show-text="false" />
+              <ElProgress :percentage="pressurePercent(scope.row.value)" :show-text="false" :aria-label="`${scope.row.brand ?? '品牌'} 压力占比`" />
               <strong>{{ scope.row.value }}</strong>
             </div>
           </template>

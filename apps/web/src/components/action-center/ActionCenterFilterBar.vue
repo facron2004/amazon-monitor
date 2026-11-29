@@ -61,6 +61,7 @@ function checkedValue(value: unknown): boolean {
     <div class="filter-control-grid">
       <ElSelect
         :model-value="filters.level"
+        aria-label="事件等级筛选"
         placeholder="全部等级"
         clearable
         @update:model-value="updateFilter('level', stringValue($event) as InsightEventFilters['level'])"
@@ -69,6 +70,7 @@ function checkedValue(value: unknown): boolean {
       </ElSelect>
       <ElSelect
         :model-value="filters.status"
+        aria-label="事件状态筛选"
         placeholder="全部状态"
         clearable
         @update:model-value="updateFilter('status', stringValue($event) as InsightEventFilters['status'])"
@@ -77,6 +79,7 @@ function checkedValue(value: unknown): boolean {
       </ElSelect>
       <ElSelect
         :model-value="filters.eventType"
+        aria-label="事件类型筛选"
         placeholder="全部类型"
         clearable
         @update:model-value="updateFilter('eventType', stringValue($event) as InsightEventFilters['eventType'])"
@@ -85,6 +88,7 @@ function checkedValue(value: unknown): boolean {
       </ElSelect>
       <ElSelect
         :model-value="filters.sortBy"
+        aria-label="事件排序方式"
         placeholder="排序"
         @update:model-value="updateFilter('sortBy', stringValue($event) as InsightEventFilters['sortBy'])"
       >
@@ -111,6 +115,7 @@ function checkedValue(value: unknown): boolean {
         <div class="filter-advanced">
           <ElSelect
             :model-value="filters.reviewResult"
+            aria-label="复盘结果筛选"
             placeholder="复盘结果"
             clearable
             @update:model-value="updateFilter('reviewResult', stringValue($event) as InsightEventFilters['reviewResult'])"
@@ -119,6 +124,7 @@ function checkedValue(value: unknown): boolean {
           </ElSelect>
           <ElSelect
             :model-value="filters.strategyTag"
+            aria-label="策略标签筛选"
             placeholder="策略标签"
             clearable
             @update:model-value="updateFilter('strategyTag', stringValue($event) as InsightEventFilters['strategyTag'])"
@@ -127,6 +133,7 @@ function checkedValue(value: unknown): boolean {
           </ElSelect>
           <ElSelect
             :model-value="filters.attributionTag"
+            aria-label="归因驱动筛选"
             placeholder="归因驱动"
             clearable
             @update:model-value="updateFilter('attributionTag', stringValue($event) as InsightEventFilters['attributionTag'])"
@@ -135,6 +142,7 @@ function checkedValue(value: unknown): boolean {
           </ElSelect>
           <ElSelect
             :model-value="filters.evidenceMovement"
+            aria-label="证据变化筛选"
             placeholder="证据变化"
             clearable
             @update:model-value="updateFilter('evidenceMovement', stringValue($event) as InsightEventFilters['evidenceMovement'])"
@@ -143,6 +151,7 @@ function checkedValue(value: unknown): boolean {
           </ElSelect>
           <ElSelect
             :model-value="filters.reviewCadence"
+            aria-label="复盘窗口筛选"
             placeholder="复盘窗口"
             clearable
             @update:model-value="updateFilter('reviewCadence', stringValue($event) as InsightEventFilters['reviewCadence'])"
@@ -151,6 +160,7 @@ function checkedValue(value: unknown): boolean {
           </ElSelect>
           <ElSelect
             :model-value="filters.actionStage"
+            aria-label="行动阶段筛选"
             placeholder="行动阶段"
             clearable
             @update:model-value="updateFilter('actionStage', stringValue($event) as InsightEventFilters['actionStage'])"
@@ -159,6 +169,7 @@ function checkedValue(value: unknown): boolean {
           </ElSelect>
           <ElSelect
             :model-value="filters.scoreDriver"
+            aria-label="评分驱动筛选"
             placeholder="评分驱动"
             clearable
             @update:model-value="updateFilter('scoreDriver', stringValue($event) as InsightEventFilters['scoreDriver'])"
