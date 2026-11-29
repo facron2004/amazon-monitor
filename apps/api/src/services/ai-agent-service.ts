@@ -40,7 +40,7 @@ export function generateDailyBrief(store: Store, input: DailyBriefInput): AiDail
       ...products.flatMap(productFreshnessRecords)
     ],
     maxAgeHours: 24,
-    dataLabel: "Daily operations"
+    dataLabel: "每日运营"
   });
   const baseOutput = buildDailyOperatorOutput({
     date: input.date,
@@ -50,10 +50,10 @@ export function generateDailyBrief(store: Store, input: DailyBriefInput): AiDail
     confidence: calculateConfidence(topEvents, products, openTasks)
   });
   const output = guardAgentOutput(baseOutput, dataFreshness, {
-    action: "Refresh daily events and SKU metrics before assigning operational work",
+    action: "在分配运营工作前，先刷新每日事件与 SKU 指标",
     priority: "P2",
-    reason: dataFreshness.warning ?? "Daily operating evidence is not ready.",
-    risk: "Assigning work from stale or incomplete evidence can send operators toward the wrong SKU or issue.",
+    reason: dataFreshness.warning ?? "每日运营证据尚未就绪。",
+    risk: "基于过期或不完整的证据分配工作，可能把运营人员引向错误的 SKU 或问题。",
     needs_human_approval: true
   });
   const validationErrors = validateAiAgentOutput(output);
@@ -125,10 +125,10 @@ function buildSummary(input: {
   highRiskProducts: OwnedProductListItem[];
 }): string {
   if (input.topEvents.length === 0 && input.highRiskProducts.length === 0) {
-    return `${input.date}: no high-priority insight events or SKU risk signals are available yet.`;
+    return `${input.date}: 暂无高优先级洞察事件或 SKU 风险信号。`;
   }
   const p0Count = input.topEvents.filter((event) => event.eventLevel === "P0").length;
-  return `${input.date}: ${input.topEvents.length} priority insight signals, ${p0Count} P0 signals, ${input.highRiskProducts.length} SKU risk signals, and ${input.openTasks.length} open workflow tasks need operator review.`;
+  return `${input.date}: ${input.topEvents.length} 条优先洞察信号、${p0Count} 条 P0 信号、${input.highRiskProducts.length} 个 SKU 风险信号、${input.openTasks.length} 个未完成流程任务，需要运营复核。`;
 }
 
 function buildImpact(input: {
@@ -139,12 +139,12 @@ function buildImpact(input: {
   const p0Count = input.topEvents.filter((event) => event.eventLevel === "P0").length;
   const highRiskCount = input.highRiskProducts.filter((product) => product.riskScore.level === "high").length;
   if (p0Count > 0 || highRiskCount > 0) {
-    return "Potential revenue, ranking, inventory, or competitor-response risk if these items are not reviewed today.";
+    return "若这些事项今天未复核，可能带来收入、排名、库存或竞品应对方面的风险。";
   }
   if (input.topEvents.length > 0 || input.openTasks.length > 0) {
-    return "Operational follow-up is useful, but current evidence does not indicate an urgent automated action.";
+    return "运营跟进有价值，但当前证据未显示需要紧急的自动化动作。";
   }
-  return "Insufficient fresh evidence for operational decisions; refresh data before acting.";
+  return "运营决策的新鲜证据不足；请先刷新数据再行动。";
 }
 
 function buildEvidence(input: {
@@ -154,16 +154,16 @@ function buildEvidence(input: {
 }): string[] {
   const evidence: string[] = [];
   for (const event of input.topEvents.slice(0, 5)) {
-    evidence.push(`${event.eventLevel} ${event.eventType}: ${event.eventTitle} (score ${event.scoreTotal})`);
+    evidence.push(`${event.eventLevel} ${event.eventType}：${event.eventTitle}（得分 ${event.scoreTotal}）`);
   }
   for (const product of input.highRiskProducts.slice(0, 3)) {
-    evidence.push(`SKU ${product.sku} risk score ${product.riskScore.score}: ${product.riskScore.reasons[0] ?? "risk driver present"}`);
+    evidence.push(`SKU ${product.sku} 风险分 ${product.riskScore.score}：${product.riskScore.reasons[0] ?? "存在风险驱动因素"}`);
   }
   if (input.openTasks.length > 0) {
-    evidence.push(`${input.openTasks.length} open tasks across pending/in-progress/review states.`);
+    evidence.push(`${input.openTasks.length} 个处于待处理/进行中/待复核状态的任务。`);
   }
   if (evidence.length === 0) {
-    evidence.push("No top insight events, open tasks, or high-risk SKU scores were found for this date.");
+    evidence.push("当日未发现重点洞察事件、未完成任务或高风险 SKU 评分。");
   }
   return evidence;
 }
@@ -171,12 +171,12 @@ function buildEvidence(input: {
 function actionFromEvent(event: InsightEvent, confidence: number): AiRecommendedAction {
   const target = event.asin ?? event.brand ?? event.eventTitle;
   return {
-    action: event.suggestedAction || `Review signal for ${target}`,
+    action: event.suggestedAction || `复核 ${target} 的信号`,
     priority: normalizeAiActionPriority(event.eventLevel, confidence),
     reason: event.eventSummary || event.eventTitle,
     risk: event.eventLevel === "P0"
-      ? "High-priority signal may affect ranking, pricing, or competitor response."
-      : "Signal may be noisy; verify evidence before action.",
+      ? "高优先级信号可能影响排名、定价或竞品应对。"
+      : "信号可能存在噪声，采取动作前请先核实证据。",
     needs_human_approval: true
   };
 }
@@ -184,10 +184,10 @@ function actionFromEvent(event: InsightEvent, confidence: number): AiRecommended
 function actionFromProduct(product: OwnedProductListItem, confidence: number): AiRecommendedAction {
   const requestedPriority: AiActionPriority = product.riskScore.level === "high" ? "P0" : "P1";
   return {
-    action: `Review SKU ${product.sku} (${product.asin}) risk drivers`,
+    action: `复核 SKU ${product.sku}（${product.asin}）的风险驱动因素`,
     priority: normalizeAiActionPriority(requestedPriority, confidence),
-    reason: product.riskScore.reasons[0] ?? `Risk score is ${product.riskScore.score}.`,
-    risk: "SKU-level metric movement may affect sales, inventory, ads, or organic rank.",
+    reason: product.riskScore.reasons[0] ?? `风险分为 ${product.riskScore.score}。`,
+    risk: "SKU 级指标波动可能影响销量、库存、广告或自然排名。",
     needs_human_approval: true
   };
 }
@@ -196,20 +196,20 @@ function buildTaskActions(openTasks: Task[], confidence: number): AiRecommendedA
   const p0Tasks = openTasks.filter((task) => task.priority === "P0");
   if (p0Tasks.length === 0) return [];
   return [{
-    action: `Review ${p0Tasks.length} open P0 workflow task${p0Tasks.length === 1 ? "" : "s"}`,
+    action: `复核 ${p0Tasks.length} 个未完成的 P0 流程任务`,
     priority: normalizeAiActionPriority("P0", confidence),
-    reason: "Open P0 tasks already exist and should be reconciled before adding new operational work.",
-    risk: "Duplicate or stale tasks can dilute operator focus.",
+    reason: "已存在未完成的 P0 任务，新增运营工作前应先核对清理。",
+    risk: "重复或过期任务会分散运营注意力。",
     needs_human_approval: true
   }];
 }
 
 function fallbackAction(confidence: number): AiRecommendedAction {
   return {
-    action: "Refresh collection data and generate insight events before taking operational action",
+    action: "先刷新采集数据并生成洞察事件，再采取运营动作",
     priority: normalizeAiActionPriority("P2", confidence),
-    reason: "The Agent does not have enough evidence to recommend a concrete SKU, listing, ad, or competitor action.",
-    risk: "Acting without fresh evidence can create noisy or harmful workflow tasks.",
+    reason: "Agent 缺少足够证据，无法给出具体的 SKU、Listing、广告或竞品动作建议。",
+    risk: "在缺少新鲜证据时行动，可能产生噪声或有害的流程任务。",
     needs_human_approval: true
   };
 }

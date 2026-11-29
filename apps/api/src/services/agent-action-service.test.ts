@@ -68,7 +68,7 @@ describe("AgentActionService", () => {
       user.orgId,
       user.id,
       false,
-    )).rejects.toThrow(/second confirmation/i);
+    )).rejects.toThrow(/二次确认/);
     expect(sender.sent).toHaveLength(0);
 
     const executed = await service.execute(

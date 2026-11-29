@@ -35,11 +35,11 @@ function checkTitleKeywords(title: string, coreKeywords: string[]): ListingHealt
   if (keywords.length === 0) {
     return {
       key: "title_core_keywords_missing_input",
-      label: "Title keyword evidence",
+      label: "标题关键词依据",
       level: "warning",
       scoreImpact: 8,
-      message: "No core keywords were provided for title coverage inspection.",
-      suggestion: "Add core keywords before approving title optimization."
+      message: "未提供用于标题覆盖度检查的核心关键词。",
+      suggestion: "在批准标题优化前先补充核心关键词。"
     };
   }
   const normalizedTitle = normalizeText(title);
@@ -47,21 +47,21 @@ function checkTitleKeywords(title: string, coreKeywords: string[]): ListingHealt
   if (covered.length === 0) {
     return {
       key: "title_core_keywords_missing",
-      label: "Title keyword coverage",
+      label: "标题关键词覆盖度",
       level: "fail",
       scoreImpact: 18,
-      message: "Title does not cover any provided core keywords.",
-      suggestion: "Rewrite the title to include high-priority core keywords naturally."
+      message: "标题未覆盖任何已提供的核心关键词。",
+      suggestion: "重写标题，自然地融入高优先级核心关键词。"
     };
   }
   if (covered.length / keywords.length < 0.5) {
     return {
       key: "title_core_keywords_partial",
-      label: "Title keyword coverage",
+      label: "标题关键词覆盖度",
       level: "warning",
       scoreImpact: 8,
-      message: `Title covers ${covered.length}/${keywords.length} provided core keywords.`,
-      suggestion: "Add missing long-tail keywords where they fit the title naturally."
+      message: `标题覆盖了 ${covered.length}/${keywords.length} 个已提供的核心关键词。`,
+      suggestion: "在标题自然通顺的位置补充缺失的长尾关键词。"
     };
   }
   return null;
@@ -72,21 +72,21 @@ function checkTitleLength(title: string): ListingHealthIssue | null {
   if (length < 50) {
     return {
       key: "title_too_short",
-      label: "Title length",
+      label: "标题长度",
       level: "warning",
       scoreImpact: 7,
-      message: `Title is short at ${length} characters.`,
-      suggestion: "Expand the title with primary product type, use case, and differentiating selling points."
+      message: `标题仅 ${length} 个字符，偏短。`,
+      suggestion: "扩充标题，补充主要产品类型、使用场景和差异化卖点。"
     };
   }
   if (length > 200) {
     return {
       key: "title_too_long",
-      label: "Title length",
+      label: "标题长度",
       level: "warning",
       scoreImpact: 7,
-      message: `Title is long at ${length} characters.`,
-      suggestion: "Reduce duplicated wording and keep the most important keyword and benefit phrases."
+      message: `标题达 ${length} 个字符，偏长。`,
+      suggestion: "精简重复用词，保留最重要的关键词和卖点短语。"
     };
   }
   return null;
@@ -102,11 +102,11 @@ function checkTitleRepetition(title: string): ListingHealthIssue | null {
   if (repeated.length === 0) return null;
   return {
     key: "title_keyword_stuffing",
-    label: "Title repetition",
+    label: "标题重复度",
     level: "warning",
     scoreImpact: 10,
-    message: `Title repeats these terms heavily: ${repeated.join(", ")}.`,
-    suggestion: "Remove keyword stuffing and keep the title readable for buyers."
+    message: `标题中以下词重复过多：${repeated.join(", ")}。`,
+    suggestion: "去除关键词堆砌，保持标题对买家可读。"
   };
 }
 
@@ -115,21 +115,21 @@ function checkImageCoverage(imageUrls: string[]): ListingHealthIssue | null {
   if (count === 0) {
     return {
       key: "images_missing",
-      label: "Main image evidence",
+      label: "主图依据",
       level: "fail",
       scoreImpact: 18,
-      message: "No listing images were provided.",
-      suggestion: "Add main image and supporting image URLs before approving Listing changes."
+      message: "未提供 Listing 图片。",
+      suggestion: "在批准 Listing 变更前先补充主图和辅助图片 URL。"
     };
   }
   if (count < 5) {
     return {
       key: "images_few",
-      label: "Image coverage",
+      label: "图片覆盖度",
       level: "warning",
       scoreImpact: 8,
-      message: `Only ${count} listing image URL${count === 1 ? "" : "s"} provided.`,
-      suggestion: "Add benefit, scenario, comparison, and usage-step images."
+      message: `仅提供了 ${count} 个 Listing 图片 URL。`,
+      suggestion: "补充卖点图、场景图、对比图和使用步骤图。"
     };
   }
   return null;
@@ -140,21 +140,21 @@ function checkBulletCount(bulletPoints: string[]): ListingHealthIssue | null {
   if (count < 3) {
     return {
       key: "bullets_missing",
-      label: "Bullet coverage",
+      label: "五点描述覆盖度",
       level: "fail",
       scoreImpact: 18,
-      message: `Only ${count} bullet point${count === 1 ? "" : "s"} provided.`,
-      suggestion: "Write at least 5 bullets covering features, scenarios, pain points, and specs."
+      message: `仅提供了 ${count} 条卖点。`,
+      suggestion: "撰写至少 5 条卖点，覆盖功能、场景、痛点和规格。"
     };
   }
   if (count < 5) {
     return {
       key: "bullets_few",
-      label: "Bullet coverage",
+      label: "五点描述覆盖度",
       level: "warning",
       scoreImpact: 9,
-      message: `Only ${count} bullet points provided.`,
-      suggestion: "Complete the five-point description before publishing changes."
+      message: `仅提供了 ${count} 条卖点。`,
+      suggestion: "发布变更前先补齐五点描述。"
     };
   }
   return null;
@@ -168,11 +168,11 @@ function checkReviewCoverage(title: string, bulletPoints: string[], reviewHighli
   if (covered.length > 0) return null;
   return {
     key: "review_voc_not_reflected",
-    label: "Review VOC coverage",
+    label: "评论 VOC 覆盖度",
     level: "warning",
     scoreImpact: 12,
-    message: "Provided Review highlights are not reflected in the title or bullets.",
-    suggestion: "Use buyer language from reviews to address pain points and desired benefits in bullets."
+    message: "已提供的评论要点未体现在标题或卖点中。",
+    suggestion: "在卖点中使用买家评论语言，回应痛点和期望的收益。"
   };
 }
 
@@ -181,11 +181,11 @@ function checkQaGaps(qaGaps: string[]): ListingHealthIssue | null {
   if (count === 0) return null;
   return {
     key: "qa_gaps_open",
-    label: "Q&A gaps",
+    label: "Q&A 缺口",
     level: count >= 3 ? "fail" : "warning",
     scoreImpact: count >= 3 ? 14 : 7,
-    message: `${count} unresolved Q&A gap${count === 1 ? "" : "s"} provided.`,
-    suggestion: "Answer repeated buyer questions in bullets, A+ content, or the Q&A workflow."
+    message: `有 ${count} 个未解决的买家 Q&A 问题。`,
+    suggestion: "在卖点、A+ content 或 Q&A 流程中回应买家反复提出的问题。"
   };
 }
 
@@ -193,15 +193,15 @@ function buildStrengths(input: ListingHealthInput, issues: ListingHealthIssue[])
   const issueKeys = new Set(issues.map((issue) => issue.key));
   const strengths: string[] = [];
   if (!issueKeys.has("title_core_keywords_missing") && !issueKeys.has("title_core_keywords_partial")) {
-    strengths.push("Title covers the provided core keyword set.");
+    strengths.push("标题已覆盖所提供的核心关键词集。");
   }
   if (!issueKeys.has("bullets_missing") && !issueKeys.has("bullets_few")) {
-    strengths.push("Bullet count is ready for a full five-point description review.");
+    strengths.push("卖点数量已满足完整五点描述的审阅要求。");
   }
   if (input.imageUrls.length >= 5) {
-    strengths.push("Image URL coverage is sufficient for secondary visual review.");
+    strengths.push("图片 URL 覆盖度足以支撑次级视觉审阅。");
   }
-  return strengths.length ? strengths : ["Listing needs stronger evidence before optimization decisions."];
+  return strengths.length ? strengths : ["Listing 需要更强的依据才能支撑优化决策。"];
 }
 
 function normalizeList(values: string[]): string[] {

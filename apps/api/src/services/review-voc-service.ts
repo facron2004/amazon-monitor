@@ -25,27 +25,27 @@ const topicRules: Array<{ topic: string; terms: string[]; suggestion: string }> 
   {
     topic: "quality",
     terms: ["broken", "defect", "defective", "stopped", "failed", "crack", "leak", "poor quality"],
-    suggestion: "Open a product-quality follow-up and compare recent defect language with support tickets."
+    suggestion: "发起产品质量跟进任务，将近期的缺陷表述与客服工单对比。"
   },
   {
     topic: "noise",
     terms: ["noise", "noisy", "loud", "quiet"],
-    suggestion: "Reflect noise expectations in bullets/A+ content and verify product QA for abnormal noise complaints."
+    suggestion: "在卖点和 A+ content 中说明噪音预期，并针对异常噪音投诉核查产品质检。"
   },
   {
     topic: "cleaning",
     terms: ["clean", "cleaning", "mold", "smell", "odor"],
-    suggestion: "Add cleaning instructions to Listing content and review whether packaging needs a quick-start guide."
+    suggestion: "在 Listing 内容中补充清洁说明，并评估包装是否需要附带快速上手指南。"
   },
   {
     topic: "shipping",
     terms: ["shipping", "delivery", "arrived", "package", "damaged box"],
-    suggestion: "Check logistics and packaging evidence before treating this as a product defect."
+    suggestion: "先核查物流与包装证据，再判断是否为产品缺陷。"
   },
   {
     topic: "support",
     terms: ["support", "service", "warranty", "refund", "return"],
-    suggestion: "Review customer-service handling and prepare a support response template."
+    suggestion: "复盘客服处理过程，并准备一套客服回复模板。"
   }
 ];
 
@@ -172,9 +172,9 @@ function buildTopicIssue(topics: ReviewVocTopic[]): ReviewVocIssue | null {
   return {
     type: "topic_cluster",
     priority: topTopic.negativeCount >= 4 ? "P0" : "P1",
-    label: `${topTopic.topic} complaints`,
-    message: `${topTopic.negativeCount} negative review${topTopic.negativeCount === 1 ? "" : "s"} mention ${topTopic.topic}.`,
-    suggestion: rule?.suggestion ?? "Create a VOC follow-up task and verify whether Listing content or product quality needs action.",
+    label: `${topTopic.topic} 类投诉`,
+    message: `${topTopic.negativeCount} 条差评提到 ${topTopic.topic} 相关问题。`,
+    suggestion: rule?.suggestion ?? "创建 VOC 跟进任务，核实是否需要调整 Listing 内容或产品质量。",
     evidence: [`topic=${topTopic.topic}`, `negative_count=${topTopic.negativeCount}`, `mentions=${topTopic.mentionCount}`]
   };
 }
@@ -183,9 +183,9 @@ function negativeClusterIssue(negativeCount: number, negativeRate: number): Revi
   return {
     type: "negative_cluster",
     priority: negativeRate >= 0.5 ? "P0" : "P1",
-    label: "Negative review cluster",
-    message: `${negativeCount} recent negative reviews (${Math.round(negativeRate * 100)}%) need operator review.`,
-    suggestion: "Inspect recent negative reviews, group root causes, and create follow-up tasks for product, Listing, or support.",
+    label: "差评聚集",
+    message: `近 ${WINDOW_DAYS} 天有 ${negativeCount} 条差评（占比 ${Math.round(negativeRate * 100)}%），需要运营复核。`,
+    suggestion: "复核近期差评，归纳根本原因，并为产品、Listing 或客服创建跟进任务。",
     evidence: [`negative_count=${negativeCount}`, `negative_rate=${Math.round(negativeRate * 100)}%`]
   };
 }
@@ -194,9 +194,9 @@ function lowRatingIssue(averageRating: number): ReviewVocIssue {
   return {
     type: "low_rating",
     priority: averageRating < 3.5 ? "P0" : "P1",
-    label: "Low recent rating",
-    message: `Recent average review rating is ${averageRating.toFixed(1)}.`,
-    suggestion: "Compare recent Review VOC with product metrics before changing Listing claims or support scripts.",
+    label: "近期评分偏低",
+    message: `近期评论平均评分为 ${averageRating.toFixed(1)}。`,
+    suggestion: "调整 Listing 承诺或客服话术前，先将近期 Review VOC 与产品指标对照。",
     evidence: [`average_rating=${averageRating.toFixed(1)}`]
   };
 }
@@ -205,9 +205,9 @@ function dataGapIssue(): ReviewVocIssue {
   return {
     type: "data_gap",
     priority: "P2",
-    label: "Missing review evidence",
-    message: "No recent reviews are available for VOC analysis.",
-    suggestion: "Import Amazon review exports or crawler review evidence before making VOC decisions.",
+    label: "评论证据缺失",
+    message: "暂无可用于 VOC 分析的近期评论。",
+    suggestion: "在做出 VOC 决策前，先导入 Amazon 评论导出数据或采集到的评论证据。",
     evidence: ["review_count=0"]
   };
 }

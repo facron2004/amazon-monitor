@@ -43,9 +43,9 @@ function buildAdsInsights(metric: AdDailyMetric, history?: AdsMetricHistoryConte
     insights.push({
       type: "wasted_spend",
       priority: "P0",
-      label: "Spend without sales",
-      message: `Spend is ${spend.toFixed(2)} with no attributed sales.`,
-      suggestion: "Check search terms, add negatives, and reduce bids or budget until conversion evidence improves.",
+      label: "有花费无销售",
+      message: `花费为 ${spend.toFixed(2)}，但没有归因销售。`,
+      suggestion: "检查搜索词、添加否定词，在转化证据改善前降低出价或预算。",
       evidence: [`spend=${spend.toFixed(2)}`, "sales=0"]
     });
   }
@@ -54,9 +54,9 @@ function buildAdsInsights(metric: AdDailyMetric, history?: AdsMetricHistoryConte
     insights.push({
       type: "acos_high",
       priority: acos >= TARGET_ACOS * 1.8 ? "P0" : "P1",
-      label: "ACOS above target",
-      message: `ACOS ${(acos * 100).toFixed(1)}% is above the 30% target buffer.`,
-      suggestion: "Lower bids, review query quality, and move budget toward higher-converting campaigns.",
+      label: "ACOS 高于目标",
+      message: `ACOS ${(acos * 100).toFixed(1)}%，超出 30% 目标缓冲。`,
+      suggestion: "降低出价、复核搜索词质量，把预算转向转化更高的广告活动。",
       evidence: [`acos=${(acos * 100).toFixed(1)}%`, "target=30%"]
     });
   }
@@ -65,9 +65,9 @@ function buildAdsInsights(metric: AdDailyMetric, history?: AdsMetricHistoryConte
     insights.push({
       type: "spend_spike",
       priority: "P1",
-      label: "Spend spike without sales lift",
-      message: "Spend is up at least 30% versus the 7-day average while sales are not improving.",
-      suggestion: "Inspect search terms, add negatives, lower weak bids, or move budget to steadier targets.",
+      label: "花费激增但销售未提升",
+      message: "花费较 7 天均值上涨至少 30%，而销售未见改善。",
+      suggestion: "检查搜索词、添加否定词、降低弱势出价，或将预算转向更稳定的目标。",
       evidence: [
         `spend=${spend.toFixed(2)}`,
         `avg_7d_spend=${history?.spend7dAvg?.toFixed(2) ?? "n/a"}`,
@@ -80,9 +80,9 @@ function buildAdsInsights(metric: AdDailyMetric, history?: AdsMetricHistoryConte
     insights.push({
       type: "scale_opportunity",
       priority: "P1",
-      label: "Budget-constrained scale opportunity",
-      message: `Budget usage ${(metric.budgetUsageRate * 100).toFixed(1)}% with ACOS ${(acos * 100).toFixed(1)}%.`,
-      suggestion: "Consider raising budget or bids after checking inventory and margin safety.",
+      label: "预算受限的放量机会",
+      message: `预算使用率 ${(metric.budgetUsageRate * 100).toFixed(1)}%，ACOS ${(acos * 100).toFixed(1)}%。`,
+      suggestion: "在确认库存与利润率安全后，考虑提高预算或出价。",
       evidence: [`budget_usage=${(metric.budgetUsageRate * 100).toFixed(1)}%`, `cvr=${((cvr ?? 0) * 100).toFixed(1)}%`]
     });
   }
@@ -91,10 +91,10 @@ function buildAdsInsights(metric: AdDailyMetric, history?: AdsMetricHistoryConte
     insights.push({
       type: "data_gap",
       priority: "P2",
-      label: "Missing ads evidence",
-      message: "Clicks and spend are not available for this row.",
-      suggestion: "Import the Amazon Ads daily report before making budget decisions.",
-      evidence: ["clicks missing", "spend missing"]
+      label: "缺少广告数据",
+      message: "该行缺少点击与花费数据。",
+      suggestion: "在做预算决策前，先导入 Amazon Ads 每日报表。",
+      evidence: ["缺少点击数据", "缺少花费数据"]
     });
   }
 

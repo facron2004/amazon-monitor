@@ -24,7 +24,7 @@ interface CompetitorAnalysisInput {
 export function analyzeCompetitor(store: Store, input: CompetitorAnalysisInput): AiCompetitorAnalysisResponse {
   const event = store.getInsightEvent(input.eventId, input.orgId);
   if (!event) {
-    throw Object.assign(new Error("Insight event not found"), { statusCode: 404 });
+    throw Object.assign(new Error("洞察事件不存在"), { statusCode: 404 });
   }
 
   const relatedEvents = findRelatedEvents(store, event);
@@ -36,10 +36,10 @@ export function analyzeCompetitor(store: Store, input: CompetitorAnalysisInput):
   });
   const baseOutput = buildCompetitorOutput(event, relatedEvents, calculateConfidence(event, relatedEvents));
   const output = guardAgentOutput(baseOutput, dataFreshness, {
-    action: `Refresh competitor evidence for ${formatSubject(event)} before planning a response`,
+    action: `先刷新 ${formatSubject(event)} 的竞品证据，再制定应对方案`,
     priority: "P2",
-    reason: dataFreshness.warning ?? "Competitor evidence is not ready.",
-    risk: "Pricing, ranking, or promotion responses based on stale evidence can waste margin and traffic.",
+    reason: dataFreshness.warning ?? "竞品证据尚未就绪。",
+    risk: "基于过期证据做出价格、排名或促销应对，可能白白浪费利润和流量。",
     needs_human_approval: true
   });
   const validationErrors = validateAiAgentOutput(output);
@@ -123,21 +123,21 @@ function buildCompetitorOutput(
 
 function buildEvidence(event: InsightEvent, relatedEvents: InsightEvent[]): string[] {
   const evidence = [
-    `${event.eventLevel} ${event.eventType}: score ${event.scoreTotal}/${event.scoreLevel}.`,
+    `${event.eventLevel} ${event.eventType}: 得分 ${event.scoreTotal}/${event.scoreLevel}。`,
     ...event.evidence.evidenceItems.slice(0, 4)
   ];
 
   if (event.evidence.currentRank != null || event.evidence.previousRank != null) {
-    evidence.push(`Rank moved from ${formatOptionalRank(event.evidence.previousRank)} to ${formatOptionalRank(event.evidence.currentRank)}.`);
+    evidence.push(`排名从 ${formatOptionalRank(event.evidence.previousRank)} 变动到 ${formatOptionalRank(event.evidence.currentRank)}。`);
   }
   if (event.evidence.priceBefore != null || event.evidence.priceAfter != null) {
-    evidence.push(`Price moved from ${formatOptionalNumber(event.evidence.priceBefore)} to ${formatOptionalNumber(event.evidence.priceAfter)}.`);
+    evidence.push(`价格从 ${formatOptionalNumber(event.evidence.priceBefore)} 变动到 ${formatOptionalNumber(event.evidence.priceAfter)}。`);
   }
   if (event.evidence.reviewCountBefore != null || event.evidence.reviewCountAfter != null) {
-    evidence.push(`Review count moved from ${formatOptionalNumber(event.evidence.reviewCountBefore)} to ${formatOptionalNumber(event.evidence.reviewCountAfter)}.`);
+    evidence.push(`评论数从 ${formatOptionalNumber(event.evidence.reviewCountBefore)} 变动到 ${formatOptionalNumber(event.evidence.reviewCountAfter)}。`);
   }
   if (relatedEvents.length > 0) {
-    evidence.push(`${relatedEvents.length} related signal${relatedEvents.length === 1 ? "" : "s"} found for the same ASIN, brand, or category.`);
+    evidence.push(`同一 ASIN、品牌或类目下还发现 ${relatedEvents.length} 条相关信号。`);
   }
 
   return evidence.slice(0, 8);
@@ -146,36 +146,36 @@ function buildEvidence(event: InsightEvent, relatedEvents: InsightEvent[]): stri
 function buildImpact(event: InsightEvent, relatedEvents: InsightEvent[]): string {
   const repeatSignal = relatedEvents.some((item) => item.eventLevel === "P0" || item.eventType === event.eventType);
   const suffix = repeatSignal
-    ? " Related signals suggest this is not an isolated observation."
-    : " Current evidence should still be verified before changing price, ads, or listing operations.";
+    ? " 相关信号表明这并非孤立现象。"
+    : " 调整价格、广告或 Listing 操作前，仍需核实当前证据。";
 
   if (isPricingEvent(event.eventType)) {
-    return `Competitor price or promo movement may pressure ranking, buy-box perception, and margin response decisions.${suffix}`;
+    return `竞品价格或促销变动可能对排名、Buy-Box 感知和利润应对决策形成压力。${suffix}`;
   }
   if (isRankingEvent(event.eventType)) {
-    return `Ranking movement may indicate share capture, launch acceleration, or category defense risk.${suffix}`;
+    return `排名变动可能意味着份额被抢占、对手新品加速起量，或类目防御风险。${suffix}`;
   }
   if (isReviewEvent(event.eventType)) {
-    return `Review momentum can shift conversion trust and make a lower-priced or newer competitor harder to displace.${suffix}`;
+    return `评论增长势头会改变转化信任，让低价或更新的竞品更难被挤出。${suffix}`;
   }
 
   if (event.eventType === "LISTING_CHANGED") {
-    return `A competitor title or main-image change may alter click-through and positioning.${suffix}`;
+    return `竞品标题或主图变更可能影响点击率和定位。${suffix}`;
   }
   if (event.eventType === "CORE_COMPETITOR_RISK") {
-    return `A watched competitor is showing enough movement to deserve operator review before the next pricing or traffic decision.${suffix}`;
+    return `重点盯防的竞品动向已足够显著，值得在下一步定价或流量决策前由运营复核。${suffix}`;
   }
-  return `This signal can change the priority of competitor monitoring and follow-up tasks.${suffix}`;
+  return `该信号可能改变竞品监控和后续任务的优先级。${suffix}`;
 }
 
 function actionFromSelectedEvent(event: InsightEvent, confidence: number): AiRecommendedAction {
   return {
-    action: event.suggestedAction || `Review competitor signal for ${formatSubject(event)}`,
+    action: event.suggestedAction || `复核 ${formatSubject(event)} 的竞品信号`,
     priority: normalizeAiActionPriority(event.eventLevel, confidence),
     reason: event.eventSummary || event.eventTitle,
     risk: event.eventLevel === "P0"
-      ? "High-priority competitor movement can trigger an overreaction if the operator skips evidence review."
-      : "Signal may be noisy, stale, or category-specific without operator confirmation.",
+      ? "高优先级竞品动向若未经证据复核，可能引发过度反应。"
+      : "未经运营确认前，信号可能存在噪声、过期或仅适用于特定类目。",
     needs_human_approval: true
   };
 }
@@ -183,49 +183,49 @@ function actionFromSelectedEvent(event: InsightEvent, confidence: number): AiRec
 function actionsForEventType(event: InsightEvent, confidence: number): AiRecommendedAction[] {
   if (isPricingEvent(event.eventType)) {
     return [{
-      action: `Compare price, coupon, and deal response options for ${formatSubject(event)}`,
+      action: `对比 ${formatSubject(event)} 的价格、Coupon 和 Deal 应对方案`,
       priority: normalizeAiActionPriority(event.eventLevel === "P0" ? "P0" : "P1", confidence),
-      reason: "The selected signal contains pricing or promotion movement.",
-      risk: "Matching a competitor blindly can damage margin or reset customer price expectations.",
+      reason: "所选信号包含价格或促销变动。",
+      risk: "盲目跟进竞品可能损害利润，或重置客户的价格预期。",
       needs_human_approval: true
     }];
   }
 
   if (isRankingEvent(event.eventType)) {
     return [{
-      action: `Check ranking defense levers for ${formatSubject(event)}`,
+      action: `检查 ${formatSubject(event)} 的排名防御手段`,
       priority: normalizeAiActionPriority(event.eventLevel === "P0" ? "P0" : "P1", confidence),
-      reason: "The selected signal indicates organic rank or category share movement.",
-      risk: "Traffic, content, or promotion changes without root-cause review can spend budget on the wrong lever.",
+      reason: "所选信号表明自然排名或类目份额发生变动。",
+      risk: "未做归因复盘就调整流量、内容或促销，可能把预算花在错误的杠杆上。",
       needs_human_approval: true
     }];
   }
 
   if (isReviewEvent(event.eventType)) {
     return [{
-      action: `Review social-proof gap and buyer objection themes against ${formatSubject(event)}`,
+      action: `对照 ${formatSubject(event)}，复核社会证明差距和买家异议主题`,
       priority: normalizeAiActionPriority("P1", confidence),
-      reason: "The selected signal includes review or rating momentum.",
-      risk: "Listing or support changes based on a small review sample can misread buyer objections.",
+      reason: "所选信号包含评论或评分增长势头。",
+      risk: "基于少量评论样本就改 Listing 或客服，可能误读买家异议。",
       needs_human_approval: true
     }];
   }
 
   if (event.eventType === "LISTING_CHANGED") {
     return [{
-      action: `Compare the changed title or main image for ${formatSubject(event)} with ranking movement over the next 3 days`,
+      action: `将 ${formatSubject(event)} 的标题或主图变更与其后 3 天的排名走势对照观察`,
       priority: normalizeAiActionPriority("P1", confidence),
-      reason: "The selected signal contains a competitor Listing content change.",
-      risk: "Copying a competitor content change without CTR or conversion evidence can weaken positioning.",
+      reason: "所选信号包含竞品 Listing 内容变更。",
+      risk: "没有 CTR 或转化证据就跟风改内容，可能削弱自身定位。",
       needs_human_approval: true
     }];
   }
 
   return [{
-    action: `Keep ${formatSubject(event)} under watch and refresh competitor evidence`,
+    action: `继续盯防 ${formatSubject(event)}，并刷新竞品证据`,
     priority: normalizeAiActionPriority("P2", confidence),
-    reason: "The selected signal is useful for monitoring but needs a second check before execution.",
-    risk: "Creating work too early can add noise to the operator queue.",
+    reason: "所选信号适合用于监控，但执行前需要二次确认。",
+    risk: "过早立任务会给运营队列增加噪声。",
     needs_human_approval: true
   }];
 }
@@ -238,10 +238,10 @@ function relatedEventActions(
   const p0Count = relatedEvents.filter((item) => item.eventLevel === "P0").length;
   if (p0Count === 0) return [];
   return [{
-    action: `Review ${p0Count} related P0 competitor signal${p0Count === 1 ? "" : "s"} before closing this case`,
+    action: `结案前先复核 ${p0Count} 条相关 P0 竞品信号`,
     priority: normalizeAiActionPriority("P1", confidence),
-    reason: `${formatSubject(event)} has related high-priority events in the current evidence set.`,
-    risk: "Closing one event without checking related signals can hide an active competitor pattern.",
+    reason: `${formatSubject(event)} 在当前证据集中存在相关的高优先级事件。`,
+    risk: "只看单一事件而不检查相关信号，可能掩盖正在进行的竞品动作模式。",
     needs_human_approval: true
   }];
 }
@@ -290,7 +290,7 @@ function isReviewEvent(eventType: InsightEventType): boolean {
 
 
 function formatSubject(event: InsightEvent): string {
-  return event.asin ?? event.brand ?? event.evidence.categoryName ?? "Competitor signal";
+  return event.asin ?? event.brand ?? event.evidence.categoryName ?? "竞品信号";
 }
 
 function formatOptionalRank(value: number | null | undefined): string {

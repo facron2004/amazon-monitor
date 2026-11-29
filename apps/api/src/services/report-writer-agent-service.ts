@@ -45,14 +45,14 @@ export function createReportWithAgent(store: Store, input: ReportWriterInput): A
     evidenceDate: input.date,
     records: insightEventFreshnessRecords(endDateEvents),
     maxAgeHours: 24,
-    dataLabel: "Report"
+    dataLabel: "报告"
   });
   const baseOutput = buildReportWriterOutput(input, evidence, calculateConfidence(evidence));
   const output = guardAgentOutput(baseOutput, dataFreshness, {
-    action: "Refresh end-date insight evidence before assigning work from this report",
+    action: "在基于本报告分配工作前，先刷新截止日洞察证据",
     priority: "P2",
-    reason: dataFreshness.warning ?? "Report evidence is not ready.",
-    risk: "A polished report can hide stale source evidence and create false urgency.",
+    reason: dataFreshness.warning ?? "报告证据尚未就绪。",
+    risk: "形式完整的报告可能掩盖过期的源证据，制造虚假紧迫感。",
     needs_human_approval: true
   });
   const validationErrors = validateAiAgentOutput(output);
@@ -137,7 +137,7 @@ function buildReportWriterOutput(
   confidence: number
 ): AiAgentOutput {
   return {
-    summary: `${input.reportType} report for ${input.date}: ${evidence.summary.totalEvents} insight events, ${evidence.summary.p0Count} P0 signals, ${evidence.summary.reviewDueCount} review-due items.`,
+    summary: `${input.reportType} 报告（${input.date}）：共 ${evidence.summary.totalEvents} 条洞察事件、${evidence.summary.p0Count} 条 P0 信号、${evidence.summary.reviewDueCount} 项待复核。`,
     evidence: buildEvidenceLines(evidence),
     impact: buildImpact(evidence),
     recommended_actions: buildRecommendedActions(evidence, confidence),
@@ -147,65 +147,65 @@ function buildReportWriterOutput(
 
 function buildMarkdown(input: ReportWriterInput, evidence: ReportEvidence, output: AiAgentOutput): string {
   return [
-    `# ${capitalize(input.reportType)} Operations Report (${input.date})`,
+    `# ${capitalize(input.reportType)} 运营报告（${input.date}）`,
     "",
-    "## Report Writer Summary",
+    "## 报告撰写摘要",
     output.summary,
     "",
-    "## Evidence",
+    "## 证据",
     ...output.evidence.map((item) => `- ${item}`),
     "",
-    "## Impact",
+    "## 影响",
     output.impact,
     "",
-    "## Data Freshness",
+    "## 数据新鲜度",
     ...formatDataFreshness(output),
     "",
-    "## Approval-Gated Actions",
+    "## 需人工审批的动作",
     ...output.recommended_actions.map((action, index) => (
-      `${index + 1}. [${action.priority}] ${action.action}\n   - Reason: ${action.reason}\n   - Risk: ${action.risk}\n   - Human approval: required`
+      `${index + 1}. [${action.priority}] ${action.action}\n   - 原因：${action.reason}\n   - 风险：${action.risk}\n   - 人工审批：必需`
     )),
     "",
-    "## Source Report",
-    evidence.markdown.trim() || "No source report markdown was available for this date."
+    "## 源报告",
+    evidence.markdown.trim() || "当日没有可用的源报告内容。"
   ].join("\n");
 }
 
 function formatDataFreshness(output: AiAgentOutput): string[] {
   const freshness = output.dataFreshness;
-  if (!freshness) return ["- Status: unavailable"];
+  if (!freshness) return ["- 状态：不可用"];
   return [
-    `- Evidence date: ${freshness.evidenceDate}`,
-    `- Source: ${freshness.dataSource}`,
-    `- Last updated: ${freshness.lastSyncedAt ?? "unavailable"}`,
-    `- Status: ${freshness.freshnessStatus} / ${freshness.syncStatus ?? "unknown"}`,
-    ...(freshness.failureReason ? [`- Failure: ${freshness.failureReason}`] : []),
-    ...(freshness.warning ? [`- Warning: ${freshness.warning}`] : [])
+    `- 证据日期：${freshness.evidenceDate}`,
+    `- 数据来源：${freshness.dataSource}`,
+    `- 最近更新：${freshness.lastSyncedAt ?? "不可用"}`,
+    `- 状态：${freshness.freshnessStatus} / ${freshness.syncStatus ?? "未知"}`,
+    ...(freshness.failureReason ? [`- 失败原因：${freshness.failureReason}`] : []),
+    ...(freshness.warning ? [`- 警告：${freshness.warning}`] : [])
   ];
 }
 
 function buildEvidenceLines(evidence: ReportEvidence): string[] {
   const lines = [
-    `${evidence.summary.totalEvents} insight events; ${evidence.summary.highScoreCount} S/A signals; ${evidence.summary.p0Count} P0 signals.`,
-    `${evidence.summary.reviewDueCount} review-due items and ${evidence.summary.reviewedCount} completed reviews in scope.`
+    `共 ${evidence.summary.totalEvents} 条洞察事件；${evidence.summary.highScoreCount} 条 S/A 级信号；${evidence.summary.p0Count} 条 P0 信号。`,
+    `${evidence.summary.reviewDueCount} 项待复核条目、${evidence.summary.reviewedCount} 项已完成复核。`
   ];
   if (evidence.summary.topBrand) {
-    lines.push(`Top brand pressure: ${evidence.summary.topBrand}.`);
+    lines.push(`品牌压力最高的品牌：${evidence.summary.topBrand}。`);
   }
   for (const event of evidence.sourceEvents.slice(0, 4)) {
-    lines.push(`${event.eventLevel} ${event.eventType}: ${formatSubject(event)} score ${event.scoreTotal}. ${firstEvidence(event)}`);
+    lines.push(`${event.eventLevel} ${event.eventType}：${formatSubject(event)} 得分 ${event.scoreTotal}。${firstEvidence(event)}`);
   }
   return lines;
 }
 
 function buildImpact(evidence: ReportEvidence): string {
   if (evidence.summary.p0Count > 0 || evidence.summary.reviewDueCount > 0) {
-    return "The report should drive same-day operator review, owner assignment, and follow-up on high-priority competitor or SKU signals.";
+    return "本报告应推动当天的运营复核、负责人分配以及对高优先级竞品或 SKU 信号的跟进。";
   }
   if (evidence.summary.totalEvents > 0) {
-    return "The report is useful for monitoring trend direction, but current evidence does not require urgent execution.";
+    return "本报告可用于观察趋势方向，但当前证据不需要紧急执行。";
   }
-  return "The report mainly documents data gaps; refresh collection or import operational data before making decisions.";
+  return "本报告主要记录数据缺口；做决策前请先刷新采集或导入运营数据。";
 }
 
 function buildRecommendedActions(evidence: ReportEvidence, confidence: number): AiRecommendedAction[] {
@@ -213,19 +213,19 @@ function buildRecommendedActions(evidence: ReportEvidence, confidence: number): 
   const topEvent = evidence.sourceEvents[0];
   if (topEvent) {
     actions.push({
-      action: topEvent.suggestedAction || `Review ${formatSubject(topEvent)} before closing the report`,
+      action: topEvent.suggestedAction || `在关闭报告前复核 ${formatSubject(topEvent)}`,
       priority: normalizeAiActionPriority(topEvent.eventLevel, confidence),
       reason: topEvent.eventSummary || topEvent.eventTitle,
-      risk: "Acting on the report without checking the source event can miss stale or noisy evidence.",
+      risk: "未核对源事件就按报告行动，可能漏掉过期或噪声证据。",
       needs_human_approval: true
     });
   }
   if (evidence.summary.reviewDueCount > 0) {
     actions.push({
-      action: `Assign owners for ${evidence.summary.reviewDueCount} review-due item${evidence.summary.reviewDueCount === 1 ? "" : "s"}`,
+      action: `为 ${evidence.summary.reviewDueCount} 项待复核条目分配负责人`,
       priority: normalizeAiActionPriority(evidence.summary.p0Count > 0 ? "P1" : "P2", confidence),
-      reason: "Review-due items are the handoff point between signal detection and outcome learning.",
-      risk: "Skipping review attribution weakens future rule and SOP quality.",
+      reason: "待复核条目是信号发现与结果复盘之间的交接环节。",
+      risk: "跳过复核归因会削弱后续规则与 SOP 质量。",
       needs_human_approval: true
     });
   }
@@ -233,10 +233,10 @@ function buildRecommendedActions(evidence: ReportEvidence, confidence: number): 
     return actions.slice(0, 5);
   }
   return [{
-    action: "Refresh data collection and regenerate the report before assigning execution work",
+    action: "先刷新数据采集并重新生成报告，再分配执行工作",
     priority: normalizeAiActionPriority("P2", confidence),
-    reason: "No insight events or review outcomes were available in the current report scope.",
-    risk: "A report without fresh evidence can create low-value tasks.",
+    reason: "当前报告范围内没有洞察事件或复核结果。",
+    risk: "缺少新鲜证据的报告容易产生低价值任务。",
     needs_human_approval: true
   }];
 }
@@ -291,11 +291,11 @@ function topBrand(events: InsightEvent[]): string | null {
 
 
 function formatSubject(event: InsightEvent): string {
-  return [event.brand, event.asin].filter(Boolean).join(" ") || event.brand || event.asin || "Brand-level event";
+  return [event.brand, event.asin].filter(Boolean).join(" ") || event.brand || event.asin || "品牌级事件";
 }
 
 function firstEvidence(event: InsightEvent): string {
-  return event.evidence.evidenceItems[0] ?? event.eventSummary.split("\n")[0] ?? "No evidence summary.";
+  return event.evidence.evidenceItems[0] ?? event.eventSummary.split("\n")[0] ?? "暂无证据摘要。";
 }
 
 function capitalize(value: string): string {

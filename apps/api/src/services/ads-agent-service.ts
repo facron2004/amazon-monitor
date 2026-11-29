@@ -35,10 +35,10 @@ export function analyzeAds(store: Store, input: AdsAnalysisInput): AiAdsAnalysis
     summary.items.length === 0 ? 0.35 : 0.72
   );
   const output = guardAgentOutput(baseOutput, dataFreshness, {
-    action: "Import a complete Ads daily dataset before changing bids, budgets, or negatives",
+    action: "在调整出价、预算或否定词前，先导入完整的 Ads 每日数据",
     priority: "P2",
-    reason: dataFreshness.warning ?? "Ads evidence is not ready.",
-    risk: "Stale or partial attribution data can cut profitable traffic or scale unprofitable spend.",
+    reason: dataFreshness.warning ?? "Ads 证据尚未就绪。",
+    risk: "过期或不完整的归因数据可能误砍盈利流量，或放大亏损投放。",
     needs_human_approval: true
   });
   const validationErrors = validateAiAgentOutput(output);
@@ -82,7 +82,7 @@ function buildAdsAnalystOutput(items: AdsWorkflowItem[], date: string, confidenc
   const prioritizedItems = prioritizeItems(items);
   const evidence = prioritizedItems.length > 0
     ? prioritizedItems.slice(0, 5).map(itemEvidence)
-    : [`${date}: no Ads daily metrics are available for analysis.`];
+    : [`${date}: 暂无可分析的 Ads 每日指标。`];
   const recommendedActions = prioritizedItems.flatMap((item) => actionsFromItem(item, confidence)).slice(0, 5);
 
   return {
@@ -132,7 +132,7 @@ function buildAdsOptimizationArtifact(items: AdsWorkflowItem[], date: string): A
         campaign: item.metric.campaignName,
         direction: "increase" as const,
         suggestedChangePercent: 10,
-        reason: "Low ACOS, usable conversion evidence, and high budget utilization indicate a controlled scale test.",
+        reason: "ACOS 较低、转化证据可用且预算利用率高，适合进行可控的放量测试。",
         evidence: metricEvidence(item)
       }))
     ],
@@ -144,10 +144,10 @@ function buildAdsOptimizationArtifact(items: AdsWorkflowItem[], date: string): A
           direction: "decrease" as const,
           currentBudget: item.metric.budget,
           suggestedChangePercent: 10,
-          reason: "Reduce exposure while search-term quality and conversion evidence are reviewed.",
+          reason: "在复核搜索词质量与转化证据期间，先降低曝光。",
           guardrails: [
-            "Confirm the campaign is not protecting a strategic organic keyword.",
-            "Review placement and search-term data before applying the change."
+            "确认该广告活动没有在保护战略性自然关键词。",
+            "应用调整前先复核广告位与搜索词数据。"
           ]
         })),
       ...scaleItems.map((item) => ({
@@ -155,10 +155,10 @@ function buildAdsOptimizationArtifact(items: AdsWorkflowItem[], date: string): A
         direction: "increase" as const,
         currentBudget: item.metric.budget,
         suggestedChangePercent: 10,
-        reason: "Run a bounded budget test because the campaign is efficient and near its budget cap.",
+        reason: "该广告活动效率高且接近预算上限，适合执行一次有边界的预算测试。",
         guardrails: [
-          "Confirm inventory coverage and profit margin before scaling.",
-          "Recheck ACOS and CVR after the next complete attribution window."
+          "放量前先确认库存覆盖与利润率。",
+          "在下一个完整归因窗口结束后复查 ACOS 与 CVR。"
         ]
       }))
     ],
@@ -168,14 +168,14 @@ function buildAdsOptimizationArtifact(items: AdsWorkflowItem[], date: string): A
       acos: item.metric.acos,
       cvr: item.metric.cvr,
       budgetUsageRate: item.metric.budgetUsageRate,
-      recommendation: "Test a 10% bid or budget increase after inventory and margin approval.",
+      recommendation: "在库存与利润率审批通过后，测试 10% 的出价或预算提升。",
       evidence: metricEvidence(item)
     })),
     dataGaps: buildAdsDataGaps(items),
     riskNotes: [
-      "All bid, budget, and negative-keyword changes require human approval and must not be submitted automatically.",
-      "Current bid values are not available in the Ads metric model, so recommendations use bounded percentage changes rather than fabricated bids.",
-      "Search-term and placement reports should be reviewed before adding negatives or moving campaign budget."
+      "所有出价、预算和否定词调整都需要人工审批，不得自动提交。",
+      "Ads 指标模型中没有当前出价数据，因此建议采用有边界的百分比调整，而不是虚构出价值。",
+      "添加否定词或调整广告活动预算前，应先复核搜索词与广告位报表。"
     ]
   };
 }
@@ -190,24 +190,24 @@ function buildNegativeSuggestions(items: AdsWorkflowItem[]): AiAdsOptimizationAr
       matchType: item.metric.searchTerm && noSales ? "exact" as const : "review_only" as const,
       campaign: item.metric.campaignName,
       reason: noSales
-        ? "The term has meaningful spend with no attributed sales."
-        : "Spend increased without matching sales improvement; inspect query relevance before negating.",
+        ? "该搜索词有可观花费，但没有归因销售额。"
+        : "花费上升但销售额未同步改善；否定前请先检查查询相关性。",
       evidence: metricEvidence(item)
     }];
   });
 }
 
 function buildAdsDataGaps(items: AdsWorkflowItem[]): string[] {
-  const gaps = ["Current bid values and placement-level performance are unavailable."];
+  const gaps = ["当前出价值与广告位层级表现数据不可用。"];
   if (items.length === 0) {
-    gaps.push("No Ads daily metrics are available for the selected date.");
+    gaps.push("所选日期没有可用的 Ads 每日指标。");
     return gaps;
   }
   if (items.some((item) => !item.metric.searchTerm)) {
-    gaps.push("Some rows do not include search-term evidence; target-level data alone is insufficient for an automatic negative keyword.");
+    gaps.push("部分行缺少搜索词证据；仅靠目标层级数据不足以自动添加否定词。");
   }
   if (items.some((item) => item.metric.budget === null)) {
-    gaps.push("Some campaigns do not include the current daily budget.");
+    gaps.push("部分广告活动缺少当前每日预算。");
   }
   return gaps;
 }
@@ -251,21 +251,21 @@ function prioritizeItems(items: AdsWorkflowItem[]): AdsWorkflowItem[] {
 
 function buildSummary(items: AdsWorkflowItem[], date: string): string {
   if (items.length === 0) {
-    return `${date}: no Ads metrics were found, so spend waste and scale opportunities cannot be diagnosed yet.`;
+    return `${date}: 未找到 Ads 指标，暂时无法诊断花费浪费与放量机会。`;
   }
   const riskCount = items.filter((item) => item.level === "risk").length;
   const scaleCount = items.filter((item) => item.level === "scale").length;
-  return `${date}: ${items.length} Ads targets reviewed, with ${riskCount} risk items and ${scaleCount} scale opportunities.`;
+  return `${date}: 已复核 ${items.length} 个 Ads 目标，其中 ${riskCount} 个风险项、${scaleCount} 个放量机会。`;
 }
 
 function buildImpact(items: AdsWorkflowItem[]): string {
   if (items.some((item) => item.level === "risk")) {
-    return "Unchecked Ads waste can drain budget from profitable campaigns or hide conversion issues that need search-term review.";
+    return "未经处理的 Ads 浪费会挤占盈利广告活动的预算，或掩盖需要搜索词复核的转化问题。";
   }
   if (items.some((item) => item.level === "scale")) {
-    return "Profitable campaigns may be budget constrained, creating a controlled opportunity to grow orders after operator review.";
+    return "盈利广告活动可能受预算限制；经运营复核后存在可控的订单增长机会。";
   }
-  return "Current Ads evidence is not urgent; continue monitoring before changing bids, budgets, or negatives.";
+  return "当前 Ads 证据不紧急；调整出价、预算或否定词前继续观察。";
 }
 
 function actionsFromItem(item: AdsWorkflowItem, confidence: number): AiRecommendedAction[] {
@@ -282,18 +282,18 @@ function actionFromInsight(
     priority: normalizeAiActionPriority(insight.priority, confidence),
     reason: insight.message,
     risk: insight.type === "scale_opportunity"
-      ? "Scaling too quickly can worsen ACOS if conversion or inventory constraints change."
-      : "Bid, budget, or negative-keyword changes can reduce volume if the evidence is misread.",
+      ? "如果转化或库存约束发生变化，过快放量可能推高 ACOS。"
+      : "证据误读时调整出价、预算或否定词，可能造成流量下滑。",
     needs_human_approval: true
   };
 }
 
 function fallbackAction(confidence: number): AiRecommendedAction {
   return {
-    action: "Import Ads daily metrics before changing bids, budgets, or negative keywords",
+    action: "在调整出价、预算或否定词前，先导入 Ads 每日指标",
     priority: normalizeAiActionPriority("P2", confidence),
-    reason: "The Ads Analyst does not have enough spend, sales, click, or conversion evidence yet.",
-    risk: "Acting without fresh Ads data can cut profitable traffic or scale unprofitable spend.",
+    reason: "Ads 分析师尚缺乏足够的花费、销售额、点击或转化证据。",
+    risk: "缺少新鲜 Ads 数据时行动，可能误砍盈利流量或放大亏损投放。",
     needs_human_approval: true
   };
 }
@@ -303,7 +303,7 @@ function itemEvidence(item: AdsWorkflowItem): string {
   const acos = metric.acos == null ? "n/a" : `${Math.round(metric.acos * 100)}%`;
   const spend = metric.spend == null ? "n/a" : metric.spend.toFixed(2);
   const sales = metric.sales == null ? "n/a" : metric.sales.toFixed(2);
-  return `${itemLabel(item)}: ${item.level}, spend ${spend}, sales ${sales}, ACOS ${acos}.`;
+  return `${itemLabel(item)}：${item.level}，花费 ${spend}，销售额 ${sales}，ACOS ${acos}。`;
 }
 
 function itemLabel(item: AdsWorkflowItem): string {

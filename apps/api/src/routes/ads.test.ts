@@ -180,7 +180,7 @@ describe("ads routes", () => {
       .send({ date: "2026-07-08" })
       .expect(201);
 
-    expect(analysis.body.output.summary).toContain("Ads targets reviewed");
+    expect(analysis.body.output.summary).toContain("已复核");
     expect(analysis.body.output.recommended_actions[0]).toMatchObject({
       priority: "P2",
       needs_human_approval: true
@@ -217,7 +217,7 @@ describe("ads routes", () => {
         expect.objectContaining({ campaign: "Scale candidate", budgetUsageRate: 0.95 })
       ],
       riskNotes: expect.arrayContaining([
-        expect.stringContaining("human approval")
+        expect.stringContaining("人工审批")
       ])
     });
     expect(analysis.body.run).toMatchObject({

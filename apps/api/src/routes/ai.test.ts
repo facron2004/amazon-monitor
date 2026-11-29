@@ -55,7 +55,7 @@ describe("AI Agent routes", () => {
       .expect(201);
 
     expect(response.body.date).toBe("2026-06-19");
-    expect(response.body.output.summary).toContain("priority insight signals");
+    expect(response.body.output.summary).toContain("条优先洞察信号");
     expect(response.body.output.evidence.length).toBeGreaterThan(0);
     expect(response.body.output.recommended_actions[0]).toMatchObject({
       priority: "P2",
@@ -195,10 +195,10 @@ describe("AI Agent routes", () => {
 
     expect(body.date).toBe("2026-06-19");
     expect(body.reportType).toBe("daily");
-    expect(body.markdown).toContain("Report Writer Summary");
-    expect(body.markdown).toContain("## Data Freshness");
-    expect(body.markdown).toContain("- Status: stale / success");
-    expect(body.markdown).toContain("Approval-Gated Actions");
+    expect(body.markdown).toContain("报告撰写摘要");
+    expect(body.markdown).toContain("## 数据新鲜度");
+    expect(body.markdown).toContain("- 状态：stale / success");
+    expect(body.markdown).toContain("需人工审批的动作");
     expect(body.output.evidence.length).toBeGreaterThan(0);
     expect(body.output.recommended_actions.every((action) => action.needs_human_approval)).toBe(true);
     expect(body.output.dataFreshness).toMatchObject({

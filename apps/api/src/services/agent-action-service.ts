@@ -122,9 +122,9 @@ export class AgentActionService {
     if (proposal.status === "completed") {
       return this.store.getActionExecutionByKey(proposal.idempotencyKey);
     }
-    if (proposal.status !== "approved") throw conflict("Proposal is not approved");
+    if (proposal.status !== "approved") throw conflict("该提案尚未批准");
     if (proposal.riskLevel === "L3" && !confirmL3) {
-      throw Object.assign(new Error("L3 action requires explicit second confirmation"), {
+      throw Object.assign(new Error("L3 操作需要明确的二次确认"), {
         statusCode: 409,
       });
     }
@@ -136,7 +136,7 @@ export class AgentActionService {
       expectedVersion: proposal.expectedVersion,
       idempotencyKey: proposal.idempotencyKey,
     });
-    if (!started) throw conflict("Action execution could not be started");
+    if (!started) throw conflict("操作执行未能启动");
     try {
       const result = await this.executeDomainAction(proposal, userId);
       const completed = this.store.finishActionExecution({
@@ -149,7 +149,7 @@ export class AgentActionService {
         result: result.data,
         errorMessage: result.errorMessage,
       });
-      if (!completed) throw conflict("Action execution could not be finalized");
+      if (!completed) throw conflict("操作执行未能完成收尾");
       return completed.execution;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -252,7 +252,7 @@ export class AgentActionService {
       const value = actionPayloadSchemas.send_feishu_report.parse(payload);
       const schedule = this.store.getNotificationSchedule(value.scheduleId, proposal.orgId);
       if (!schedule || schedule.channel !== "feishu") {
-        throw Object.assign(new Error("Feishu schedule not found"), { statusCode: 404 });
+        throw Object.assign(new Error("未找到对应的飞书通知排期"), { statusCode: 404 });
       }
       const log = await sendNotificationSchedule(
         this.store,
@@ -262,12 +262,12 @@ export class AgentActionService {
       );
       const uncertain = log.status === "failed"
         && /timeout|timed out|ETIMEDOUT|ECONNRESET/i.test(log.errorMessage ?? "");
-      if (log.status === "failed" && !uncertain) throw new Error(log.errorMessage ?? "Feishu send failed");
+      if (log.status === "failed" && !uncertain) throw new Error(log.errorMessage ?? "飞书发送失败");
       return {
         data: { notificationLogId: log.id, status: log.status },
         uncertain,
         errorMessage: uncertain
-          ? "Feishu result is uncertain; confirm manually before retrying"
+          ? "飞书发送结果不确定，请人工确认后再重试"
           : undefined,
       };
     }
@@ -279,9 +279,9 @@ export class AgentActionService {
   }
 }
 
-function conflict(message = "Action proposal version or state conflict") {
+function conflict(message = "操作提案版本或状态冲突") {
   return Object.assign(new Error(message), { statusCode: 409 });
 }
 function notFound() {
-  return Object.assign(new Error("Action proposal not found"), { statusCode: 404 });
+  return Object.assign(new Error("操作提案不存在"), { statusCode: 404 });
 }

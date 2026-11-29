@@ -118,9 +118,9 @@ function buildIssues(input: {
     return [{
       type: "data_gap",
       priority: "P2",
-      label: "Missing inventory evidence",
-      message: "Inventory days or sales velocity is missing.",
-      suggestion: "Import daily inventory and units-sold metrics before approving replenishment decisions.",
+      label: "缺少库存数据",
+      message: "库存天数或销量速度数据缺失。",
+      suggestion: "在批准补货决策前，先导入每日库存与销量数据。",
       evidence: [
         `inventory_days=${input.inventoryDays ?? "n/a"}`,
         `daily_velocity=${input.dailySalesVelocity ?? "n/a"}`
@@ -134,18 +134,18 @@ function buildIssues(input: {
     issues.push({
       type: "stockout_risk",
       priority: "P0",
-      label: "Stockout risk",
-      message: `Inventory covers only ${input.inventoryDays.toFixed(1)} days.`,
-      suggestion: "Create an urgent replenishment task and verify supplier or FBA transfer options.",
+      label: "断货风险",
+      message: `库存仅能覆盖 ${input.inventoryDays.toFixed(1)} 天。`,
+      suggestion: "立即创建紧急补货任务，并核实供应商或 FBA 调拨方案。",
       evidence: [`inventory_days=${input.inventoryDays.toFixed(1)}`, `safety_stock_days=${input.safetyStockDays}`]
     });
   } else if (input.inventoryDays <= reorderThreshold) {
     issues.push({
       type: "reorder_due",
       priority: "P1",
-      label: "Reorder due",
-      message: `Inventory is inside the ${reorderThreshold}-day lead-time plus safety-stock window.`,
-      suggestion: "Prepare a purchase order or transfer plan after checking demand and margin assumptions.",
+      label: "需要补货",
+      message: `库存已进入 ${reorderThreshold} 天的备货周期加安全库存窗口。`,
+      suggestion: "核实需求与利润率假设后，准备采购单或调拨计划。",
       evidence: [
         `inventory_days=${input.inventoryDays.toFixed(1)}`,
         `supply_position=${input.supplyPositionUnits ?? "n/a"}`,
@@ -158,9 +158,9 @@ function buildIssues(input: {
     issues.push({
       type: "overstock",
       priority: "P2",
-      label: "Overstock watch",
-      message: `Inventory covers ${input.inventoryDays.toFixed(1)} days, above the target window.`,
-      suggestion: "Review demand, storage fees, promotions, and replenishment pacing before placing another order.",
+      label: "库存积压关注",
+      message: `库存可覆盖 ${input.inventoryDays.toFixed(1)} 天，超出目标区间。`,
+      suggestion: "在下新订单前，先复核需求、仓储费、促销与补货节奏。",
       evidence: [`inventory_days=${input.inventoryDays.toFixed(1)}`, `target_stock_days=${input.targetStockDays}`]
     });
   }

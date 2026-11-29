@@ -89,10 +89,10 @@ function buildScenarios(
   rates: { referralFeeRate: number; returnLossRate: number }
 ): ProductProfitScenario[] {
   return [
-    buildScenario("current", "Current price", averageSellingPrice, 0, cost, rates),
-    buildScenario("coupon_10", "10% Coupon", averageSellingPrice, 0.1, cost, rates),
-    buildScenario("coupon_15", "15% Coupon", averageSellingPrice, 0.15, cost, rates),
-    buildScenario("deal", "Deal price", averageSellingPrice, 0.2, cost, rates, cost.dealFee ?? 0)
+    buildScenario("current", "当前价格", averageSellingPrice, 0, cost, rates),
+    buildScenario("coupon_10", "9 折 Coupon", averageSellingPrice, 0.1, cost, rates),
+    buildScenario("coupon_15", "85 折 Coupon", averageSellingPrice, 0.15, cost, rates),
+    buildScenario("deal", "Deal 价格", averageSellingPrice, 0.2, cost, rates, cost.dealFee ?? 0)
   ];
 }
 
@@ -147,9 +147,9 @@ function buildIssues(input: {
     issues.push({
       type: "missing_sales",
       priority: "P2",
-      label: "Missing sales evidence",
-      message: "Sales amount or units sold is missing for the selected evidence date.",
-      suggestion: "Import owned SKU sales and units-sold metrics before approving price or promotion decisions.",
+      label: "缺少销售数据",
+      message: "所选证据日期缺失销售额或销量数据。",
+      suggestion: "在批准价格或促销决策前，先导入自营 SKU 销售与销量数据。",
       evidence: [`sales=${input.salesAmount ?? "n/a"}`, `average_price=${input.averageSellingPrice ?? "n/a"}`]
     });
   }
@@ -158,9 +158,9 @@ function buildIssues(input: {
     issues.push({
       type: "missing_cost",
       priority: "P2",
-      label: "Missing cost assumptions",
-      message: "Purchase cost or FBA fee is missing, so margin safety lines may be incomplete.",
-      suggestion: "Enter SKU cost assumptions before using profit recommendations for action planning.",
+      label: "缺少成本假设",
+      message: "缺失采购成本或 FBA 费用，利润安全线可能不完整。",
+      suggestion: "先补全 SKU 成本假设，再使用利润建议进行行动计划。",
       evidence: [`purchase_cost=${input.setting?.purchaseCost ?? "n/a"}`, `fba_fee=${input.setting?.fbaFee ?? "n/a"}`]
     });
   }
@@ -170,18 +170,18 @@ function buildIssues(input: {
     issues.push({
       type: "below_min_margin",
       priority: "P0",
-      label: "Current margin below floor",
-      message: `Current estimated margin is ${formatPercent(current.marginRate)}, below the minimum ${formatPercent(input.minimumMarginRate)} floor.`,
-      suggestion: "Avoid additional discounts and review cost, price, and Ads spend before approving promotions.",
+      label: "当前利润率低于底线",
+      message: `当前预估利润率为 ${formatPercent(current.marginRate)}，低于最低底线 ${formatPercent(input.minimumMarginRate)}。`,
+      suggestion: "避免追加折扣，先复核成本、价格与 Ads 花费，再批准促销。",
       evidence: [`current_margin=${formatPercent(current.marginRate)}`, `minimum_margin=${formatPercent(input.minimumMarginRate)}`]
     });
   } else if (input.scenarios.some((scenario) => scenario.kind !== "current" && isBelow(scenario.marginRate, input.minimumMarginRate))) {
     issues.push({
       type: "below_min_margin",
       priority: "P1",
-      label: "Promotion margin below floor",
-      message: "At least one promotion scenario falls below the minimum margin floor.",
-      suggestion: "Use the minimum safe price as the promotion guardrail and keep human approval required.",
+      label: "促销利润率低于底线",
+      message: "至少一个促销方案的利润率低于最低底线。",
+      suggestion: "以最低安全价作为促销护栏，并保持人工审批。",
       evidence: input.scenarios
         .filter((scenario) => scenario.kind !== "current" && isBelow(scenario.marginRate, input.minimumMarginRate))
         .map((scenario) => `${scenario.kind}=${formatPercent(scenario.marginRate)}`)
@@ -190,9 +190,9 @@ function buildIssues(input: {
     issues.push({
       type: "below_target_margin",
       priority: "P1",
-      label: "Margin below target",
-      message: `Current estimated margin is below the target ${formatPercent(input.targetMarginRate)} margin.`,
-      suggestion: "Review price, Ads efficiency, and cost assumptions before increasing traffic or discount depth.",
+      label: "利润率低于目标",
+      message: `当前预估利润率低于目标利润率 ${formatPercent(input.targetMarginRate)}。`,
+      suggestion: "在加大流量或折扣力度前，先复核价格、 Ads 效率与成本假设。",
       evidence: [`current_margin=${formatPercent(current?.marginRate ?? null)}`, `target_margin=${formatPercent(input.targetMarginRate)}`]
     });
   }
@@ -202,9 +202,9 @@ function buildIssues(input: {
     issues.push({
       type: "ad_cost_pressure",
       priority: "P2",
-      label: "Ads cost pressure",
-      message: `Ads spend is ${formatPercent(adRatio)} of sales on the latest evidence date.`,
-      suggestion: "Check search-term waste and protect only profitable campaigns while margin is under pressure.",
+      label: "Ads 成本压力",
+      message: `最新证据日期的 Ads 花费占销售额的 ${formatPercent(adRatio)}。`,
+      suggestion: "在利润率承压期间，排查搜索词浪费，只保留盈利广告活动。",
       evidence: [`tacos=${formatPercent(adRatio)}`, `gross_margin=${formatPercent(input.grossMargin)}`]
     });
   }
