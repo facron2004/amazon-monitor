@@ -186,10 +186,10 @@ function parseConditionValue(value: string): AlertRuleConditionValue {
           立即评估
         </ElButton>
         <ElInput v-model="query" clearable placeholder="搜索规则或事件" style="width: 240px" @keyup.enter="refresh" />
-        <ElSelect v-model="category" clearable placeholder="分类" style="width: 150px" @change="refresh">
+        <ElSelect v-model="category" clearable aria-label="按规则分类筛选" placeholder="分类" style="width: 150px" @change="refresh">
           <ElOption v-for="item in alertRuleCategories" :key="item" :label="alertRuleCategoryLabels[item]" :value="item" />
         </ElSelect>
-        <ElSelect v-model="enabled" clearable placeholder="配置状态" style="width: 130px" @change="refresh">
+        <ElSelect v-model="enabled" clearable aria-label="按配置状态筛选" placeholder="配置状态" style="width: 130px" @change="refresh">
           <ElOption label="已开启" value="enabled" />
           <ElOption label="已关闭" value="disabled" />
         </ElSelect>
@@ -263,7 +263,7 @@ function parseConditionValue(value: string): AlertRuleConditionValue {
                 {{ alertRuleCapabilityLabels[rule.capability] }}
               </ElTag>
               <ElTag v-if="rule.config.source === 'customized'" size="small" type="warning">自定义</ElTag>
-              <ElSwitch :model-value="rule.config.enabled" :disabled="!canWrite" @click.stop @change="(value) => toggleRule(rule, Boolean(value))" />
+              <ElSwitch :model-value="rule.config.enabled" :aria-label="`${rule.name} 规则启用状态`" :disabled="!canWrite" @click.stop @change="(value) => toggleRule(rule, Boolean(value))" />
             </div>
           </article>
         </div>
@@ -354,7 +354,7 @@ function parseConditionValue(value: string): AlertRuleConditionValue {
       <div class="rules-edit-form">
         <label>
           <span>配置开启</span>
-          <ElSwitch v-model="editForm.enabled" />
+          <ElSwitch v-model="editForm.enabled" aria-label="规则启用状态" />
         </label>
         <label>
           <span>优先级</span>

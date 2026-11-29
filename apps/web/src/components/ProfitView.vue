@@ -182,7 +182,7 @@ function cleanNumber(value: number | string | null): number | null {
       </div>
       <div class="profit-toolbar__actions">
         <ElInput v-model="query" clearable placeholder="搜索 SKU / ASIN / 标题" style="width: 260px" @keyup.enter="store.fetchPlans(props.date)" />
-        <ElSelect v-model="level" clearable placeholder="状态" style="width: 150px" @change="store.fetchPlans(props.date)">
+        <ElSelect v-model="level" clearable aria-label="按利润状态筛选" placeholder="状态" style="width: 150px" @change="store.fetchPlans(props.date)">
           <ElOption label="风险" value="risk" />
           <ElOption label="关注" value="watch" />
           <ElOption label="数据缺口" value="data_gap" />

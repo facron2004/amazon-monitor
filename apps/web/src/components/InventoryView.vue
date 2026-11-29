@@ -167,7 +167,7 @@ function emptyToNull(value: string): string | null {
       </div>
       <div class="inventory-toolbar__actions">
         <ElInput v-model="query" clearable placeholder="搜索 SKU / ASIN / 标题" style="width: 260px" @keyup.enter="store.fetchPlans(props.date)" />
-        <ElSelect v-model="level" clearable placeholder="状态" style="width: 150px" @change="store.fetchPlans(props.date)">
+        <ElSelect v-model="level" clearable aria-label="按库存状态筛选" placeholder="状态" style="width: 150px" @change="store.fetchPlans(props.date)">
           <ElOption label="紧急" value="critical" />
           <ElOption label="关注" value="watch" />
           <ElOption label="积压" value="overstock" />

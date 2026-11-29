@@ -170,7 +170,7 @@ function emptyToNull(value: string): string | null {
       </div>
       <div class="ads-toolbar__actions">
         <ElInput v-model="query" clearable placeholder="搜索广告活动 / SKU / 投放词" style="width: 260px" @keyup.enter="store.fetchSummary(props.date)" />
-        <ElSelect v-model="level" clearable placeholder="状态" style="width: 140px" @change="store.fetchSummary(props.date)">
+        <ElSelect v-model="level" clearable aria-label="按广告状态筛选" placeholder="状态" style="width: 140px" @change="store.fetchSummary(props.date)">
           <ElOption label="风险" value="risk" />
           <ElOption label="放量" value="scale" />
           <ElOption label="关注" value="watch" />
