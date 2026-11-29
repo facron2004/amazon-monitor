@@ -115,10 +115,10 @@ function money(value: number | null): string {
     <section class="promotion-workspace">
       <div class="promotion-filters">
         <ElInput v-model="query" clearable placeholder="搜索活动、SKU、ASIN 或品牌" />
-        <ElSelect v-model="storeId" clearable placeholder="全部店铺">
+        <ElSelect v-model="storeId" clearable aria-label="按店铺筛选促销计划" placeholder="全部店铺">
           <ElOption v-for="item in stores" :key="item.id" :label="`${item.name} · ${item.marketplace}`" :value="item.id" />
         </ElSelect>
-        <ElSelect v-model="monitorState" placeholder="全部状态">
+        <ElSelect v-model="monitorState" aria-label="按促销状态筛选" placeholder="全部状态">
           <ElOption label="全部状态" value="all" />
           <ElOption v-for="(label, value) in stateLabels" :key="value" :label="label" :value="value" />
         </ElSelect>

@@ -124,7 +124,8 @@ function changeLabel(value: number | null): string {
 .agent-os-signal__tags { align-items: center; display: flex; }
 .agent-os-signals__header { gap: 14px; justify-content: space-between; }
 .agent-os-signals__header h3 { margin: 3px 0 0; }
-.agent-os-signals__header p:last-child { color: var(--apple-label-tertiary); font-size: 12px; line-height: 1.45; margin: 6px 0 0; }
+/* WCAG: 12px hint needs 4.5:1; tertiary only reaches ~3.6:1 on white. */
+.agent-os-signals__header p:last-child { color: var(--apple-label-secondary); font-size: 12px; line-height: 1.45; margin: 6px 0 0; }
 .agent-os-signals__error { color: var(--apple-orange-text); font-size: 12px; margin: 0; }
 .agent-os-signals__readonly { background: var(--apple-canvas-sunken); border: 1px solid var(--apple-separator); border-radius: 7px; color: var(--apple-label-tertiary); font-size: 12px; margin: 0; padding: 8px 10px; }
 .agent-os-signals__loading,

@@ -173,7 +173,7 @@ async function ignoreSignal(signal: import("../api-agent-os").AgentOsSignal): Pr
 .agent-os-toolbar { gap: 18px; justify-content: space-between; }
 .agent-os-toolbar h2 { margin: 2px 0 0; }
 .agent-os-toolbar .eyebrow { gap: 6px; margin-bottom: 2px; }
-.agent-os-toolbar__hint { color: var(--apple-label-tertiary); font-size: 12px; margin: 7px 0 0; }
+.agent-os-toolbar__hint { /* WCAG: 12px hint needs 4.5:1; tertiary only reaches ~3.6:1 on white. */ color: var(--apple-label-secondary); font-size: 12px; margin: 7px 0 0; }
 .agent-os-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .agent-os-metrics span { gap: 5px; }
 .agent-os-grid,

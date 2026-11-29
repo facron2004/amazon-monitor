@@ -80,6 +80,7 @@ function openMetricDialog(
         />
         <ElSelect
           v-model="status"
+          aria-label="按自营 SKU 状态筛选"
           style="width: 120px"
           @change="store.fetchProducts(props.date)"
         >
@@ -91,6 +92,7 @@ function openMetricDialog(
         <ElSelect
           v-model="storeId"
           clearable
+          aria-label="按店铺筛选"
           placeholder="全部店铺"
           style="width: 150px"
           @change="store.fetchProducts(props.date)"

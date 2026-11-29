@@ -145,7 +145,7 @@ onMounted(() => {
       <div class="agent-cockpit__rail-head">
         <div>
           <p class="eyebrow">会话</p>
-          <h3>运营对话</h3>
+          <h2 class="agent-cockpit__rail-title">运营对话</h2>
         </div>
         <ElButton circle :icon="Plus" aria-label="新建会话" @click="store.createSession()" />
       </div>
