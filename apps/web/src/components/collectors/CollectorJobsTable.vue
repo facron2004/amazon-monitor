@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { ElButton, ElInput, ElOption, ElSelect } from "element-plus";
+import { ElButton, ElInput, ElOption, ElPagination, ElSelect } from "element-plus";
 import { FilterX, Search } from "@lucide/vue";
 import { useCollectorsStore } from "../../stores/collectors";
 import { formatLocalDateTime } from "../../utils/formatters";
@@ -13,7 +13,7 @@ import {
   matchCollectorLog,
   reviewVocEvidence,
   type CollectorCatalog
-} from "./collector-display";
+} from "../../utils/collector-display";
 
 const store = useCollectorsStore();
 const {
@@ -39,9 +39,28 @@ const catalog = computed<CollectorCatalog>(() => ({
   products: products.value
 }));
 
+const JOBS_PAGE_SIZE = 50;
+const jobsPage = ref(1);
+
+const jobsPageCount = computed(() => Math.max(1, Math.ceil(filteredJobs.value.length / JOBS_PAGE_SIZE)));
+
+// Any filter/search change re-derives filteredJobs; jump back to page 1 so the
+// newest entries are visible instead of an out-of-range page.
+watch(
+  () => [filteredJobs.value.length, taskTypeFilter.value, statusFilter.value, sort.value, query.value] as const,
+  () => {
+    jobsPage.value = 1;
+  }
+);
+
+const pagedJobs = computed(() => {
+  const start = (jobsPage.value - 1) * JOBS_PAGE_SIZE;
+  return filteredJobs.value.slice(start, start + JOBS_PAGE_SIZE);
+});
+
 const jobEvidence = computed(() => {
   const rows = new Map<number, ReturnType<typeof reviewVocEvidence>>();
-  for (const job of filteredJobs.value) {
+  for (const job of pagedJobs.value) {
     rows.set(job.id, reviewVocEvidence(job, catalog.value, matchCollectorLog(job, logs.value, catalog.value)));
   }
   return rows;
@@ -101,7 +120,7 @@ const emptyMessage = computed(() => {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="job in filteredJobs" :key="job.id">
+          <tr v-for="job in pagedJobs" :key="job.id">
             <td class="collector-sticky-cell"><strong>#{{ job.id }}</strong></td>
             <td>{{ collectorTaskTypeLabels[job.taskType] }}</td>
             <td class="collector-target-cell">
@@ -134,5 +153,18 @@ const emptyMessage = computed(() => {
     <div v-else class="empty-state collector-empty-state" role="status">
       <p>{{ emptyMessage }}</p>
     </div>
+    <footer v-if="filteredJobs.length > JOBS_PAGE_SIZE" class="collector-log-pagination">
+      <span>当前显示 {{ pagedJobs.length }} 条</span>
+      <ElPagination
+        size="small"
+        background
+        layout="prev, pager, next"
+        :current-page="jobsPage"
+        :page-size="JOBS_PAGE_SIZE"
+        :total="filteredJobs.length"
+        :page-count="jobsPageCount"
+        @current-change="(page: number) => { jobsPage = page; }"
+      />
+    </footer>
   </section>
 </template>

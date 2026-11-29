@@ -10,7 +10,7 @@ import {
   collectorTaskTypeLabels,
   formatElapsedMs,
   workerDisplay
-} from "./collector-display";
+} from "../../utils/collector-display";
 
 const store = useCollectorsStore();
 const { freshness, queueStats, workerStatus, failedJobs, loadedAt } = storeToRefs(store);

@@ -15,6 +15,7 @@ import { categoryApi } from "../api-categories";
 import { collectApi, type CollectorRunPayload } from "../api-collect";
 import { keywordApi } from "../api-keywords";
 import { productApi } from "../api-products";
+import { collectorTargetLabel, type CollectorCatalog } from "../utils/collector-display";
 
 export type CollectorJobStatusFilter = CollectJob["status"] | "all";
 export type CollectorTaskTypeFilter = CollectJob["taskType"] | "all";
@@ -48,11 +49,19 @@ export const useCollectorsStore = defineStore("collectors", () => {
 
   const filteredJobs = computed(() => {
     const normalizedQuery = query.value.trim().toLowerCase();
+    const catalog: CollectorCatalog = {
+      keywords: keywords.value,
+      categories: categories.value,
+      products: products.value
+    };
     const filtered = jobs.value.filter((job) => {
       if (taskTypeFilter.value !== "all" && job.taskType !== taskTypeFilter.value) return false;
       if (statusFilter.value !== "all" && job.status !== statusFilter.value) return false;
       if (!normalizedQuery) return true;
-      return [job.id, job.targetId, job.date, job.errorMessage]
+      // 搜索框承诺「任务 ID、目标或错误」：目标必须解析成名称（关键词文本、
+      // 类目名、SKU），否则按数字 targetId 匹配永远搜不到。
+      const target = collectorTargetLabel(job, catalog);
+      return [job.id, job.targetId, job.date, job.errorMessage, target.label, target.detail]
         .some((value) => String(value ?? "").toLowerCase().includes(normalizedQuery));
     });
     return [...filtered].sort((left, right) => {

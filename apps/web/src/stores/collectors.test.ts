@@ -128,4 +128,69 @@ describe("useCollectorsStore log pagination", () => {
     expect(run).toHaveBeenCalledTimes(1);
     expect(store.running).toBe(false);
   });
+
+  it("matches queue search against resolved target names, not numeric target ids", async () => {
+    vi.spyOn(collectApi, "listJobs").mockResolvedValue([
+      {
+        id: 1,
+        orgId: 1,
+        taskType: "keyword",
+        targetId: 11,
+        date: "2026-11-19",
+        forceRefresh: false,
+        status: "completed",
+        createdAt: "2026-11-19T01:00:00.000Z",
+        startedAt: "2026-11-19T01:00:01.000Z",
+        completedAt: "2026-11-19T01:00:04.000Z",
+        errorMessage: null,
+        retryCount: 0,
+        nextAttemptAt: null
+      },
+      {
+        id: 2,
+        orgId: 1,
+        taskType: "category",
+        targetId: 12,
+        date: "2026-11-19",
+        forceRefresh: false,
+        status: "failed",
+        createdAt: "2026-11-19T02:00:00.000Z",
+        startedAt: "2026-11-19T02:00:01.000Z",
+        completedAt: "2026-11-19T02:00:04.000Z",
+        errorMessage: "page.waitForSelector timeout",
+        retryCount: 1,
+        nextAttemptAt: null
+      }
+    ]);
+    vi.spyOn(collectApi, "listLogsPage").mockResolvedValue({ logs: [], total: 0, limit: 50, offset: 0 });
+    vi.spyOn(keywordApi, "keywords").mockResolvedValue([
+      {
+        id: 11,
+        orgId: 1,
+        keyword: "ice maker",
+        marketplace: "amazon.com",
+        priority: "B",
+        zipCode: null,
+        language: null,
+        categoryTag: null,
+        crawlPages: 3,
+        status: "enabled",
+        createdAt: "2026-11-01T00:00:00.000Z",
+        updatedAt: "2026-11-01T00:00:00.000Z",
+        lastCollectedAt: null,
+        todayStatus: "pending"
+      }
+    ]);
+    const store = useCollectorsStore();
+    await store.fetchCenter();
+
+    store.query = "ice maker";
+    expect(store.filteredJobs.map((job) => job.id)).toEqual([1]);
+
+    store.query = "timeout";
+    expect(store.filteredJobs.map((job) => job.id)).toEqual([2]);
+
+    store.query = "";
+    expect(store.filteredJobs).toHaveLength(2);
+  });
 });

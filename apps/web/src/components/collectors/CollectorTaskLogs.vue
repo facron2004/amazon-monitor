@@ -5,7 +5,7 @@ import { ElPagination } from "element-plus";
 import { useCollectorsStore } from "../../stores/collectors";
 import { formatLocalDateTime, statusText } from "../../utils/formatters";
 import { cleanCollectorError } from "../../utils/collector-error-display";
-import { collectorTaskTypeLabels, isReviewVocLog } from "./collector-display";
+import { collectorTaskTypeLabels, isReviewVocLog } from "../../utils/collector-display";
 
 const store = useCollectorsStore();
 const { logs, logsTotal, logsLimit, logsCurrentPage, loading, logsLoading, loadedAt, error } = storeToRefs(store);
