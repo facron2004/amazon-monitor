@@ -29,6 +29,8 @@
   letter-spacing: 0;
 }
 
+/* WCAG: captions, health-card labels and banner detail render at 12-13px on
+   white panels, where the muted (tertiary) token only reaches ~3.6:1. */
 .collectors-heading > span,
 .collector-section-head > span,
 .collector-health-card span,
@@ -36,7 +38,7 @@
 .collector-freshness-row span,
 .collector-error-banner span,
 .collector-attention-banner span {
-  color: var(--text-muted);
+  color: var(--apple-label-secondary);
 }
 
 .collectors-heading > span {

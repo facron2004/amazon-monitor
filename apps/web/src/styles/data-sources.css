@@ -22,7 +22,9 @@
 }
 
 .data-sources-toolbar span {
-  color: var(--muted);
+  /* WCAG: the 13px caption needs 4.5:1; the muted (tertiary) token only
+     reaches ~3.6:1 on the white toolbar. */
+  color: var(--apple-label-secondary);
 }
 
 .data-sources-actions {

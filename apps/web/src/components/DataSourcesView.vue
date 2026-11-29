@@ -77,11 +77,11 @@ async function saveSource(payload: DataSourceDialogPayload): Promise<void> {
       </div>
       <div class="data-sources-actions">
         <ElInput v-model="query" clearable placeholder="搜索数据源" style="width: 220px" @keyup.enter="refresh" />
-        <ElSelect v-model="sourceType" placeholder="类型" style="width: 170px" @change="refresh">
+        <ElSelect v-model="sourceType" placeholder="类型" aria-label="按类型筛选数据源" style="width: 170px" @change="refresh">
           <ElOption label="全部类型" value="all" />
           <ElOption v-for="type in dataSourceTypes" :key="type" :label="dataSourceTypeLabels[type]" :value="type" />
         </ElSelect>
-        <ElSelect v-model="status" placeholder="状态" style="width: 150px" @change="refresh">
+        <ElSelect v-model="status" placeholder="状态" aria-label="按状态筛选数据源" style="width: 150px" @change="refresh">
           <ElOption label="全部状态" value="all" />
           <ElOption v-for="item in dataSourceStatuses" :key="item" :label="dataSourceStatusLabels[item]" :value="item" />
         </ElSelect>

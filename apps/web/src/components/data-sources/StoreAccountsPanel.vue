@@ -134,7 +134,8 @@ function authType(status: CommerceStoreAuthStatus): "success" | "warning" | "dan
 .store-account > span { display: grid; flex: 1; min-width: 0; }
 .store-account strong, .store-account small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .store-account small { color: var(--apple-label-tertiary); margin-top: 3px; }
-.store-accounts__empty { background: var(--apple-canvas-sunken); color: var(--apple-label-tertiary); gap: 9px; justify-content: center; min-height: 72px; }
+/* WCAG: the 13px empty hint needs 4.5:1; the tertiary token only reaches ~3.2:1 on the sunken strip. */
+.store-accounts__empty { background: var(--apple-canvas-sunken); color: var(--apple-label-secondary); gap: 9px; justify-content: center; min-height: 72px; }
 .store-accounts__error { color: var(--apple-red-text); }
 .store-form { display: grid; gap: 14px; }
 .store-form label { display: grid; gap: 6px; }
