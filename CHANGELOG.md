@@ -16,7 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-11-30
+
 ### Added
+
+- **侧栏账号区块**：登录用户显示名 + 角色标签 + 退出登录入口（`sessionStore.logout()` 此前无任何 UI 调用，共享工作站无法切换账号）。
+- **采集器并发重构**：详情页采集改为 per-lane worker 模型（`runLimitedConcurrency` 传递 lane 标识，新增 `detail-page-workers`），同一 lane 固定浏览器上下文，降低风控触发；补齐 store 层测试（category-price / category-snapshot / competitor / keyword-snapshot / review-guards）。
 
 - **侧栏账号区块**：登录用户显示名 + 角色标签 + 退出登录入口（`sessionStore.logout()` 此前无任何 UI 调用，共享工作站无法切换账号）。
 
@@ -30,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **全站无障碍 100**：修复所有视图的 WCAG 对比度（小字 tertiary/quaternary → secondary、绿色 / 青色 / 蓝色文字 token 加深）、进度条可访问名称（25 处）、筛选控件 aria-label（40+ 处）、标题层级、表格溢出与行高密度；全部视图 Lighthouse Accessibility 与 Best Practices 达 100。
 - **查询性能**：`insight_events` 增加复合索引 `(status, review_due_date)`（复盘到期队列 71ms → 1.1ms）、品牌矩阵增加日期前置索引（全表扫描 → 索引查找）。
 - **采集失败截图保留策略**：`data/collector-screenshots/` 增加 14 天保留期修剪（挂 runtime-pruner），修复磁盘随失败采集无限膨胀。
+- **复盘自动评估结论中文化**：`review-evaluator` 写入 `userNote` 的自动复盘结论与各分支原因（评分回升 / Listing 回退 / 品牌矩阵持续等约 30 条）由英文翻译为中文。
+- **类目差异表密度回归**：黑五等促销密集期每行可达 5 个变化类型标签，全量渲染把行撑到 71px（预算 52px）且标签溢出单元格——标签最多展示 3 个（余量折叠为 +N，悬停显示完整清单）、商品格对齐全站 28px 缩略图、去除冗余品牌行与 small 外边距后行高回到 46px。
 
 ### Changed
 

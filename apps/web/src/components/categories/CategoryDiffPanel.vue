@@ -72,6 +72,16 @@ function signedMoney(change: number): string {
   return `${change > 0 ? "+" : "-"}${formatMoney(Math.abs(change))}`;
 }
 
+const DIFF_TAG_LIMIT = 3;
+
+function visibleChangeTypes(item: { changeTypes: CategorySnapshotDiffType[] }): CategorySnapshotDiffType[] {
+  return item.changeTypes.slice(0, DIFF_TAG_LIMIT);
+}
+
+function overflowChangeTypeCount(item: { changeTypes: CategorySnapshotDiffType[] }): number {
+  return Math.max(0, item.changeTypes.length - DIFF_TAG_LIMIT);
+}
+
 function changeLabel(type: CategorySnapshotDiffType): string {
   const labels: Record<CategorySnapshotDiffType, string> = {
     new_entry: "新进榜",
@@ -143,13 +153,20 @@ function changeLabel(type: CategorySnapshotDiffType): string {
         </thead>
         <tbody>
           <tr v-for="item in filteredItems" :key="`${item.marketplace}:${item.asin}`" class="diff-row" @click="emit('selectAsin', item.asin)">
-            <td class="diff-types">
-              <span v-for="type in item.changeTypes" :key="type" :class="['diff-tag', `diff-tag--${type}`]">{{ changeLabel(type) }}</span>
+            <td class="diff-types" :title="item.changeTypes.map(changeLabel).join('，')">
+              <!-- 密度预算：行高上限 52px（带图行）。黑五等促销密集期一行
+                   可达 5 个变化类型，全量渲染会撑破单元格；这里只展示
+                   前 3 个，余量折叠成 +N——各列详情本就完整呈现变化内容，
+                   悬停单元格可看完整清单。 -->
+              <span v-for="type in visibleChangeTypes(item)" :key="type" :class="['diff-tag', `diff-tag--${type}`]">{{ changeLabel(type) }}</span>
+              <span v-if="overflowChangeTypeCount(item) > 0" class="diff-tag diff-tag--more">+{{ overflowChangeTypeCount(item) }}</span>
             </td>
             <td>
               <div class="diff-product">
                 <img :src="item.imageUrl" :alt="item.title" loading="lazy" @error="imgFallback" />
-                <div><strong>{{ item.asin }}</strong><span>{{ item.title }}</span><small>{{ item.brand || "未知品牌" }}</small></div>
+                <!-- 两行布局（ASIN + 标题）：密度预算带图行 52px，第三行品牌
+                     会把行撑到 70px；品牌信息已包含在标题开头。 -->
+                <div><strong>{{ item.asin }}</strong><span>{{ item.title }}</span></div>
               </div>
             </td>
             <td>
@@ -189,16 +206,24 @@ function changeLabel(type: CategorySnapshotDiffType): string {
 .diff-state { color: var(--text-muted); font-size: 12.5px; margin: 0; padding: 22px 8px; text-align: center; }
 .diff-state--error { color: var(--apple-red-text); }
 .diff-table-wrap { max-height: 520px; }
-.diff-table-wrap table { min-width: 1040px; }
+.diff-table-wrap table { border-collapse: collapse; min-width: 1040px; }
 .diff-row { cursor: pointer; }
-.diff-types { max-width: 150px; }
+/* 标签行需要换行：紧凑表格的 td nowrap（特异性更高的 .compact-scroll 规则）
+   会把所有异动标签排成一行，在数据密集（如黑五多事件并发）时撑破单元格。 */
+/* 标签单元格不做宽度截断：表格容器可横向滚动，列宽随内容自适应；
+   截断（max-width + nowrap/hidden）会让 span 矩形超出单元格被判溢出。
+   密度预算：行高上限 52px（带图行），黑五等密集期可有多枚标签。 */
+.diff-table-wrap td.diff-types { white-space: nowrap; }
+.diff-tag--more { background: var(--apple-canvas-sunken); color: var(--apple-label-secondary); }
 .diff-tag { border-radius: 4px; display: inline-block; font-size: 10px; font-weight: 600; margin: 1px 3px 1px 0; padding: 2px 5px; white-space: nowrap; }
 .diff-tag--new_entry, .diff-tag--rank_up, .diff-tag--review_growth { background: var(--apple-green-tint); color: var(--apple-green-text); }
 .diff-tag--dropped, .diff-tag--rank_down { background: var(--apple-red-tint); color: var(--apple-red-text); }
 .diff-tag--price_changed, .diff-tag--coupon_changed, .diff-tag--deal_changed { background: var(--apple-orange-tint); color: var(--apple-orange-text); }
 .diff-product { align-items: center; display: flex; gap: 8px; min-width: 270px; }
-.diff-product img { height: 38px; object-fit: contain; width: 38px; }
-.diff-product div, .diff-value { align-items: flex-start; display: flex; flex-direction: column; gap: 2px; }
+.diff-product img { height: 28px; object-fit: contain; width: 28px; }
+/* 商品格 gap 收紧：两行文字 + 2px gap 会把带图行顶到 52.2px，
+   恰好超出 52px 密度预算 0.2px。 */
+.diff-product div, .diff-value { align-items: flex-start; display: flex; flex-direction: column; gap: 0; }
 .diff-product strong { font-size: 11.5px; }
 .diff-product span { display: block; font-size: 11px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .diff-product small, .diff-promo small { color: var(--text-muted); font-size: 10.5px; }
@@ -207,7 +232,7 @@ function changeLabel(type: CategorySnapshotDiffType): string {
 .diff-value .up { color: var(--apple-green-text); }
 .diff-value .down { color: var(--apple-red-text); }
 .diff-promo { max-width: 230px; }
-.diff-promo small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-promo small { display: block; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 720px) {
   .diff-head { align-items: flex-start; }
   .diff-controls { grid-template-columns: 1fr 1fr; }
