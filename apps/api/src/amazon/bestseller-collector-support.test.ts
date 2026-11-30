@@ -31,12 +31,40 @@ describe("bestseller collector support", () => {
     const fullProducts = [createBestSellerProduct({ rank: 1, asin: "B0SHORT001" }), createBestSellerProduct({ rank: 2, asin: "B0SHORT002" })];
     const page = createMockBestSellerPage([shortProducts, fullProducts]);
 
-    const result = await extractBestSellerCardsWithScroll(page as unknown as Page, createCategoryMonitor(), 1, "2026-06-14", 2);
+    const result = await extractBestSellerCardsWithScroll(page as unknown as Page, createCategoryMonitor(), 1, "2026-06-14", 2, new Set());
 
     expect(result).toEqual(fullProducts);
     expect(page.waitForTimeout).toHaveBeenCalledTimes(1);
     expect(page.mouse.wheel).toHaveBeenCalledTimes(1);
     expect(vi.mocked(assertCategoryNotBlocked)).toHaveBeenCalledTimes(1);
+  });
+
+  it("scrolls past a duplicate from the previous page to collect new eligible ranks", async () => {
+    const duplicate = createBestSellerProduct({ rank: 2, asin: "B0SHORT002" });
+    const newProduct = createBestSellerProduct({ rank: 3, asin: "B0SHORT003" });
+    const lazyProduct = createBestSellerProduct({ rank: 4, asin: "B0SHORT004" });
+    const laterRank = createBestSellerProduct({ rank: 5, asin: "B0SHORT005" });
+    const page = createMockBestSellerPage([
+      [duplicate, newProduct, laterRank],
+      [duplicate, newProduct, lazyProduct, laterRank]
+    ]);
+    const category = { ...createCategoryMonitor(), crawlTopN: 4 };
+
+    const result = await extractBestSellerCardsWithScroll(page as unknown as Page, category, 2, "2026-06-14", 2, new Set([duplicate.asin]));
+
+    expect(result).toEqual([newProduct, lazyProduct]);
+    expect(page.mouse.wheel).toHaveBeenCalledOnce();
+  });
+
+  it("returns the available new ranks when a short page settles with duplicates", async () => {
+    const duplicate = createBestSellerProduct({ rank: 2, asin: "B0SHORT002" });
+    const newProduct = createBestSellerProduct({ rank: 3, asin: "B0SHORT003" });
+    const page = createMockBestSellerPage([[duplicate, newProduct]]);
+
+    const result = await extractBestSellerCardsWithScroll(page as unknown as Page, createCategoryMonitor(), 2, "2026-06-14", 2, new Set([duplicate.asin]));
+
+    expect(result).toEqual([newProduct]);
+    expect(page.mouse.wheel).toHaveBeenCalledOnce();
   });
 
   it("only marks products with a URL and missing critical metrics for recovery", () => {

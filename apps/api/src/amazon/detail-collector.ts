@@ -1,17 +1,18 @@
-import type { BrowserContext } from "playwright";
+import type { BrowserContext, Page } from "playwright";
 import type { BestSellerProductInput, CategoryMonitor, KeywordMonitor, SerpProductInput } from "@amazon-monitor/shared";
-import { type AbortableCollectOptions, throwIfAborted } from "./abort.js";
-import { installResourceBlocker } from "./browser.js";
-import { bestSellerDetailTopN, detailConcurrency, maxDetailProducts } from "./config.js";
-import { runLimitedConcurrency } from "./concurrency.js";
+import { abortableWait, type AbortableCollectOptions, throwIfAborted } from "./abort.js";
+import { bestSellerDetailTopN, detailCacheMaxItems, maxDetailProducts } from "./config.js";
+import { runDetailPageWorkers } from "./detail-page-workers.js";
 import { assertCategoryNotBlocked, assertNotBlocked } from "./page-guards.js";
 import {
   applyCachedBestSellerDetails,
-  applyCachedDetailRanks,
+  applySearchDetailRanks,
   detailCacheKey,
+  needsSearchStoreBrand,
   pickBestSellerDetail,
   prioritizeDetailCollection,
   rememberDetailRanks,
+  searchDetailCacheKey,
   shouldCollectBestSellerDetails,
   type BestSellerDetailCacheValue,
   type DetailRankCacheValue
@@ -26,6 +27,9 @@ import {
 } from "./detail-collector-page.js";
 
 export type { BestSellerDetailCacheValue, DetailRankCacheValue } from "./detail-collector-cache.js";
+
+type PendingSearchDetails = Map<string, Promise<DetailRankCacheValue>>;
+const pendingSearchDetails = new WeakMap<Map<string, DetailRankCacheValue>, PendingSearchDetails>();
 
 export async function collectMissingBestSellerDetails(
   context: BrowserContext,
@@ -56,23 +60,38 @@ export async function collectMissingBestSellerDetails(
     return withCachedDetails;
   }
 
-  const enriched = await runLimitedConcurrency(missing, detailConcurrency(), async (product) => {
+  const enriched = await collectBestSellerDetailBatch(
+    context, category, missing.map((product) => ({ product, pageNo })), date, options, detailCache
+  );
+  const enrichedByAsin = new Map(enriched.map((product) => [product.asin, product]));
+  return withCachedDetails.map((product) => enrichedByAsin.get(product.asin) ?? product);
+}
+
+export function collectBestSellerDetailBatch(
+  context: BrowserContext,
+  category: CategoryMonitor,
+  items: Array<{ product: BestSellerProductInput; pageNo: number }>,
+  date: string,
+  options: AbortableCollectOptions,
+  detailCache?: Map<string, BestSellerDetailCacheValue>
+): Promise<BestSellerProductInput[]> {
+  return runDetailPageWorkers(context, items, options.signal, async ({ product, pageNo }, readPage) => {
     try {
       throwIfAborted(options.signal);
-      const enrichedProduct = await collectBestSellerProductDetails(context, category, product, pageNo, date, options);
-      detailCache.set(cacheKeyFor(product), pickBestSellerDetail(enrichedProduct));
+      const enrichedProduct = await readPage(product.productUrl, (page) =>
+        collectBestSellerProductDetails(page, category, product, pageNo, date, options)
+      );
+      detailCache?.set(detailCacheKey(date, category.marketplace, product.asin), pickBestSellerDetail(enrichedProduct));
       return enrichedProduct;
     } catch {
       throwIfAborted(options.signal);
       return product;
     }
   });
-  const enrichedByAsin = new Map(enriched.map((product) => [product.asin, product]));
-  return withCachedDetails.map((product) => enrichedByAsin.get(product.asin) ?? product);
 }
 
 async function collectBestSellerProductDetails(
-  context: BrowserContext,
+  page: Page,
   category: CategoryMonitor,
   product: BestSellerProductInput,
   pageNo: number,
@@ -80,36 +99,30 @@ async function collectBestSellerProductDetails(
   options: AbortableCollectOptions = {}
 ): Promise<BestSellerProductInput> {
   throwIfAborted(options.signal);
-  const page = await context.newPage();
-  try {
-    await installResourceBlocker(page);
-    await openDetailPage(page, product.productUrl);
-    await assertCategoryNotBlocked(page, category, pageNo, date);
-    const detail = await recoverMissingCriticalMetrics(page, await readDetailWithRetry(page), {
-      marketplace: category.marketplace,
-      productUrl: product.productUrl,
-      assertPageReady: () => assertCategoryNotBlocked(page, category, pageNo, date)
-    });
-    throwIfAborted(options.signal);
-    const detailTitle = detail.title ?? product.title;
-    const brand = await resolveBrandFromStorePage(page, detail.storeUrl, detail.brand ?? product.brand, detailTitle);
-    const currentPrice = preferCurrentPrice(product.currentPrice, detail.currentPrice);
-    return {
-      ...product,
-      title: detailTitle,
-      brand,
-      couponText: detail.couponText,
-      dealBadge: detail.dealBadge,
-      rating: detail.rating ?? product.rating,
-      currentPrice,
-      originalPrice: resolveOriginalPrice(product.originalPrice, detail.originalPrice, currentPrice),
-      currency: product.currentPrice === null && detail.currency ? detail.currency : product.currency,
-      reviewCount: detail.reviewCount ?? product.reviewCount,
-      iceType: detail.iceType ?? product.iceType ?? null
-    };
-  } finally {
-    await page.close().catch(() => undefined);
-  }
+  await openDetailPage(page, product.productUrl);
+  await assertCategoryNotBlocked(page, category, pageNo, date);
+  const detail = await recoverMissingCriticalMetrics(page, await readDetailWithRetry(page), {
+    marketplace: category.marketplace,
+    productUrl: product.productUrl,
+    assertPageReady: () => assertCategoryNotBlocked(page, category, pageNo, date)
+  });
+  throwIfAborted(options.signal);
+  const detailTitle = detail.title ?? product.title;
+  const brand = await resolveBrandFromStorePage(page, detail.storeUrl, detail.brand ?? product.brand, detailTitle);
+  const currentPrice = preferCurrentPrice(product.currentPrice, detail.currentPrice);
+  return {
+    ...product,
+    title: detailTitle,
+    brand,
+    couponText: detail.couponText,
+    dealBadge: detail.dealBadge,
+    rating: detail.rating ?? product.rating,
+    currentPrice,
+    originalPrice: resolveOriginalPrice(product.originalPrice, detail.originalPrice, currentPrice),
+    currency: product.currentPrice === null && detail.currency ? detail.currency : product.currency,
+    reviewCount: detail.reviewCount ?? product.reviewCount,
+    iceType: detail.iceType ?? product.iceType ?? null
+  };
 }
 
 export async function collectPageProductDetailRanks(
@@ -123,95 +136,100 @@ export async function collectPageProductDetailRanks(
   options: AbortableCollectOptions = {}
 ): Promise<{ products: SerpProductInput[]; collectedCount: number }> {
   throwIfAborted(options.signal);
-  const forceRefresh = options.forceRefresh === true;
-  const cacheKeyFor = (product: SerpProductInput) => detailCacheKey(date, keyword.marketplace, product.asin);
-  const detailsToCollect = prioritizeDetailCollection(
-    products.filter((product) => forceRefresh || !detailRankCache.has(cacheKeyFor(product)))
-  ).slice(0, Math.max(0, detailLimit));
-  if (detailsToCollect.length === 0) {
-    return {
-      products: forceRefresh
-        ? products
-        : products.map((product) => applyCachedDetailRanks(product, detailRankCache.get(cacheKeyFor(product)))),
-      collectedCount: 0
-    };
+  const canReadCache = !options.forceRefresh && detailCacheMaxItems() > 0;
+  let inFlight = canReadCache ? pendingSearchDetails.get(detailRankCache) : undefined;
+  if (canReadCache && !inFlight) {
+    inFlight = new Map();
+    pendingSearchDetails.set(detailRankCache, inFlight);
   }
 
-  const enriched = await runLimitedConcurrency(detailsToCollect, detailConcurrency(), async (product) => {
+  const keys = new Map(products.map((product) => [product, searchDetailCacheKey(keyword, date, product)]));
+  const details = new Map<SerpProductInput, DetailRankCacheValue>();
+  for (const [product, key] of keys) {
+    const cached = canReadCache ? detailRankCache.get(key) : undefined;
+    if (cached && canReuseSearchDetail(product, cached)) details.set(product, cached);
+  }
+  const toCollect = prioritizeDetailCollection(products.filter((product) => !details.has(product)))
+    .slice(0, Math.max(0, detailLimit));
+
+  let collectedCount = 0;
+  await runDetailPageWorkers(context, toCollect, options.signal, async (product, readPage) => {
     try {
       throwIfAborted(options.signal);
-      return await collectProductDetailRanks(context, keyword, product, pageNo, date, options);
+      const key = keys.get(product)!;
+      const cached = canReadCache ? detailRankCache.get(key) : undefined;
+      if (cached && canReuseSearchDetail(product, cached)) {
+        details.set(product, cached);
+        return;
+      }
+      const pending = inFlight?.get(key);
+      if (pending) {
+        // Another job may abort or fail in its own browser. Retry locally in that case.
+        const shared = await abortableWait(pending, options.signal).catch(() => undefined);
+        throwIfAborted(options.signal);
+        if (shared && canReuseSearchDetail(product, shared)) {
+          details.set(product, shared);
+          return;
+        }
+      }
+
+      const request = readPage(product.productUrl, (page) =>
+        collectProductDetailRanks(page, keyword, product, pageNo, date, options)
+      );
+      inFlight?.set(key, request);
+      try {
+        const detail = await request;
+        throwIfAborted(options.signal);
+        rememberDetailRanks(detailRankCache, key, detail);
+        details.set(product, detail);
+        collectedCount += 1;
+      } finally {
+        if (inFlight?.get(key) === request) inFlight.delete(key);
+      }
     } catch (error) {
       throwIfAborted(options.signal);
       if (error instanceof Error && error.message.includes("Amazon blocked collection")) {
         throw error;
       }
       console.warn(`[Collector] Detail rank collection failed for ASIN ${product.asin}:`, error);
-      return product;
     }
   });
 
-  const enrichedByAsin = new Map(enriched.map((product) => [product.asin, product]));
-  for (const product of enriched) {
-    if (product.detailCollectedAt) {
-      rememberDetailRanks(detailRankCache, detailCacheKey(date, keyword.marketplace, product.asin), product);
-    }
-  }
-
   return {
     products: products.map((product) => {
-      if (enrichedByAsin.has(product.asin)) {
-        return enrichedByAsin.get(product.asin)!;
-      }
-      return forceRefresh ? product : applyCachedDetailRanks(product, detailRankCache.get(cacheKeyFor(product)));
+      const detail = details.get(product);
+      return detail ? applySearchDetailRanks(product, detail) : product;
     }),
-    collectedCount: enriched.filter((product) => Boolean(product.detailCollectedAt)).length
+    collectedCount
   };
 }
 
+function canReuseSearchDetail(product: SerpProductInput, detail: DetailRankCacheValue): boolean {
+  return detail.storeBrand !== undefined || !needsSearchStoreBrand(product, detail);
+}
+
 async function collectProductDetailRanks(
-  context: BrowserContext,
+  page: Page,
   keyword: KeywordMonitor,
   product: SerpProductInput,
   pageNo: number,
   date: string,
   options: AbortableCollectOptions = {}
-): Promise<SerpProductInput> {
+): Promise<DetailRankCacheValue> {
   throwIfAborted(options.signal);
-  const page = await context.newPage();
-  try {
-    await installResourceBlocker(page);
-    await openDetailPage(page, product.productUrl);
-    await assertNotBlocked(page, keyword, pageNo, date);
-    const detail = await recoverMissingCriticalMetrics(page, await readDetailWithRetry(page), {
-      marketplace: keyword.marketplace,
-      zipCode: keyword.zipCode,
-      productUrl: product.productUrl,
-      assertPageReady: () => assertNotBlocked(page, keyword, pageNo, date)
-    });
-    throwIfAborted(options.signal);
-    const detailTitle = detail.title ?? product.title;
-    const brand = await resolveBrandFromStorePage(page, detail.storeUrl, detail.brand ?? product.brand, detailTitle);
-    const currentPrice = preferCurrentPrice(product.currentPrice, detail.currentPrice);
-    return {
-      ...product,
-      title: detailTitle,
-      brand,
-      couponText: detail.couponText,
-      dealBadge: detail.dealBadge,
-      rating: detail.rating ?? product.rating,
-      reviewCount: detail.reviewCount ?? product.reviewCount,
-      iceType: detail.iceType ?? product.iceType ?? null,
-      currentPrice,
-      originalPrice: resolveOriginalPrice(product.originalPrice, detail.originalPrice, currentPrice),
-      currency: product.currentPrice === null && detail.currency ? detail.currency : product.currency,
-      bsrRank: detail.bsrRank,
-      bsrCategory: detail.bsrCategory,
-      bsrText: detail.bsrText,
-      bestsellerRanks: detail.bestsellerRanks,
-      detailCollectedAt: new Date().toISOString()
-    };
-  } finally {
-    await page.close().catch(() => undefined);
-  }
+  await openDetailPage(page, product.productUrl);
+  await assertNotBlocked(page, keyword, pageNo, date);
+  const detail = await recoverMissingCriticalMetrics(page, await readDetailWithRetry(page), {
+    marketplace: keyword.marketplace,
+    zipCode: keyword.zipCode,
+    productUrl: product.productUrl,
+    assertPageReady: () => assertNotBlocked(page, keyword, pageNo, date)
+  });
+  throwIfAborted(options.signal);
+  const detailCollectedAt = new Date().toISOString();
+  const storeBrand = needsSearchStoreBrand(product, detail)
+    ? await resolveBrandFromStorePage(page, detail.storeUrl, null, detail.title ?? product.title)
+    : undefined;
+  throwIfAborted(options.signal);
+  return { ...detail, storeBrand, detailCollectedAt };
 }

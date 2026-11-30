@@ -1,5 +1,11 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
-import type { BsrSourceType } from "@amazon-monitor/shared";
+import type { BsrRankHistory, BsrSourceType } from "@amazon-monitor/shared";
+
+export interface BsrHistoryScopeFilter {
+  sourceType?: BsrSourceType;
+  sourceId?: number;
+  category?: string;
+}
 
 export function previousUsableBsrDate(
   db: DatabaseSync,
@@ -60,65 +66,60 @@ export function hasEarlierBsrHistory(
   return Boolean(row);
 }
 
-/**
- * Batch version of previousUsableBsrDate: finds the previous usable snapshot date
- * for ALL (source_type, source_id, category) scopes in a single query.
- * Returns a Map keyed by "sourceType|sourceId|category" -> previous date string.
- */
-export function batchPreviousUsableBsrDates(db: DatabaseSync, beforeDate: string): Map<string, string> {
+export function findBsrRankChangeBaselines(
+  db: DatabaseSync,
+  beforeDate: string,
+  scopes: Array<Pick<BsrRankHistory, "sourceType" | "sourceId" | "category">>
+): Map<string, { previousDate: string | null; hasEarlierHistory: boolean }> {
+  const scopeParams = scopes.map(({ sourceType, sourceId, category }) => ({ sourceType, sourceId, category }));
+  // For category scopes, seek recent complete days in the quality index before probing rank history.
   const rows = db
     .prepare(
-      `SELECT h.source_type, h.source_id, h.category, MAX(h.snapshot_date) AS snapshot_date
-       FROM amazon_bsr_rank_history h
-       WHERE h.snapshot_date < ?
-         AND (h.source_type <> 'category_bestseller' OR EXISTS (
-           SELECT 1
-           FROM amazon_bsr_snapshot_quality q
-           WHERE q.snapshot_date = h.snapshot_date
-             AND q.source_type = h.source_type
-             AND q.source_id = h.source_id
-             AND q.category = h.category
-             AND q.quality_status = 'ok'
-         ))
-       GROUP BY h.source_type, h.source_id, h.category`
+      `WITH scopes AS (
+         SELECT ? AS before_date, value ->> 'sourceType' AS source_type,
+           value ->> 'sourceId' AS source_id, value ->> 'category' AS category
+         FROM json_each(?)
+       ), baselines AS MATERIALIZED (
+         SELECT s.*, CASE WHEN s.source_type = 'category_bestseller' THEN (
+           SELECT q.snapshot_date FROM amazon_bsr_snapshot_quality q
+           WHERE q.source_type = s.source_type AND q.source_id = s.source_id
+             AND q.category = s.category AND q.quality_status = 'ok' AND q.snapshot_date < s.before_date
+             AND EXISTS (
+               SELECT 1 FROM amazon_bsr_rank_history h
+               WHERE h.source_type = q.source_type AND h.source_id = q.source_id
+                 AND h.category = q.category AND h.snapshot_date = q.snapshot_date
+             )
+           ORDER BY q.snapshot_date DESC LIMIT 1
+         ) ELSE (
+           SELECT h.snapshot_date FROM amazon_bsr_rank_history h
+           WHERE h.source_type = s.source_type AND h.source_id IS s.source_id
+             AND h.category = s.category AND h.snapshot_date < s.before_date
+           ORDER BY h.snapshot_date DESC LIMIT 1
+         ) END AS previous_date
+         FROM scopes s
+       )
+       SELECT b.source_type, b.source_id, b.category, b.previous_date,
+         CASE
+           WHEN b.previous_date IS NOT NULL THEN 1
+           WHEN b.source_type = 'category_bestseller' THEN EXISTS (
+             SELECT 1 FROM amazon_bsr_rank_history h
+             WHERE h.source_type = b.source_type AND h.source_id IS b.source_id
+               AND h.category = b.category AND h.snapshot_date < b.before_date
+           )
+           ELSE 0
+         END AS has_earlier_history
+       FROM baselines b`
     )
-    .all(beforeDate) as Array<{
+    .all(beforeDate, JSON.stringify(scopeParams)) as Array<{
     source_type: BsrSourceType;
     source_id: number | null;
     category: string;
-    snapshot_date: string;
+    previous_date: string | null;
+    has_earlier_history: number;
   }>;
 
-  const result = new Map<string, string>();
-  for (const row of rows) {
-    const key = [row.source_type, row.source_id ?? "", row.category].join("|");
-    result.set(key, row.snapshot_date);
-  }
-  return result;
-}
-
-/**
- * Batch version of hasEarlierBsrHistory: finds ALL (source_type, source_id, category)
- * scopes that have any history rows before the given date, in a single query.
- * Returns a Set of scope keys "sourceType|sourceId|category".
- */
-export function batchScopesWithEarlierHistory(db: DatabaseSync, beforeDate: string): Set<string> {
-  const rows = db
-    .prepare(
-      `SELECT DISTINCT source_type, source_id, category
-       FROM amazon_bsr_rank_history
-       WHERE snapshot_date < ?`
-    )
-    .all(beforeDate) as Array<{
-    source_type: BsrSourceType;
-    source_id: number | null;
-    category: string;
-  }>;
-
-  const result = new Set<string>();
-  for (const row of rows) {
-    const key = [row.source_type, row.source_id ?? "", row.category].join("|");
-    result.add(key);
-  }
-  return result;
+  return new Map(rows.map((row) => [
+    [row.source_type, row.source_id ?? "", row.category].join("|"),
+    { previousDate: row.previous_date, hasEarlierHistory: row.has_earlier_history === 1 }
+  ]));
 }

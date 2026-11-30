@@ -3,6 +3,7 @@ import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { loadEnv } from "./notifier.js";
 
 loadEnv();
@@ -248,6 +249,9 @@ export async function startWorker(storeInstance?: Store, overrides: WorkerStartO
           } finally {
             runtime.activeJobs.delete(laneId);
           }
+          // Keep draining ready jobs while giving lease and shutdown callbacks a turn.
+          await yieldToEventLoop();
+          continue;
         }
       } catch (err) {
         console.error(`[${ts()}] [Worker:${laneId}] Poll loop error:`, err);

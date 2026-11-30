@@ -1,5 +1,5 @@
 import type { CollectTaskLog } from "@amazon-monitor/shared";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { openAppStore } from "./store.js";
 import { retryDelayMs, retryDelayMsWithJitter, runJobWithTimeout, startWorker, stopWorker } from "./worker.js";
 
@@ -80,18 +80,16 @@ describe("worker job timeout", () => {
     expect(store.getJobStatus(second.id)?.status).toBe("pending");
   });
 
-  it("dispatches Agent recovery only after a collection job is completed", async () => {
+  it("dispatches Agent recovery after completion and drains ready jobs without waiting for an idle poll", async () => {
     const store = openAppStore(":memory:");
     store.reset();
-    const queued = store.pushJob("keyword", 1, "2026-05-17");
-    let resolveCompleted: ((jobId: number) => void) | undefined;
-    const completed = new Promise<number>((resolve) => {
-      resolveCompleted = resolve;
-    });
+    const first = store.pushJob("keyword", 1, "2026-05-17");
+    const second = store.pushJob("keyword", 2, "2026-05-17");
+    const recoveryDispatches: Array<{ id: number; status: string | undefined }> = [];
     const worker = startWorker(store, {
       workerId: "recovery-dispatch-test-worker",
       concurrency: 1,
-      pollIntervalMs: 1,
+      pollIntervalMs: 30_000,
       heartbeatIntervalMs: 5,
       reaperIntervalMs: 5,
       leaseDurationMs: 60_000,
@@ -113,13 +111,20 @@ describe("worker job timeout", () => {
         retryCount: 0,
         createdAt: "2026-05-17T00:00:00.000Z",
       }),
-      onJobCompleted: (job) => resolveCompleted?.(job.id),
+      onJobCompleted: (job) => {
+        recoveryDispatches.push({ id: job.id, status: store.getJobStatus(job.id)?.status });
+      },
     });
 
-    expect(await completed).toBe(queued.id);
-    expect(store.getJobStatus(queued.id)?.status).toBe("completed");
-    await stopWorker();
-    await worker;
+    try {
+      await vi.waitFor(() => expect(recoveryDispatches).toEqual([
+        { id: first.id, status: "completed" },
+        { id: second.id, status: "completed" }
+      ]));
+    } finally {
+      await stopWorker();
+      await worker;
+    }
   });
 
   it("does not requeue a runner-declared terminal failure", async () => {

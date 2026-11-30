@@ -60,6 +60,27 @@ describe("setDeliveryZipCode", () => {
     expect(selectLocation.click).toHaveBeenCalledTimes(1);
     expect(page.define("#GLUXZipUpdateInput").fill).toHaveBeenNthCalledWith(2, "30301");
   });
+
+  it("uses visible alternate ZIP controls without waiting on missing selectors", async () => {
+    const page = createMockPage();
+    const primaryInput = page.define("#GLUXZipUpdateInput");
+    const alternateInput = page.define('input[name="glowZipcode"]', { visible: true });
+    const laterInput = page.define('input[placeholder*="ZIP"]', { visible: true });
+    const primaryApply = page.define('#GLUXZipUpdate input[type="submit"]');
+    const alternateApply = page.define('input[aria-labelledby="GLUXZipUpdate-announce"]', {
+      visible: true,
+      onClick: () => applyZip(page, "10001")
+    });
+    page.define("#nav-global-location-popover-link", { visible: true });
+
+    await setDeliveryZipCode(page as unknown as Page, "amazon.com", "10001");
+
+    expect(primaryInput.waitFor).not.toHaveBeenCalled();
+    expect(primaryApply.waitFor).not.toHaveBeenCalled();
+    expect(alternateInput.fill).toHaveBeenLastCalledWith("10001");
+    expect(laterInput.fill).not.toHaveBeenCalled();
+    expect(alternateApply.click).toHaveBeenCalledOnce();
+  });
 });
 
 function createMockPage(): MockPage {
@@ -94,6 +115,11 @@ class MockLocator {
     this.onClick?.();
   });
   readonly fill = vi.fn(async (_value: string) => undefined);
+  readonly waitFor = vi.fn(async () => {
+    if (!this.visible) {
+      throw new Error(`Locator not visible: ${this.selector}`);
+    }
+  });
 
   constructor(
     private readonly selector: string,
@@ -109,10 +135,8 @@ class MockLocator {
     return this as unknown as Locator;
   }
 
-  async waitFor(): Promise<void> {
-    if (!this.visible) {
-      throw new Error(`Locator not visible: ${this.selector}`);
-    }
+  async isVisible(): Promise<boolean> {
+    return this.visible;
   }
 
   async innerText(): Promise<string> {

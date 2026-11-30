@@ -29,9 +29,11 @@ type OperationalStoreMethods = Pick<
 export function createOperationalStore(db: DatabaseSync): OperationalStoreMethods {
   return {
     deleteDailyChangesForKeywordDate(keyword, date, orgId) {
-      db.prepare(
-        "DELETE FROM amazon_competitor_daily_change WHERE keyword = ? AND snapshot_date = ? AND (? IS NULL OR org_id = ?)"
-      ).run(keyword, date, orgId ?? null, orgId ?? null);
+      const { sql: where, params } = buildWhere(
+        { clause: "keyword = ? AND snapshot_date = ?", params: [keyword, date] },
+        whereEq("org_id", orgId)
+      );
+      db.prepare(`DELETE FROM amazon_competitor_daily_change ${where}`).run(...params);
     },
 
     insertDailyChanges(items, orgId = 1) {
@@ -78,9 +80,11 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
     },
 
     deleteAlertsForKeywordDate(keyword, date, orgId) {
-      db.prepare(
-        "DELETE FROM amazon_alert_log WHERE keyword = ? AND alert_date = ? AND (? IS NULL OR org_id = ?)"
-      ).run(keyword, date, orgId ?? null, orgId ?? null);
+      const { sql: where, params } = buildWhere(
+        { clause: "keyword = ? AND alert_date = ?", params: [keyword, date] },
+        whereEq("org_id", orgId)
+      );
+      db.prepare(`DELETE FROM amazon_alert_log ${where}`).run(...params);
     },
 
     insertAlerts(items, orgId = 1) {

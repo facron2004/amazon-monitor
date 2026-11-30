@@ -3,6 +3,18 @@ import { trustedPreviousReviewCount } from "@amazon-monitor/shared";
 import type { CompetitorActivityEvent, ProductPriceHistory } from "@amazon-monitor/shared";
 import type { BestsellerSnapshotRow } from "./snapshot-mappers.js";
 
+type ReviewNeighbors = {
+  category_id: number;
+  asin: string;
+  snapshot_date: string;
+  prev_rc: number | null;
+  next_rc: number | null;
+};
+
+type ReviewCountRow = Pick<ReviewNeighbors, "category_id" | "asin" | "snapshot_date"> & { review_count: number };
+
+const MAX_BOUNDED_REVIEW_ROWS = 1000;
+
 export function sanitizeBestsellerSnapshotRow(db: DatabaseSync, row: BestsellerSnapshotRow): BestsellerSnapshotRow {
   if (!isSuspiciousHistoricalReviewCount(db, row.category_id, row.asin, row.snapshot_date, row.review_count)) {
     return row;
@@ -10,58 +22,110 @@ export function sanitizeBestsellerSnapshotRow(db: DatabaseSync, row: BestsellerS
   return { ...row, review_count: null };
 }
 
-/**
- * Batch version of {@link sanitizeBestsellerSnapshotRow}. Replaces 2N per-row
- * neighbor queries with a single window-function query over the distinct
- * (category_id, asin) pairs present in `rows`.
- */
 export function sanitizeBestsellerSnapshotRows(db: DatabaseSync, rows: BestsellerSnapshotRow[]): BestsellerSnapshotRow[] {
-  if (rows.length === 0) {
-    return rows;
-  }
-
-  // Only rows with a non-null review_count need neighbor checks.
   const checkable = rows.filter((row) => row.review_count !== null);
   if (checkable.length === 0) {
     return rows;
   }
 
-  // Deduplicate (category_id, asin) pairs.
-  const pairMap = new Map<string, { categoryId: number; asin: string }>();
+  const pairMap = new Map<string, { categoryId: number; asin: string; firstDate: string; lastDate: string }>();
   for (const row of checkable) {
     const key = `${row.category_id}|${row.asin}`;
-    if (!pairMap.has(key)) {
-      pairMap.set(key, { categoryId: row.category_id, asin: row.asin });
+    const pair = pairMap.get(key);
+    if (pair) {
+      if (row.snapshot_date < pair.firstDate) pair.firstDate = row.snapshot_date;
+      if (row.snapshot_date > pair.lastDate) pair.lastDate = row.snapshot_date;
+    } else {
+      pairMap.set(key, {
+        categoryId: row.category_id,
+        asin: row.asin,
+        firstDate: row.snapshot_date,
+        lastDate: row.snapshot_date
+      });
     }
   }
   const pairs = Array.from(pairMap.values());
 
-  // Fetch prev/next review_count for every snapshot of these pairs in a single
-  // window-function query — SQLite 3.25+ (bundled with Node 22) supports them.
-  const placeholders = pairs.map(() => "(?, ?)").join(", ");
-  const params = pairs.flatMap((pair) => [pair.categoryId, pair.asin]);
-  const neighbors = db
-    .prepare(
-      `WITH target(category_id, asin) AS (VALUES ${placeholders})
-       SELECT s.category_id, s.asin, s.snapshot_date,
-         LAG(s.review_count) OVER w AS prev_rc,
-         LEAD(s.review_count) OVER w AS next_rc
-       FROM amazon_bestseller_rank_snapshot s
-       JOIN target t ON s.category_id = t.category_id AND s.asin = t.asin
-       WHERE s.review_count IS NOT NULL
-       WINDOW w AS (PARTITION BY s.category_id, s.asin ORDER BY s.snapshot_date)`
-    )
-    .all(...params) as Array<{
-    category_id: number;
-    asin: string;
-    snapshot_date: string;
-    prev_rc: number | null;
-    next_rc: number | null;
-  }>;
+  const neighborColumns = `s.category_id, s.asin, s.snapshot_date,
+    LAG(s.review_count) OVER w AS prev_rc, LEAD(s.review_count) OVER w AS next_rc`;
+  const neighborWindow = "WINDOW w AS (PARTITION BY s.category_id, s.asin ORDER BY s.snapshot_date)";
+  const neighborMap = new Map<string, Pick<ReviewNeighbors, "prev_rc" | "next_rc">>();
 
-  const neighborMap = new Map<string, { prev: number | null; next: number | null }>();
-  for (const n of neighbors) {
-    neighborMap.set(`${n.category_id}|${n.asin}|${n.snapshot_date}`, { prev: n.prev_rc, next: n.next_rc });
+  // Keep the nearest non-null date on either side so edge rows have the same neighbors.
+  const useBoundedHistory = checkable.length <= MAX_BOUNDED_REVIEW_ROWS;
+  let needsLegacyWindow = false;
+  if (useBoundedHistory) {
+    const placeholders = pairs.map(() => "(?, ?, ?, ?)").join(", ");
+    const params = pairs.flatMap((pair) => [pair.categoryId, pair.asin, pair.firstDate, pair.lastDate]);
+    const neighbors = db.prepare(
+      `WITH target(category_id, asin, first_date, last_date) AS (VALUES ${placeholders}),
+       bounds AS MATERIALIZED (
+         SELECT t.*,
+           COALESCE((
+             SELECT p.snapshot_date FROM amazon_bestseller_rank_snapshot p INDEXED BY idx_bestseller_asin_date
+             WHERE p.asin = t.asin AND p.category_id = t.category_id
+               AND p.snapshot_date < t.first_date AND p.review_count IS NOT NULL
+             ORDER BY p.snapshot_date DESC LIMIT 1
+           ), t.first_date) AS lower_date,
+           COALESCE((
+             SELECT n.snapshot_date FROM amazon_bestseller_rank_snapshot n INDEXED BY idx_bestseller_asin_date
+             WHERE n.asin = t.asin AND n.category_id = t.category_id
+               AND n.snapshot_date > t.last_date AND n.review_count IS NOT NULL
+             ORDER BY n.snapshot_date ASC LIMIT 1
+           ), t.last_date) AS upper_date
+         FROM target t
+       )
+       SELECT ${neighborColumns}
+       FROM bounds t CROSS JOIN amazon_bestseller_rank_snapshot s INDEXED BY idx_bestseller_asin_date
+       WHERE s.category_id = t.category_id AND s.asin = t.asin
+         AND s.snapshot_date BETWEEN t.lower_date AND t.upper_date AND s.review_count IS NOT NULL
+       ${neighborWindow}`
+    ).all(...params) as ReviewNeighbors[];
+    for (const n of neighbors) {
+      neighborMap.set(`${n.category_id}|${n.asin}|${n.snapshot_date}`, n);
+    }
+    // Legacy rows can share a date. Keep the original window plan for ordered ties.
+    needsLegacyWindow = neighborMap.size !== neighbors.length;
+  }
+
+  if (!useBoundedHistory || needsLegacyWindow) {
+    const placeholders = pairs.map(() => "(?, ?)").join(", ");
+    const params = pairs.flatMap((pair) => [pair.categoryId, pair.asin]);
+    const target = `WITH target(category_id, asin) AS (VALUES ${placeholders})`;
+    const historyScope = `FROM amazon_bestseller_rank_snapshot s
+      JOIN target t ON s.category_id = t.category_id AND s.asin = t.asin
+      WHERE s.review_count IS NOT NULL`;
+
+    if (!needsLegacyWindow) {
+      // A single ordered read gives each record its neighbors without SQL window passes.
+      const history = db.prepare(
+        `${target} SELECT s.category_id, s.asin, s.snapshot_date, s.review_count
+         ${historyScope} ORDER BY s.category_id, s.asin, s.snapshot_date`
+      ).all(...params) as ReviewCountRow[];
+      for (let i = 0; i < history.length; i += 1) {
+        const row = history[i];
+        const before = history[i - 1];
+        const after = history[i + 1];
+        const previousOfSameProduct = before?.category_id === row.category_id && before.asin === row.asin;
+        if (previousOfSameProduct && before.snapshot_date === row.snapshot_date) {
+          needsLegacyWindow = true;
+          break;
+        }
+        neighborMap.set(`${row.category_id}|${row.asin}|${row.snapshot_date}`, {
+          prev_rc: previousOfSameProduct ? before.review_count : null,
+          next_rc: after?.category_id === row.category_id && after.asin === row.asin ? after.review_count : null
+        });
+      }
+    }
+
+    if (needsLegacyWindow) {
+      const neighbors = db.prepare(
+        `${target} SELECT ${neighborColumns} ${historyScope} ${neighborWindow}`
+      ).all(...params) as ReviewNeighbors[];
+      for (const n of neighbors) {
+        neighborMap.set(`${n.category_id}|${n.asin}|${n.snapshot_date}`, n);
+      }
+    }
   }
 
   return rows.map((row) => {
@@ -72,8 +136,8 @@ export function sanitizeBestsellerSnapshotRows(db: DatabaseSync, rows: Bestselle
     if (!entry) {
       return row;
     }
-    const prevSuspicious = entry.prev !== null && trustedPreviousReviewCount(row.review_count, entry.prev) === null;
-    const nextSuspicious = entry.next !== null && trustedPreviousReviewCount(row.review_count, entry.next) === null;
+    const prevSuspicious = entry.prev_rc !== null && trustedPreviousReviewCount(row.review_count, entry.prev_rc) === null;
+    const nextSuspicious = entry.next_rc !== null && trustedPreviousReviewCount(row.review_count, entry.next_rc) === null;
     if (prevSuspicious || nextSuspicious) {
       return { ...row, review_count: null };
     }

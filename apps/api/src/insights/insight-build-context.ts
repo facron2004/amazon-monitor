@@ -5,6 +5,7 @@ import type {
   CompetitorPoolItem,
   KeywordMonitor
 } from "@amazon-monitor/shared";
+import type { Store } from "../store.js";
 
 export interface InsightBuildContext {
   date: string;
@@ -21,4 +22,17 @@ export interface CategoryInsightBuildContext extends InsightBuildContext {
   category: CategoryMonitor;
   keyword: null;
   medianReviewChange: number | null;
+}
+
+export function loadInsightProductLookups(
+  store: Store,
+  orgId: number,
+  asins?: readonly string[]
+): Pick<InsightBuildContext, "competitorsByAsin" | "watchByAsin"> {
+  const competitors = store.listCompetitors({ orgId, asins });
+  const watchStates = store.listAsinWatchStates(orgId, asins);
+  return {
+    competitorsByAsin: new Map(competitors.map((item) => [item.asin, item])),
+    watchByAsin: new Map(watchStates.map((item) => [item.asin, item]))
+  };
 }

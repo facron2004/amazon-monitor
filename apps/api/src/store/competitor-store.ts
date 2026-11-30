@@ -17,11 +17,12 @@ import {
 import {
   mapCompetitor,
   mapCompetitorFolder,
+  normalizeCompetitorTier,
   type CompetitorFolderRow,
   type CompetitorRow,
 } from "./competitor-mappers.js";
 import { serpKeywordCountsByAsinMarket } from "./keyword-snapshot-store.js";
-import { nowIso, withTransaction } from "./sql-utils.js";
+import { buildWhere, nowIso, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
 type CompetitorStoreMethods = Pick<
@@ -36,6 +37,13 @@ type CompetitorStoreMethods = Pick<
   | "getCompetitorKpiComparison"
   | "getProductLink"
 >;
+
+function hasCompetitorSortTie(previous: CompetitorRow | undefined, current: CompetitorRow): boolean {
+  if (previous?.asin !== current.asin || previous.is_key_competitor !== current.is_key_competitor) return false;
+  return normalizeCompetitorTier(previous.competitor_tier) === normalizeCompetitorTier(current.competitor_tier) &&
+    (previous.latest_category_rank ?? previous.latest_bsr_rank ?? previous.latest_rank ?? 999999) ===
+    (current.latest_category_rank ?? current.latest_bsr_rank ?? current.latest_rank ?? 999999);
+}
 
 export function createCompetitorStore(
   db: DatabaseSync,
@@ -85,6 +93,7 @@ export function createCompetitorStore(
   function listCompetitors(
     filter: Parameters<Store["listCompetitors"]>[0] = {},
   ): CompetitorPoolItem[] {
+    if (filter.asins?.length === 0) return [];
     const joins: string[] = [];
     const clauses = ["cp.status = 1"];
     const joinParams: SQLInputValue[] = [];
@@ -125,16 +134,27 @@ export function createCompetitorStore(
       clauses.push("cp.competitor_tier = ?");
       whereParams.push(filter.tier);
     }
-    const rows = db
-      .prepare(
+    function selectRows(asins?: readonly string[]): CompetitorRow[] {
+      const { sql: where, params } = buildWhere(
+        { clause: clauses.join(" AND "), params: whereParams },
+        asins && { clause: "cp.asin IN (SELECT value FROM json_each(?))", param: JSON.stringify(asins) },
+      );
+      return db.prepare(
         `SELECT cp.* FROM amazon_competitor_pool cp
        ${joins.join(" ")}
-       WHERE ${clauses.join(" AND ")}
+       ${where}
        ORDER BY cp.is_key_competitor DESC,
         CASE cp.competitor_tier WHEN 'core' THEN 1 WHEN 'rising' THEN 2 WHEN 'activity' THEN 3 ELSE 4 END,
         COALESCE(cp.latest_category_rank, cp.latest_bsr_rank, cp.latest_rank, 999999), cp.asin`,
-      )
-      .all(...joinParams, ...whereParams) as unknown as CompetitorRow[];
+      ).all(...joinParams, ...params) as unknown as CompetitorRow[];
+    }
+
+    const rows = selectRows(filter.asins);
+    if (filter.asins && rows.some((row, index) => hasCompetitorSortTie(rows[index - 1], row))) {
+      // A different query plan can reorder tied marketplace rows for the same ASIN.
+      const asins = new Set(filter.asins);
+      return selectRows().filter((row) => asins.has(row.asin)).map(mapCompetitor);
+    }
     return rows.map(mapCompetitor);
   }
 

@@ -224,24 +224,31 @@ export async function runCategoryCollectionForMonitor(
         date,
         items: buildCategoryBsrRankHistory(category, snapshots)
       });
+      const rankChanges = store.listBsrRankChanges({ date, sourceType: "category_bestseller", sourceId: category.id });
       store.replaceCompetitorActionInsights({
         sourceType: "category_bestseller",
         sourceId: category.id,
         date,
         items: buildCompetitorActionInsights({
           date,
-          bsrChanges: store.listBsrRankChanges({ date, sourceType: "category_bestseller", sourceId: category.id }),
+          bsrChanges: rankChanges,
           activityEvents
         })
       });
       store.upsertProductMasterFromCategorySnapshots(snapshots);
       store.upsertCompetitorsFromCategorySnapshots(snapshots, activityEvents, category.orgId);
-      store.replaceProductPriceHistoryForDate(category.id, date, snapshots);
+      // Review validation of previous snapshots can depend on the newly stored review counts.
+      const previousSnapshots = store.getPreviousCategorySnapshots(category.id, date, category.orgId);
+      store.replaceProductPriceHistoryForDate(category.id, date, snapshots, previousSnapshots);
       store.replaceBrandMatrix(category.id, date, brandMatrix);
       store.replaceCategorySignals(category.id, date, signals);
       store.replaceCategoryActivityEvents(category.id, date, activityEvents);
       store.saveCategoryReport(date, category.id, report);
-      generateInsightEvents(store, date, { categoryId: category.id, orgId: category.orgId });
+      generateInsightEvents(store, date, {
+        categoryId: category.id,
+        orgId: category.orgId,
+        collectionEvidence: { rankChanges, previousSnapshots }
+      });
       evaluateDueInsightEventReviews(store, date, { categoryId: category.id, orgId: category.orgId });
     }, () => ensureCollectionActive(options));
 

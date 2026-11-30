@@ -1,11 +1,13 @@
-import type { Page } from "playwright";
+import type { BrowserContext, Page } from "playwright";
 import { setDeliveryZipCode, waitForNetworkIdleIfEnabled } from "./browser.js";
-import { detailSettleMs, detailTimeoutMs } from "./config.js";
+import { defaultZipCode, detailSettleMs, detailTimeoutMs, normalizeMarketplaceHost } from "./config.js";
 import { hasWeakBrandValue } from "./brand-quality.js";
-import { extractProductDetailRanks } from "./parsers/product-detail-parser.js";
+import { extractProductDetailRanks, type RequiredDetailMetrics } from "./parsers/product-detail-parser.js";
 import { extractStorePageBrand } from "./parsers/store-brand-parser.js";
 
 export type DetailPayload = ReturnType<typeof extractProductDetailRanks>;
+
+const deliveryZipRecoveries = new WeakMap<BrowserContext, { target: string; attempt: Promise<boolean> }>();
 
 export async function readDetailWithRetry(page: Page): Promise<DetailPayload> {
   const detail = await page.evaluate(extractProductDetailRanks);
@@ -13,8 +15,7 @@ export async function readDetailWithRetry(page: Page): Promise<DetailPayload> {
     return detail;
   }
 
-  await waitForLateMetricSignals(page);
-  return mergeDetailPayload(detail, await page.evaluate(extractProductDetailRanks));
+  return mergeDetailPayload(detail, await readLateMetrics(page, detail));
 }
 
 export async function openDetailPage(page: Page, productUrl: string): Promise<void> {
@@ -37,13 +38,27 @@ export async function recoverMissingCriticalMetrics(
     return detail;
   }
 
-  // Re-apply the delivery ZIP and revisit the product page only for pages that
-  // are still missing rating/review data. This is slower, but accuracy matters
-  // more than throughput for these fields.
-  await setDeliveryZipCode(page, options.marketplace, options.zipCode).catch(() => undefined);
+  await reapplyDeliveryZipForContext(page, options.marketplace, options.zipCode);
   await openDetailPage(page, options.productUrl);
   await options.assertPageReady();
   return mergeDetailPayload(detail, await readDetailWithRetry(page));
+}
+
+async function reapplyDeliveryZipForContext(page: Page, marketplace: string, zipCode?: string | null): Promise<void> {
+  // A collection context shares the delivery cookies across all its product pages.
+  const context = page.context();
+  const target = `${normalizeMarketplaceHost(marketplace)}|${defaultZipCode(zipCode)}`;
+  const previous = deliveryZipRecoveries.get(context);
+  if (previous?.target === target && await previous.attempt) return;
+
+  const recovery = {
+    target,
+    attempt: setDeliveryZipCode(page, marketplace, zipCode).then(() => true, () => false)
+  };
+  deliveryZipRecoveries.set(context, recovery);
+  if (!(await recovery.attempt) && deliveryZipRecoveries.get(context) === recovery) {
+    deliveryZipRecoveries.delete(context);
+  }
 }
 
 export function preferCurrentPrice(existing: number | null | undefined, detailCurrent: number | null): number | null {
@@ -81,14 +96,26 @@ export async function resolveBrandFromStorePage(
   }
 }
 
-async function waitForLateMetricSignals(page: Page): Promise<void> {
+async function readLateMetrics(page: Page, initial: DetailPayload): Promise<DetailPayload> {
   const reviewSection = page
     .locator(
       "#acrCustomerReviewText, #acrCustomerReviewLink span, [data-hook='total-review-count'], #averageCustomerReviews .a-icon-alt, [data-hook='rating-out-of-text']"
     )
     .first();
   await reviewSection.waitFor({ state: "visible", timeout: 2000 }).catch(() => undefined);
-  await page.waitForTimeout(1200);
+
+  const readWhenReady: (required: RequiredDetailMetrics) => DetailPayload | null = extractProductDetailRanks;
+  const required = { rating: initial.rating === null, reviewCount: initial.reviewCount === null };
+  const ready = await page.waitForFunction(readWhenReady, required, { polling: 100, timeout: 1200 }).catch(() => null);
+  if (ready) {
+    try {
+      const detail = await ready.jsonValue().catch(() => null);
+      if (detail) return detail;
+    } finally {
+      await ready.dispose().catch(() => undefined);
+    }
+  }
+  return page.evaluate(extractProductDetailRanks);
 }
 
 function hasMissingCriticalMetrics(detail: DetailPayload): boolean {

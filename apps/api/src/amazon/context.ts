@@ -1,6 +1,12 @@
 import type { Browser, BrowserContext, BrowserContextOptions } from "playwright";
 import { setDeliveryZipCode } from "./browser.js";
 
+const contextsWithVerifiedZip = new WeakSet<BrowserContext>();
+
+export function hasVerifiedDeliveryZip(context: BrowserContext): boolean {
+  return contextsWithVerifiedZip.has(context);
+}
+
 /**
  * Maps marketplace identifiers to the appropriate browser timezone.
  * Using the correct timezone for each marketplace avoids a common bot fingerprint.
@@ -58,6 +64,7 @@ async function applyDeliveryZipCodeSafely(context: BrowserContext, marketplace: 
     const zipPage = await context.newPage();
     try {
       await setDeliveryZipCode(zipPage, marketplace, zipCode);
+      contextsWithVerifiedZip.add(context);
     } finally {
       await zipPage.close().catch(() => undefined);
     }

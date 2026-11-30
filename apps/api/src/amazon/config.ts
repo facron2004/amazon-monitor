@@ -102,11 +102,8 @@ export function maxDetailProducts(): number {
 }
 
 export function detailCacheMaxItems(): number {
-  // Default 1000: cache is keyed by (parserVersion|date|marketplace|asin) and
-  // the same ASIN reappears across multiple keywords/categories on the same
-  // day — re-opening the detail page for it is pure waste. Collector
-  // instances are module-level singletons, so the cache survives across
-  // jobs within a worker run. Set to 0 to disable.
+  // Keyword detail reads are reusable for the same day, organization, marketplace,
+  // ZIP code, language and product URL. Set to 0 to disable.
   return intEnv("AMAZON_COLLECT_DETAIL_CACHE_ITEMS", 1000, 0, 50000);
 }
 

@@ -4,6 +4,42 @@ import type { InsightEventInput } from "@amazon-monitor/shared";
 import { createStore, initSchema } from "../store.js";
 
 describe("insight event store", () => {
+  it("reads snapshot-diff candidates in the same priority order as the full event list", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      initSchema(db);
+      const store = createStore(db);
+      const org = store.createOrganization({ name: "Other insight org" });
+      const sample = sampleInsightEvent();
+      const base = { ...sample, eventType: "LISTING_CHANGED" as const, updatedAt: "2026-06-19T08:00:00Z" };
+      const candidates: InsightEventInput[] = [
+        { ...base, id: "older", updatedAt: "2026-06-19T07:00:00Z", categoryId: null },
+        { ...base, id: "level", eventLevel: "P1", scoreTotal: 99, categoryId: null },
+        { ...base, id: "score", scoreTotal: 80, categoryId: null },
+        { ...base, id: "tie-b", categoryId: null },
+        { ...base, id: "tie-a" },
+        { ...base, id: "rating", eventType: "RATING_DROP" },
+        { ...base, id: "other-date", eventDate: "2026-06-18" },
+        { ...base, id: "other-org", orgId: org.id, scoreTotal: 100 },
+        { ...base, id: "other-asin", asin: "B0EXCLUDED", scoreTotal: 100 },
+        sample
+      ];
+      for (const candidate of candidates) store.upsertInsightEvent(candidate);
+
+      const filter = { orgId: 1, date: base.eventDate, asin: sample.asin! };
+      const matches = store.findSnapshotDiffEventCandidates(1, filter.date, [filter.asin, "B0MISSING1", filter.asin]);
+      const listingMatches = matches.filter((candidate) => candidate.eventType === "LISTING_CHANGED");
+      expect(listingMatches.map((candidate) => candidate.id)).toEqual(
+        store.listInsightEvents({ ...filter, eventType: "LISTING_CHANGED" }).map((event) => event.id)
+      );
+      expect(listingMatches[0]).toMatchObject({ id: "tie-a", categoryId: 1 });
+      expect(matches.filter((candidate) => candidate.eventType === "RATING_DROP").map((candidate) => candidate.id)).toEqual(["rating"]);
+      expect(store.findSnapshotDiffEventCandidates(1, filter.date, [])).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
   it("migrates legacy watch states and allows the same ASIN in separate organizations", () => {
     const db = new DatabaseSync(":memory:");
     db.exec(`
@@ -45,6 +81,11 @@ describe("insight event store", () => {
         watchLevel: "POTENTIAL"
       })
     ]);
+    expect(store.listAsinWatchStates(secondOrg.id, ["B0MISSING1", "B0LEGACY01", "B0LEGACY01"])).toEqual(
+      store.listAsinWatchStates(secondOrg.id)
+    );
+    expect(store.listAsinWatchStates(secondOrg.id, ["B0MISSING1"])).toEqual([]);
+    expect(store.listAsinWatchStates(secondOrg.id, [])).toEqual([]);
   });
 
   it("persists insight events, preserves workflow state on upsert, and exposes review/watch queues", () => {
@@ -57,11 +98,11 @@ describe("insight event store", () => {
     expect(store.listInsightEvents({ date: "2026-06-19" })).toHaveLength(1);
 
     expect(store.updateInsightEventStatus(event.id, "WATCHING")).toMatchObject({ status: "WATCHING" });
-    store.upsertInsightEvent({ ...event, scoreTotal: 91, scoreLevel: "S" });
-    expect(store.getInsightEvent(event.id)).toMatchObject({ status: "WATCHING", scoreTotal: 91 });
+    expect(store.upsertInsightEvent({ ...event, scoreTotal: 91, scoreLevel: "S" }))
+      .toMatchObject({ status: "WATCHING", scoreTotal: 91 });
     expect(store.updateInsightEventAssignee(event.id, "  Alice  ")).toMatchObject({ assignee: "Alice" });
-    store.upsertInsightEvent({ ...event, scoreTotal: 92, scoreLevel: "S" });
-    expect(store.getInsightEvent(event.id)).toMatchObject({ assignee: "Alice", scoreTotal: 92 });
+    expect(store.upsertInsightEvent({ ...event, scoreTotal: 92, scoreLevel: "S" }))
+      .toMatchObject({ assignee: "Alice", scoreTotal: 92 });
     store.upsertInsightEvent({
       ...event,
       id: "2026-06-19|category:1|asin:B0TEST0002|NEW_TOP50_ENTRY",
@@ -139,6 +180,36 @@ describe("insight event store", () => {
       reviewDueDate: "2026-06-26",
       userNote: "用户原备注" // note=null 没被错刷成 null
     });
+  });
+
+  it("keeps review writes scoped and rolls back the event when writing its note fails", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      initSchema(db);
+      const store = createStore(db);
+      const otherOrganization = store.createOrganization({ name: "Other review organization" });
+      const event = store.upsertInsightEvent(sampleInsightEvent());
+      expect(store.markInsightEventReviewed(event.id, "CONFIRMED", "Wrong scope", null, otherOrganization.id)).toBeNull();
+      expect(store.listInsightEventNotes(event.id)).toEqual([]);
+
+      db.exec(`
+        CREATE TRIGGER reject_review_note BEFORE INSERT ON insight_event_notes
+        BEGIN
+          SELECT RAISE(ABORT, 'review note rejected');
+        END
+      `);
+      expect(() => store.markInsightEventReviewed(event.id, "CONFIRMED", "New note", "2026-06-26", event.orgId))
+        .toThrow("review note rejected");
+      expect(store.getInsightEvent(event.id)).toEqual(event);
+      expect(store.listInsightEventNotes(event.id)).toEqual([]);
+
+      db.exec("DROP TRIGGER reject_review_note");
+      expect(store.markInsightEventReviewed(event.id, "CONFIRMED", "New note", "2026-06-26", event.orgId))
+        .toMatchObject({ status: "REVIEW_PENDING", userNote: "New note", reviewDueDate: "2026-06-26" });
+      expect(store.listInsightEventNotes(event.id).map((note) => note.note)).toEqual(["New note"]);
+    } finally {
+      db.close();
+    }
   });
 
   it("normalizes whitespace-only note to null and does not insert a history row", () => {

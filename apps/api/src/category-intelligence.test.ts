@@ -1454,7 +1454,7 @@ describe("category competitor intelligence", () => {
     });
   });
 
-  it("keeps partial category BSR snapshots out of rank-change comparisons", () => {
+  it("uses only complete category BSR snapshots with rank rows for comparisons", () => {
     const db = new DatabaseSync(":memory:");
     initSchema(db);
     const store = createStore(db);
@@ -1472,6 +1472,22 @@ describe("category competitor intelligence", () => {
       sourceId: category.id,
       date: "2026-05-19",
       items: bsrItems(category, "2026-05-19", 100),
+    });
+    store.recordBsrSnapshotQuality({
+      snapshotDate: "2026-05-21",
+      sourceType: "category_bestseller",
+      sourceId: category.id,
+      sourceName: category.name,
+      marketplace: category.marketplace,
+      category: category.name,
+      expectedCount: 100,
+      actualCount: 100,
+      uniqueAsinCount: 100,
+      uniqueRankCount: 100,
+      minRank: 1,
+      maxRank: 100,
+      qualityStatus: "ok",
+      issue: null,
     });
     store.replaceBsrRankHistoryForDate({
       sourceType: "category_bestseller",

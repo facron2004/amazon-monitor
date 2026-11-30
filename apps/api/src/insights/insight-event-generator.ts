@@ -14,7 +14,6 @@ import type {
   ProductPriceHistory
 } from "@amazon-monitor/shared";
 import type { Store } from "../store.js";
-import { isoDateOffset } from "../store/date-utils.js";
 import { inferAttribution, type AttributionInput } from "./attribution-engine.js";
 import {
   buildInsightEvent,
@@ -25,12 +24,16 @@ import {
   priceRate,
   rankDelta
 } from "./insight-event-builder.js";
-import type { CategoryInsightBuildContext } from "./insight-build-context.js";
-import { buildSnapshotDiffEvents, snapshotDiffEventKey } from "./snapshot-diff-events.js";
+import { loadInsightProductLookups, type CategoryInsightBuildContext } from "./insight-build-context.js";
+import { buildSnapshotDiffEvents, findExistingSnapshotDiffEvents, snapshotDiffEventKey } from "./snapshot-diff-events.js";
 
 export interface GenerateInsightEventsOptions {
   categoryId?: number;
   orgId?: number;
+  collectionEvidence?: {
+    rankChanges: BsrRankChange[];
+    previousSnapshots: BestsellerRankSnapshot[];
+  };
 }
 
 /** 洞察生成阶段每类证据的单次查询行数上限。 */
@@ -55,12 +58,9 @@ export function generateInsightEvents(store: Store, date: string, options: Gener
   const orgId = options.orgId ?? 1;
   const categories = resolveCategories(store, orgId, options.categoryId);
   const generated = new Map<string, InsightEventInput>();
+  const changedAsins = new Set<string>();
 
-  // Hoist organization-scoped pool and watch states out of the per-category loop.
-  const competitors = store.listCompetitors({ orgId });
-  const watchStates = store.listAsinWatchStates(orgId);
-  const competitorsByAsin = new Map(competitors.map((item) => [item.asin, item]));
-  const watchByAsin = new Map(watchStates.map((item) => [item.asin, item]));
+  const sharedProductLookups = categories.length > 1 ? loadInsightProductLookups(store, orgId) : null;
 
   for (const category of categories) {
     const snapshots = store.listCategorySnapshots({ orgId, date, categoryId: category.id, limit: category.crawlTopN || INSIGHT_EVENT_LOOKUP_LIMIT });
@@ -70,17 +70,26 @@ export function generateInsightEvents(store: Store, date: string, options: Gener
 
     const priceHistory = store.listProductPriceHistory({ orgId, date, categoryId: category.id, limit: INSIGHT_EVENT_LOOKUP_LIMIT });
     const activityEvents = store.listCategoryActivityEvents({ orgId, date, categoryId: category.id, limit: INSIGHT_EVENT_LOOKUP_LIMIT });
-    const rankChanges = store.listBsrRankChanges({
-      date,
-      sourceType: "category_bestseller",
-      sourceId: category.id,
-      includeUnchanged: false,
-      limit: INSIGHT_EVENT_LOOKUP_LIMIT
-    });
+    const collectionEvidence = category.id === options.categoryId ? options.collectionEvidence : undefined;
+    const rankChanges = collectionEvidence
+      ? collectionEvidence.rankChanges.filter((change) => change.changeType !== "unchanged").slice(0, INSIGHT_EVENT_LOOKUP_LIMIT)
+      : store.listBsrRankChanges({
+        date,
+        sourceType: "category_bestseller",
+        sourceId: category.id,
+        includeUnchanged: false,
+        limit: INSIGHT_EVENT_LOOKUP_LIMIT
+      });
     const brandMatrix = store.listBrandMatrix({ orgId, date, categoryId: category.id });
-    const previousSnapshots = store.getPreviousCategorySnapshots(category.id, date, orgId);
-    const recentSnapshots = store.listCategorySnapshots({ orgId, categoryId: category.id, startDate: isoDateOffset(date, -2), endDate: date });
+    const previousSnapshots = collectionEvidence?.previousSnapshots ?? store.getPreviousCategorySnapshots(category.id, date, orgId);
     const categorySignals = store.listCategorySignals({ orgId, date, categoryId: category.id, limit: INSIGHT_EVENT_LOOKUP_LIMIT });
+    const productLookups = sharedProductLookups ?? loadInsightProductLookups(store, orgId, [
+      ...new Set(
+        [...snapshots, ...priceHistory, ...activityEvents, ...rankChanges, ...categorySignals]
+          .map((item) => item.asin)
+          .filter((asin) => asin !== null)
+      )
+    ]);
     const context: CategoryInsightContext = {
       category,
       keyword: null,
@@ -90,9 +99,8 @@ export function generateInsightEvents(store: Store, date: string, options: Gener
       priceByAsin: new Map(priceHistory.map((item) => [item.asin, item])),
       brandByName: new Map(brandMatrix.map((item) => [item.brand, item])),
       brandTop100ShareChangeByName: buildBrandTop100ShareChanges(snapshots, previousSnapshots),
-      coreCompetitorRising3DaysByAsin: buildThreeDayRisingAsins(recentSnapshots, date),
-      competitorsByAsin,
-      watchByAsin,
+      coreCompetitorRising3DaysByAsin: store.getCategoryThreeDayRisingAsins(category.id, date, orgId),
+      ...productLookups,
       medianReviewChange: medianPositiveReviewChange(priceHistory)
     };
 
@@ -128,15 +136,20 @@ export function generateInsightEvents(store: Store, date: string, options: Gener
       const previous = context.previousSnapshotsByAsin.get(snapshot.asin);
       if (previous) {
         for (const listingEvent of buildSnapshotDiffEvents(context, toSnapshotDiffProduct(snapshot), toSnapshotDiffProduct(previous))) {
-          const key = snapshotDiffEventKey(listingEvent) ?? listingEvent.id;
-          const existingId = store.listInsightEvents({
-            orgId,
-            date,
-            asin: listingEvent.asin ?? undefined,
-            eventType: listingEvent.eventType,
-            limit: 1
-          })[0]?.id;
-          generated.set(key, existingId ? { ...listingEvent, id: existingId } : listingEvent);
+          const key = snapshotDiffEventKey(listingEvent);
+          if (key && listingEvent.asin) {
+            changedAsins.add(listingEvent.asin);
+            generated.set(key, listingEvent);
+          } else {
+            const existingId = store.listInsightEvents({
+              orgId,
+              date,
+              asin: listingEvent.asin ?? undefined,
+              eventType: listingEvent.eventType,
+              limit: 1
+            })[0]?.id;
+            generated.set(listingEvent.id, existingId ? { ...listingEvent, id: existingId } : listingEvent);
+          }
         }
       }
       const lowReview = insightFromLowReviewHighRank(context, snapshot);
@@ -150,10 +163,11 @@ export function generateInsightEvents(store: Store, date: string, options: Gener
     }
   }
 
+  const matches = findExistingSnapshotDiffEvents(store, orgId, date, [...changedAsins]);
   const persisted: InsightEvent[] = [];
   store.runInTransaction(() => {
-    for (const event of generated.values()) {
-      persisted.push(store.upsertInsightEvent({ ...event, orgId }));
+    for (const [key, event] of generated) {
+      persisted.push(store.upsertInsightEvent({ ...event, id: matches.get(key)?.id ?? event.id, orgId }));
     }
   });
   return persisted.sort((left, right) => right.scoreTotal - left.scoreTotal || left.id.localeCompare(right.id));
@@ -610,30 +624,4 @@ function brandTop100Shares(snapshots: BestsellerRankSnapshot[]): Map<string, num
 
 function roundShareChange(value: number): number {
   return Math.round(value * 10000) / 10000;
-}
-
-function buildThreeDayRisingAsins(snapshots: BestsellerRankSnapshot[], date: string): Set<string> {
-  const dates = [isoDateOffset(date, -2), isoDateOffset(date, -1), date];
-  const requiredDates = new Set(dates);
-  const ranksByAsin = new Map<string, Map<string, number>>();
-
-  for (const snapshot of snapshots) {
-    if (!requiredDates.has(snapshot.snapshotDate)) {
-      continue;
-    }
-    const ranksByDate = ranksByAsin.get(snapshot.asin) ?? new Map<string, number>();
-    ranksByDate.set(snapshot.snapshotDate, snapshot.rank);
-    ranksByAsin.set(snapshot.asin, ranksByDate);
-  }
-
-  const risingAsins = new Set<string>();
-  for (const [asin, ranksByDate] of ranksByAsin) {
-    const first = ranksByDate.get(dates[0]);
-    const second = ranksByDate.get(dates[1]);
-    const third = ranksByDate.get(dates[2]);
-    if (first !== undefined && second !== undefined && third !== undefined && first > second && second > third) {
-      risingAsins.add(asin);
-    }
-  }
-  return risingAsins;
 }

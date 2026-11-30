@@ -1,4 +1,5 @@
-import type { InsightEventInput } from "@amazon-monitor/shared";
+import type { InsightEvent, InsightEventInput } from "@amazon-monitor/shared";
+import type { Store } from "../store.js";
 import type { InsightBuildContext } from "./insight-build-context.js";
 import { buildInsightEvent, priceRate, rankDelta } from "./insight-event-builder.js";
 import { canonicalImageUrl, normalizeListingText, ratingDelta } from "./listing-diff.js";
@@ -54,6 +55,15 @@ export function buildSnapshotDiffEvents(
 export function snapshotDiffEventKey(event: Pick<InsightEventInput, "eventDate" | "asin" | "eventType">): string | null {
   if (!event.asin || (event.eventType !== "RATING_DROP" && event.eventType !== "LISTING_CHANGED")) return null;
   return `${event.eventDate}|${event.asin}|${event.eventType}`;
+}
+
+export function findExistingSnapshotDiffEvents(store: Store, orgId: number, date: string, asins: readonly string[]) {
+  const matches = new Map<string, Pick<InsightEvent, "id" | "categoryId">>();
+  for (const candidate of store.findSnapshotDiffEventCandidates(orgId, date, asins)) {
+    const key = snapshotDiffEventKey(candidate);
+    if (key && !matches.has(key)) matches.set(key, candidate);
+  }
+  return matches;
 }
 
 interface SnapshotDiffDetails {

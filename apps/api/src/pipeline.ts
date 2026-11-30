@@ -101,11 +101,21 @@ export async function runCollectionForKeyword(
     }
 
     const previous = store.getPreviousSnapshots(keyword.id, date);
-    const historyLowestPrices = store.getHistoryLowestPrices(snapshots.map((item) => item.asin), keyword.orgId);
+    // Search ranks and dropped products are comparable only within the same term and marketplace.
+    const previousSearch = previous.filter((item) => item.keyword === keyword.keyword && item.marketplace === keyword.marketplace);
+    const previousPriceByAsin = new Map(previousSearch.map((item) => [item.asin, item.currentPrice]));
+    // The previous price is in history, so only a price below it can set a historical low.
+    const historicalLowCandidates = snapshots.filter((item) => {
+      const previousPrice = previousPriceByAsin.get(item.asin);
+      return item.currentPrice !== null && previousPrice != null && item.currentPrice < previousPrice;
+    }).map((item) => item.asin);
+    const historyLowestPrices = historicalLowCandidates.length > 0
+      ? store.getHistoryLowestPrices(historicalLowCandidates, keyword.orgId)
+      : {};
 
     const analysis = analyzeDailyChanges({
       today: snapshots,
-      yesterday: previous,
+      yesterday: previousSearch,
       historyLowestPrices
     });
 

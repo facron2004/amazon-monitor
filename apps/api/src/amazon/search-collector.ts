@@ -3,7 +3,7 @@ import type { KeywordMonitor, SerpProductInput } from "@amazon-monitor/shared";
 import { abortableDelay, abortableWait, type AbortableCollectOptions, throwIfAborted } from "./abort.js";
 import { closeBrowser, installResourceBlocker, launchAmazonBrowser, waitForNetworkIdleIfEnabled } from "./browser.js";
 import { acceptLanguage, normalizeLocale, normalizeMarketplaceHost, pageDelayMs, searchRetryCount, searchRetryDelayMs, timeoutMs } from "./config.js";
-import { createAmazonContext } from "./context.js";
+import { createAmazonContext, hasVerifiedDeliveryZip } from "./context.js";
 import { collectPageProductDetailRanks, type DetailRankCacheValue } from "./detail-collector.js";
 import { assertNotBlocked, saveCollectorScreenshot } from "./page-guards.js";
 import { SEARCH_CARD_SELECTOR, extractSearchCards } from "./parsers/search-card-parser.js";
@@ -29,6 +29,7 @@ export class PlaywrightAmazonSearchCollector implements AmazonSearchCollector {
         marketplace: keyword.marketplace,
         zipCode: keyword.zipCode
       });
+      const detailRankCache = hasVerifiedDeliveryZip(context) ? this.detailRankCache : new Map<string, DetailRankCacheValue>();
 
       let page = await context.newPage();
       await installResourceBlocker(page);
@@ -72,7 +73,7 @@ export class PlaywrightAmazonSearchCollector implements AmazonSearchCollector {
           }
         }
 
-        const detailResult = await collectPageProductDetailRanks(context, keyword, products, pageNo, date, products.length, this.detailRankCache, options);
+        const detailResult = await collectPageProductDetailRanks(context, keyword, products, pageNo, date, products.length, detailRankCache, options);
 
         pages.push({ pageNo, products: detailResult.products, url: loadedUrl });
 

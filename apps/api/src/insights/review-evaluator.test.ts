@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { decorateBestsellerSnapshots } from "@amazon-monitor/shared";
 import type { BestSellerProductInput, CategoryMonitor, InsightEventInput } from "@amazon-monitor/shared";
 import type { AmazonBestSellerCollector, CollectedBestSellerPage } from "../category-pipeline.js";
 import { runCategoryCollectionForMonitor } from "../category-pipeline.js";
@@ -15,6 +16,50 @@ class ControlledBestSellerCollector implements AmazonBestSellerCollector {
 }
 
 describe("evaluateDueInsightEventReviews", () => {
+  it("reuses category evidence within a batch and separates scopes", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      initSchema(db);
+      const store = createStore(db);
+      const otherOrg = store.createOrganization({ name: "Other review team" });
+      const date = "2026-06-22";
+      const asin = "B0EVIDENCE";
+      const base = sampleRouteLikeEvent();
+      const categories = ["First", "Second"].map((name) => store.createCategoryMonitor({
+        name, marketplace: "amazon.com", categoryUrl: "https://www.amazon.com/Best-Sellers/zgbs", crawlTopN: 100
+      }));
+      const [first, second] = categories;
+      for (const [category, rank] of [[first, 15], [second, 75]] as const) {
+        store.insertCategorySnapshots(decorateBestsellerSnapshots({
+          categoryId: category.id, categoryName: category.name, marketplace: category.marketplace, snapshotDate: date,
+          products: [product(rank, asin, "Ice Maker", "Acme", 100, null, null, 200)]
+        }));
+      }
+      const newEvent = (id: string, categoryId: number, orgId = 1) =>
+        store.upsertInsightEvent({ ...base, id, categoryId, orgId, asin });
+      const byAsin = [
+        newEvent("first-rank", first.id), newEvent("another-first-rank", first.id),
+        newEvent("second-rank", second.id), newEvent("foreign-category-by-legacy-id", first.id, otherOrg.id)
+      ];
+      const byBrand = ["Acme", "A second brand"].map((brand, index) => store.upsertInsightEvent({
+        ...base, id: `brand-event-${index}`, categoryId: first.id, orgId: 1, asin: null, brand, eventType: "BRAND_MATRIX_SURGE"
+      }));
+      const snapshots = vi.spyOn(store, "listCategorySnapshots");
+      const prices = vi.spyOn(store, "listProductPriceHistory");
+      const brands = vi.spyOn(store, "listBrandMatrix");
+
+      const reviewed = new Map(evaluateDueInsightEventReviews(store, date).map((event) => [event.id, event.reviewResult]));
+
+      expect(byAsin.map((event) => reviewed.get(event.id))).toEqual(["CONFIRMED", "CONFIRMED", "CONTINUING", "UNCLEAR"]);
+      expect(byBrand.map((event) => reviewed.get(event.id))).toEqual(["FAILED", "FAILED"]);
+      expect(snapshots).toHaveBeenCalledTimes(3);
+      expect(prices).toHaveBeenCalledTimes(2);
+      expect(brands).toHaveBeenCalledOnce();
+    } finally {
+      db.close();
+    }
+  });
+
   it("marks due reviews from current category evidence", async () => {
     const db = new DatabaseSync(":memory:");
     initSchema(db);

@@ -6,7 +6,7 @@ vi.mock("./browser.js", () => ({
 
 import type { Browser, BrowserContext } from "playwright";
 import { setDeliveryZipCode } from "./browser.js";
-import { createAmazonContext } from "./context.js";
+import { createAmazonContext, hasVerifiedDeliveryZip } from "./context.js";
 
 describe("amazon context", () => {
   beforeEach(() => {
@@ -31,6 +31,7 @@ describe("amazon context", () => {
     });
 
     expect(result).toBe(context);
+    expect(hasVerifiedDeliveryZip(result)).toBe(true);
     expect(browser.newContext).toHaveBeenCalledWith(
       expect.objectContaining({
         locale: "en-US",
@@ -84,6 +85,7 @@ describe("amazon context", () => {
     });
 
     expect(result).toBe(context);
+    expect(hasVerifiedDeliveryZip(result)).toBe(false);
     expect(warning).toHaveBeenCalledWith(expect.stringContaining("Failed to set delivery zip code"));
     expect(zipPage.close).toHaveBeenCalledTimes(1);
     warning.mockRestore();

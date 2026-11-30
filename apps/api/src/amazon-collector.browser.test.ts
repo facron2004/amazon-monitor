@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KeywordMonitor } from "@amazon-monitor/shared";
-import { chromium } from "playwright";
+import { chromium, type Page } from "playwright";
+import { setDeliveryZipCode } from "./amazon/delivery-location.js";
 import {
   SEARCH_CARD_SELECTOR,
   buildBestSellerPageUrl,
@@ -321,6 +322,15 @@ Big Deal Days</span>
       });
 
       await page.setContent(`
+        <span id="acrPopover" title="4.7 out of 5 stars"></span>
+        <div data-state="{&quot;averageCustomerReviews&quot;:{&quot;reviewCount&quot;:4660,&quot;value&quot;:4.4}}"></div>
+      `);
+      expect(await page.evaluate(extractProductDetailRanks)).toMatchObject({
+        rating: 4.7,
+        reviewCount: 4660
+      });
+
+      await page.setContent(`
         <html>
           <head>
             <title>Antarctic Star Storefront - Amazon.com</title>
@@ -339,6 +349,75 @@ Big Deal Days</span>
       await browser.close();
     }
   }, 30000);
+});
+
+describe("amazon delivery ZIP", () => {
+  it.each([
+    { mode: "confirmed", expectedNavigations: 2, expectedProbes: 0 },
+    { mode: "committed", expectedNavigations: 2, expectedProbes: 1 },
+    { mode: "optimistic", expectedNavigations: 3, expectedProbes: 1 },
+    { mode: "invalid", expectedNavigations: 3, expectedProbes: 1 }
+  ])("verifies a $mode update using the saved delivery ZIP", async ({ mode, expectedNavigations, expectedProbes }) => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const context = await browser.newContext({ serviceWorkers: "block" });
+      const homeUrl = "https://www.amazon.com/";
+      const navigations: Page[] = [];
+      await context.route("**/*", (route) => {
+        if (route.request().url() !== homeUrl) return route.abort();
+        navigations.push(route.request().frame().page());
+        return route.fulfill({
+          contentType: "text/html",
+          body: `
+            <button id="nav-global-location-popover-link">Deliver to</button>
+            <section id="editor" hidden>
+              <input name="glowZipcode">
+              <input type="button" aria-labelledby="GLUXZipUpdate-announce" value="Apply" hidden>
+            </section>
+            <input type="button" id="GLUXConfirmClose" value="Confirm" hidden>
+            <script>
+              const mode = "${mode}";
+              const locationButton = document.getElementById("nav-global-location-popover-link");
+              const editor = document.getElementById("editor");
+              const zipInput = editor.querySelector('input[name="glowZipcode"]');
+              const apply = editor.querySelector('input[value="Apply"]');
+              const confirm = document.getElementById("GLUXConfirmClose");
+              const savedZip = document.cookie.match(/(?:^|; )fixture_zip=([0-9]+)/)?.[1];
+              const saveZip = zip => { document.cookie = "fixture_zip=" + zip + "; Path=/; Secure"; };
+              if (savedZip) locationButton.textContent = "Deliver to " + savedZip;
+              locationButton.addEventListener("click", () => setTimeout(() => { editor.hidden = false; }, 1050));
+              zipInput.addEventListener("input", () => setTimeout(() => { apply.hidden = false; }, 650));
+              apply.addEventListener("click", () => {
+                if (mode === "confirmed") {
+                  setTimeout(() => { confirm.hidden = false; }, 1800);
+                  return;
+                }
+                editor.hidden = true;
+                locationButton.textContent = "Deliver to " + zipInput.value;
+                if (mode === "optimistic") {
+                  setTimeout(() => { confirm.hidden = false; }, 2200);
+                  return;
+                }
+                saveZip(mode === "invalid" ? "99999" : zipInput.value);
+              });
+              confirm.addEventListener("click", () => saveZip(zipInput.value));
+            </script>`
+        });
+      });
+      const page = await context.newPage();
+      if (mode === "invalid") {
+        await expect(setDeliveryZipCode(page, "amazon.com", "10001")).rejects.toThrow("location did not apply zip 10001");
+      } else {
+        await setDeliveryZipCode(page, "amazon.com", "10001");
+        await expect(page.locator("#nav-global-location-popover-link").innerText()).resolves.toBe("Deliver to 10001");
+      }
+      expect(navigations).toHaveLength(expectedNavigations);
+      expect(navigations.filter((tab) => tab !== page)).toHaveLength(expectedProbes);
+      expect(context.pages()).toEqual([page]);
+    } finally {
+      await browser.close();
+    }
+  }, 20000);
 });
 
 describe("amazon collector retry rules", () => {

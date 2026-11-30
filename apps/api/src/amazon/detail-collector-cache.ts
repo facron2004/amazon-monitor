@@ -1,25 +1,12 @@
-import type { BestSellerProductInput, SerpProductInput } from "@amazon-monitor/shared";
+import type { BestSellerProductInput, KeywordMonitor, SerpProductInput } from "@amazon-monitor/shared";
 import { hasWeakBrandValue } from "./brand-quality.js";
-import { detailCacheMaxItems, normalizeMarketplaceHost } from "./config.js";
+import { defaultZipCode, detailCacheMaxItems, normalizeLocale, normalizeMarketplaceHost } from "./config.js";
+import { preferCurrentPrice, resolveOriginalPrice, type DetailPayload } from "./detail-collector-page.js";
 
-export type DetailRankCacheValue = Pick<
-  SerpProductInput,
-  | "title"
-  | "brand"
-  | "couponText"
-  | "dealBadge"
-  | "rating"
-  | "reviewCount"
-  | "iceType"
-  | "currentPrice"
-  | "originalPrice"
-  | "currency"
-  | "bsrRank"
-  | "bsrCategory"
-  | "bsrText"
-  | "bestsellerRanks"
-  | "detailCollectedAt"
->;
+export type DetailRankCacheValue = DetailPayload & {
+  detailCollectedAt: string;
+  storeBrand?: string | null;
+};
 
 export type BestSellerDetailCacheValue = Pick<
   BestSellerProductInput,
@@ -83,32 +70,37 @@ export function prioritizeDetailCollection<T extends { brand: string | null; tit
   return [...weakBrandProducts, ...otherProducts];
 }
 
-export function applyCachedDetailRanks(product: SerpProductInput, cached: DetailRankCacheValue | undefined): SerpProductInput {
-  return cached
-    ? {
-        ...product,
-        title: cached.title || product.title,
-        brand: cached.brand ?? product.brand,
-        couponText: cached.couponText,
-        dealBadge: cached.dealBadge,
-        rating: cached.rating ?? product.rating,
-        reviewCount: cached.reviewCount ?? product.reviewCount,
-        iceType: cached.iceType ?? product.iceType,
-        currentPrice: product.currentPrice ?? cached.currentPrice,
-        originalPrice: product.originalPrice ?? cached.originalPrice,
-        currency: product.currentPrice === null && cached.currency ? cached.currency : product.currency,
-        bsrRank: cached.bsrRank,
-        bsrCategory: cached.bsrCategory,
-        bsrText: cached.bsrText,
-        bestsellerRanks: cached.bestsellerRanks,
-        detailCollectedAt: cached.detailCollectedAt
-      }
-    : product;
+export function needsSearchStoreBrand(product: SerpProductInput, detail: DetailPayload): boolean {
+  return Boolean(detail.storeUrl) && hasWeakBrandValue(detail.brand ?? product.brand, detail.title ?? product.title);
 }
 
-export function rememberDetailRanks(cache: Map<string, DetailRankCacheValue>, key: string, product: SerpProductInput): void {
+export function applySearchDetailRanks(product: SerpProductInput, detail: DetailRankCacheValue): SerpProductInput {
+  const currentPrice = preferCurrentPrice(product.currentPrice, detail.currentPrice);
+  const brand = detail.brand ?? product.brand;
+  return {
+    ...product,
+    title: detail.title ?? product.title,
+    brand: needsSearchStoreBrand(product, detail) ? detail.storeBrand ?? brand : brand,
+    couponText: detail.couponText,
+    dealBadge: detail.dealBadge,
+    rating: detail.rating ?? product.rating,
+    reviewCount: detail.reviewCount ?? product.reviewCount,
+    iceType: detail.iceType ?? product.iceType ?? null,
+    currentPrice,
+    originalPrice: resolveOriginalPrice(product.originalPrice, detail.originalPrice, currentPrice),
+    currency: product.currentPrice === null && detail.currency ? detail.currency : product.currency,
+    bsrRank: detail.bsrRank,
+    bsrCategory: detail.bsrCategory,
+    bsrText: detail.bsrText,
+    bestsellerRanks: detail.bestsellerRanks,
+    detailCollectedAt: detail.detailCollectedAt
+  };
+}
+
+export function rememberDetailRanks(cache: Map<string, DetailRankCacheValue>, key: string, detail: DetailRankCacheValue): void {
   const maxItems = detailCacheMaxItems();
-  if (maxItems <= 0) {
+  const previous = cache.get(key);
+  if (maxItems <= 0 || (previous && previous.detailCollectedAt > detail.detailCollectedAt)) {
     return;
   }
   if (cache.size >= maxItems && !cache.has(key)) {
@@ -117,23 +109,32 @@ export function rememberDetailRanks(cache: Map<string, DetailRankCacheValue>, ke
       cache.delete(firstKey);
     }
   }
-  cache.set(key, {
-    title: product.title,
-    brand: product.brand,
-    couponText: product.couponText,
-    dealBadge: product.dealBadge,
-    rating: product.rating,
-    reviewCount: product.reviewCount,
-    iceType: product.iceType ?? null,
-    currentPrice: product.currentPrice,
-    originalPrice: product.originalPrice,
-    currency: product.currency,
-    bsrRank: product.bsrRank ?? null,
-    bsrCategory: product.bsrCategory ?? null,
-    bsrText: product.bsrText ?? null,
-    bestsellerRanks: product.bestsellerRanks ?? [],
-    detailCollectedAt: product.detailCollectedAt ?? null
-  });
+  cache.set(key, detail);
+}
+
+const SEARCH_TRACKING_PARAMS = ["dib", "dib_tag", "keywords", "qid", "sr"];
+
+export function searchDetailCacheKey(keyword: KeywordMonitor, date: string, product: SerpProductInput): string {
+  const host = normalizeMarketplaceHost(keyword.marketplace);
+  return JSON.stringify([
+    keyword.orgId, date, host, defaultZipCode(keyword.zipCode), normalizeLocale(keyword.language),
+    product.asin, searchDetailUrlKey(product.productUrl, product.asin, host)
+  ]);
+}
+
+function searchDetailUrlKey(productUrl: string, asin: string, host: string): string {
+  try {
+    const url = new URL(productUrl);
+    const detailPath = /^(?:\/[^/]+)?\/dp\/([a-z\d]{10})(?:\/ref=sr_[^/]+)?\/?$/i.exec(url.pathname);
+    if (url.origin === `https://${host}` && detailPath?.[1].toUpperCase() === asin.toUpperCase()) {
+      url.pathname = `/dp/${asin.toUpperCase()}`;
+      for (const param of SEARCH_TRACKING_PARAMS) url.searchParams.delete(param);
+      return url.href;
+    }
+  } catch {
+    // Keep the original key when the link cannot be parsed.
+  }
+  return productUrl;
 }
 
 export function detailCacheKey(date: string, marketplace: string, asin: string): string {

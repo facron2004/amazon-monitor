@@ -9,8 +9,6 @@ import type { Store } from "./types.js";
 type CategoryPriceStoreMethods = Pick<Store, "replaceProductPriceHistoryForDate" | "listProductPriceHistory">;
 
 type PriceLowRow = {
-  asin: string;
-  marketplace: string;
   t30_low: number | null;
   t60_low: number | null;
   t90_low: number | null;
@@ -22,7 +20,7 @@ export function createCategoryPriceStore(
   snapshots: Pick<Store, "getPreviousCategorySnapshots">
 ): CategoryPriceStoreMethods {
   return {
-    replaceProductPriceHistoryForDate(categoryId, date, items) {
+    replaceProductPriceHistoryForDate(categoryId, date, items, previousSnapshots) {
       const stmt = db.prepare(
         `INSERT INTO amazon_product_price_history
          (snapshot_date, category_id, category_name, marketplace, asin, brand, title, current_price,
@@ -50,38 +48,36 @@ export function createCategoryPriceStore(
       );
       withTransaction(db, () => {
         db.prepare("DELETE FROM amazon_product_price_history WHERE category_id = ? AND snapshot_date = ?").run(categoryId, date);
-        const previousSnapshots = snapshots.getPreviousCategorySnapshots(categoryId, date);
-        const previousByAsin = new Map(previousSnapshots.map((item) => [item.asin, item]));
+        if (items.length === 0) return;
 
-        // Batch-compute the four price-low aggregates for every (asin, marketplace)
-        // in this category with a single GROUP BY query. Replaces the previous
-        // 4 SQL × N items = 4N round-trips with one query.
-        // `MIN(CASE WHEN ... THEN price END)` returns NULL when no row matches
-        // the date predicate, which is exactly the "no prior data" signal.
+        const baseline = previousSnapshots ?? snapshots.getPreviousCategorySnapshots(categoryId, date);
+        const previousByAsin = new Map(baseline.map((item) => [item.asin, item]));
+
         const t30Start = isoDateOffset(date, -29);
         const t60Start = isoDateOffset(date, -59);
         const t90Start = isoDateOffset(date, -89);
-        const priceLowRows = db.prepare(`
-          SELECT s.asin, s.marketplace,
-            MIN(CASE WHEN s.snapshot_date >= ? THEN s.current_price END) AS t30_low,
-            MIN(CASE WHEN s.snapshot_date >= ? THEN s.current_price END) AS t60_low,
-            MIN(CASE WHEN s.snapshot_date >= ? THEN s.current_price END) AS t90_low,
-            MIN(s.current_price) AS monitoring_low
-          FROM amazon_bestseller_rank_snapshot s
-          WHERE s.category_id = ?
-            AND s.snapshot_date <= ?
-            AND s.current_price IS NOT NULL
-          GROUP BY s.asin, s.marketplace
-        `).all(t30Start, t60Start, t90Start, categoryId, date) as PriceLowRow[];
-        const priceLowByKey = new Map(
-          priceLowRows.map((row) => [`${row.asin}|${row.marketplace}`, row] as const)
-        );
+        // Read only the products being written, using the category/marketplace/ASIN/date covering index.
+        const readPriceLows = db.prepare(`
+          SELECT MIN(CASE WHEN snapshot_date >= ? THEN current_price END) AS t30_low,
+            MIN(CASE WHEN snapshot_date >= ? THEN current_price END) AS t60_low,
+            MIN(CASE WHEN snapshot_date >= ? THEN current_price END) AS t90_low,
+            MIN(current_price) AS monitoring_low
+          FROM amazon_bestseller_rank_snapshot
+          WHERE category_id = ? AND marketplace = ? AND asin = ?
+            AND snapshot_date <= ? AND current_price IS NOT NULL
+        `);
+        const priceLowByKey = new Map<string, PriceLowRow>();
 
         for (const item of items) {
           const previous = previousByAsin.get(item.asin) ?? null;
           const previousReviewCount = trustedPreviousReviewCount(item.reviewCount, previous?.reviewCount ?? null);
           const reviewCountChange = previousReviewCount !== null && item.reviewCount !== null ? item.reviewCount - previousReviewCount : null;
-          const lows = priceLowByKey.get(`${item.asin}|${item.marketplace}`);
+          const priceKey = `${item.asin}|${item.marketplace}`;
+          let lows = priceLowByKey.get(priceKey);
+          if (!lows) {
+            lows = readPriceLows.get(t30Start, t60Start, t90Start, categoryId, item.marketplace, item.asin, date) as PriceLowRow;
+            priceLowByKey.set(priceKey, lows);
+          }
           stmt.run(
             item.snapshotDate,
             item.categoryId,
@@ -100,10 +96,10 @@ export function createCategoryPriceStore(
             item.couponRate,
             item.dealBadge,
             item.finalEstimatedPrice,
-            lows?.t30_low ?? null,
-            lows?.t60_low ?? null,
-            lows?.t90_low ?? null,
-            lows?.monitoring_low ?? null
+            lows.t30_low,
+            lows.t60_low,
+            lows.t90_low,
+            lows.monitoring_low
           );
         }
       });

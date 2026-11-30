@@ -10,7 +10,7 @@ vi.mock("./browser.js", async () => {
 });
 import { setDeliveryZipCode } from "./browser.js";
 import { collectMissingBestSellerDetails, collectPageProductDetailRanks, type BestSellerDetailCacheValue, type DetailRankCacheValue } from "./detail-collector.js";
-import { detailCacheKey } from "./detail-collector-cache.js";
+import { detailCacheKey, searchDetailCacheKey } from "./detail-collector-cache.js";
 
 describe("detail collector brand enrichment", () => {
   it("bypasses same-day bestseller detail cache for a forced refresh", async () => {
@@ -74,7 +74,8 @@ describe("detail collector brand enrichment", () => {
     const context = createMockContext([page]);
     const product = createSerpProduct({ asin: "B0FORCE002", title: "Cached Search Detail" });
     const cache = new Map<string, DetailRankCacheValue>([
-      [detailCacheKey("2026-06-11", "amazon.com", product.asin), {
+      [searchDetailCacheKey(createKeywordMonitor(), "2026-06-11", product), {
+        ...createDetailPayload(),
         title: "Cached Search Detail",
         brand: "CachedBrand",
         couponText: "old coupon",
@@ -106,6 +107,119 @@ describe("detail collector brand enrichment", () => {
 
     expect(context.newPage).toHaveBeenCalledTimes(1);
     expect(result.products[0]).toMatchObject({ title: "Fresh Search Detail", rating: 4.8, bsrRank: 7 });
+  });
+
+  it("shares one detail observation across keyword jobs while retaining each card's own fields", async () => {
+    const page = createMockDetailPage(createDetailPayload({ currentPrice: 45, originalPrice: 70, reviewCount: 123, bsrRank: 5 }));
+    const unusedPage = createMockDetailPage(createDetailPayload({ reviewCount: 999 }));
+    const firstContext = createMockContext([page]);
+    const secondContext = createMockContext([unusedPage]);
+    const cache = new Map<string, DetailRankCacheValue>();
+    const firstCard = createSerpProduct({
+      asin: "B0TESTSER1",
+      productUrl: "https://www.amazon.com/First-Ice-Maker/dp/B0TESTSER1/ref=sr_1_1?keywords=ice&qid=123",
+      title: "First card", brand: "First brand", currentPrice: 60, originalPrice: 90, isSponsored: true
+    });
+    const secondCard = createSerpProduct({
+      asin: "B0TESTSER1",
+      productUrl: "https://www.amazon.com/Alternative-Ice-Maker/dp/B0TESTSER1/ref=sr_1_3?keywords=maker&qid=456",
+      title: "Second card", brand: "Second brand", currentPrice: null, originalPrice: null, isSponsored: false
+    });
+    const firstKeyword = createKeywordMonitor();
+    const secondKeyword = { ...firstKeyword, id: 2, keyword: "ice machine" };
+    const [first, second] = await Promise.all([
+      collectPageProductDetailRanks(firstContext, firstKeyword, [firstCard], 1, "2026-06-11", 1, cache),
+      collectPageProductDetailRanks(secondContext, secondKeyword, [secondCard], 2, "2026-06-11", 1, cache)
+    ]);
+
+    expect([first.collectedCount, second.collectedCount]).toEqual([1, 0]);
+    expect(secondContext.newPage).not.toHaveBeenCalled();
+    expect(first.products[0]).toMatchObject({ ...firstCard, reviewCount: 123, bsrRank: 5 });
+    expect(second.products[0]).toMatchObject({ ...secondCard, currentPrice: 45, originalPrice: 70, reviewCount: 123, bsrRank: 5 });
+    expect(second.products[0].detailCollectedAt).toBe(first.products[0].detailCollectedAt);
+    const cached = await collectPageProductDetailRanks(secondContext, secondKeyword, [secondCard], 1, "2026-06-11", 1, cache);
+    expect(cached.products).toEqual(second.products);
+    expect(secondContext.newPage).not.toHaveBeenCalled();
+  });
+
+  it("verifies the storefront when a shared detail did not need the check for its original card", async () => {
+    const storeUrl = "https://www.amazon.com/stores/ExampleBrand";
+    const detail = createDetailPayload({ storeUrl });
+    const firstPage = createMockDetailPage(detail);
+    const secondPage = createMockDetailPage(detail, "ExampleBrand");
+    const cache = new Map<string, DetailRankCacheValue>();
+    const keyword = createKeywordMonitor();
+    const originalCard = createSerpProduct({ brand: "Acme" });
+    const weakCard = { ...originalCard, brand: null };
+
+    const [first, second] = await Promise.all([
+      collectPageProductDetailRanks(createMockContext([firstPage]), keyword, [originalCard], 1, "2026-06-11", 1, cache),
+      collectPageProductDetailRanks(createMockContext([secondPage]), keyword, [weakCard], 1, "2026-06-11", 1, cache)
+    ]);
+
+    expect(first.products[0].brand).toBe("Acme");
+    expect(firstPage.goto).toHaveBeenCalledOnce();
+    expect(second.products[0].brand).toBe("ExampleBrand");
+    expect(secondPage.goto).toHaveBeenLastCalledWith(storeUrl, expect.objectContaining({ waitUntil: "domcontentloaded" }));
+  });
+
+  it("keeps keyword detail cache entries separate across delivery settings, tenants and product options", () => {
+    const product = createSerpProduct();
+    const keyword = createKeywordMonitor();
+    const date = "2026-06-11";
+    const key = searchDetailCacheKey(keyword, date, product);
+    for (const settings of [{ zipCode: "10001" }, { language: "de_DE" }, { orgId: 2 }, { marketplace: "amazon.co.uk" }]) {
+      expect(searchDetailCacheKey({ ...keyword, ...settings }, date, product)).not.toBe(key);
+    }
+    expect(searchDetailCacheKey(keyword, "2026-06-12", product)).not.toBe(key);
+    expect(searchDetailCacheKey(keyword, date, { ...product, productUrl: `${product.productUrl}?th=1&psc=1` })).not.toBe(key);
+  });
+
+  it("makes an independent detail request for a forced refresh while a regular read is pending", async () => {
+    const regularPage = createMockDetailPage(createDetailPayload({ reviewCount: 123 }));
+    const forcedPage = createMockDetailPage(createDetailPayload({ reviewCount: 456 }));
+    const resumeNavigation = pauseDetailNavigation(regularPage);
+    const cache = new Map<string, DetailRankCacheValue>();
+    const product = createSerpProduct();
+    const keyword = createKeywordMonitor();
+    const regular = collectPageProductDetailRanks(createMockContext([regularPage]), keyword, [product], 1, "2026-06-11", 1, cache);
+    await vi.waitFor(() => expect(regularPage.goto).toHaveBeenCalledOnce());
+    const forced = collectPageProductDetailRanks(createMockContext([forcedPage]), keyword, [product], 1, "2026-06-11", 1, cache, { forceRefresh: true });
+
+    try {
+      await vi.waitFor(() => expect(forcedPage.goto).toHaveBeenCalledOnce());
+      expect((await forced).products[0].reviewCount).toBe(456);
+    } finally {
+      resumeNavigation();
+      await regular;
+    }
+  });
+
+  it.each(["owner", "waiting job"] as const)("keeps a keyword job independent when its %s is canceled", async (canceledJob) => {
+    const firstPage = createMockDetailPage(createDetailPayload({ reviewCount: 123 }));
+    const secondPage = createMockDetailPage(createDetailPayload({ reviewCount: 456 }));
+    const firstContext = createMockContext([firstPage]);
+    const secondContext = createMockContext([secondPage]);
+    const owner = new AbortController();
+    const waiter = new AbortController();
+    const resumeNavigation = pauseDetailNavigation(firstPage);
+    const cache = new Map<string, DetailRankCacheValue>();
+    const product = createSerpProduct();
+    const keyword = createKeywordMonitor();
+    const first = collectPageProductDetailRanks(firstContext, keyword, [product], 1, "2026-06-11", 1, cache, { signal: owner.signal });
+    await vi.waitFor(() => expect(firstPage.goto).toHaveBeenCalledOnce());
+    const second = collectPageProductDetailRanks(secondContext, keyword, [product], 1, "2026-06-11", 1, cache, { signal: waiter.signal });
+
+    expect(secondContext.newPage).not.toHaveBeenCalled();
+    const cancelledResult = expect(canceledJob === "owner" ? first : second).rejects.toMatchObject({ name: "AbortError" });
+    (canceledJob === "owner" ? owner : waiter).abort();
+    if (canceledJob === "waiting job") await cancelledResult;
+    resumeNavigation();
+    await cancelledResult;
+
+    const result = await (canceledJob === "owner" ? second : first);
+    expect(result.products[0].reviewCount).toBe(canceledJob === "owner" ? 456 : 123);
+    expect(secondContext.newPage).toHaveBeenCalledTimes(canceledJob === "owner" ? 1 : 0);
   });
 
   it("re-checks weak detail brands on the store page before saving", async () => {
@@ -366,6 +480,53 @@ describe("detail collector brand enrichment", () => {
     });
   });
 
+  it("shares successful ZIP recovery across product pages in the same context", async () => {
+    const applyZip = vi.mocked(setDeliveryZipCode).mockClear();
+    const missing = createDetailPayload({ reviewCount: null });
+    const recovered = createDetailPayload({ reviewCount: 123 });
+    const pages = Array.from({ length: 4 }, () => createMockDetailPageSequence([missing, missing, recovered]));
+    const context = createMockContext(pages.slice(0, 3));
+    const otherContext = createMockContext(pages.slice(3));
+    const products = pages.map((_, index) => createSerpProduct({
+      asin: `B0ZIPTEST${index}`,
+      productUrl: `https://www.amazon.com/dp/B0ZIPTEST${index}`,
+      reviewCount: null
+    }));
+    const collect = (browserContext: BrowserContext, product: SerpProductInput) =>
+      collectPageProductDetailRanks(browserContext, createKeywordMonitor(), [product], 1, "2026-06-12", 1, new Map());
+
+    const results = await Promise.all(products.slice(0, 2).map((product) => collect(context, product)));
+    results.push(await collect(context, products[2]));
+    expect(applyZip).toHaveBeenCalledOnce();
+    results.push(await collect(otherContext, products[3]));
+    expect(applyZip).toHaveBeenCalledTimes(2);
+
+    expect(results.map((result) => result.products[0].reviewCount)).toEqual([123, 123, 123, 123]);
+    for (const page of pages) expect(page.goto).toHaveBeenCalledTimes(2);
+  });
+
+  it("still attempts ZIP recovery on another page when a shared attempt fails", async () => {
+    const applyZip = vi.mocked(setDeliveryZipCode).mockClear().mockRejectedValueOnce(new Error("ZIP setup failed"));
+    const missing = createDetailPayload({ reviewCount: null });
+    const recovered = createDetailPayload({ reviewCount: 123 });
+    const context = createMockContext([
+      createMockDetailPageSequence([missing, missing]),
+      createMockDetailPageSequence([missing, missing, recovered])
+    ]);
+    const products = [1, 2].map((index) => createSerpProduct({
+      asin: `B0ZIPFAIL${index}`,
+      productUrl: `https://www.amazon.com/dp/B0ZIPFAIL${index}`,
+      reviewCount: null
+    }));
+
+    const results = await Promise.all(products.map((product) =>
+      collectPageProductDetailRanks(context, createKeywordMonitor(), [product], 1, "2026-06-12", 1, new Map())
+    ));
+
+    expect(applyZip).toHaveBeenCalledTimes(2);
+    expect(results.map((result) => result.products[0].reviewCount)).toEqual([null, 123]);
+  });
+
   it("drops invalid original prices that are not above the current price", async () => {
     const page = createMockDetailPage(
       createDetailPayload({
@@ -454,9 +615,18 @@ describe("detail collector brand enrichment", () => {
 
 function createMockContext(pages: Array<ReturnType<typeof createMockDetailPage>>): BrowserContext {
   let index = 0;
-  return {
-    newPage: vi.fn(async () => pages[index++] ?? pages[pages.length - 1])
+  const context: BrowserContext = {
+    newPage: vi.fn(async () => Object.assign(pages[index++] ?? pages[pages.length - 1], { context: () => context }))
   } as unknown as BrowserContext;
+  return context;
+}
+
+function pauseDetailNavigation(page: ReturnType<typeof createMockDetailPage>): () => void {
+  let resume!: () => void;
+  page.goto.mockReturnValueOnce(new Promise<undefined>((resolve) => {
+    resume = () => resolve(undefined);
+  }));
+  return resume;
 }
 
 function createMockDetailPage(detailPayload: ReturnType<typeof createDetailPayload>, storeBrand: string | null = null) {
@@ -466,6 +636,7 @@ function createMockDetailPage(detailPayload: ReturnType<typeof createDetailPaylo
     waitForSelector: vi.fn(async () => undefined),
     waitForLoadState: vi.fn(async () => undefined),
     waitForTimeout: vi.fn(async () => undefined),
+    waitForFunction: vi.fn().mockRejectedValue(new Error("Fixture late-metric wait timed out")),
     evaluate: vi.fn(async (fn: { name?: string }) => (fn?.name === "extractStorePageBrand" ? storeBrand : detailPayload)),
     locator: vi.fn(() => ({
       first: vi.fn().mockReturnThis(),
@@ -480,11 +651,7 @@ function createMockDetailPage(detailPayload: ReturnType<typeof createDetailPaylo
 function createMockDetailPageSequence(detailPayloads: Array<ReturnType<typeof createDetailPayload>>, storeBrand: string | null = null) {
   let index = 0;
   return {
-    route: vi.fn(async () => undefined),
-    goto: vi.fn(async () => undefined),
-    waitForSelector: vi.fn(async () => undefined),
-    waitForLoadState: vi.fn(async () => undefined),
-    waitForTimeout: vi.fn(async () => undefined),
+    ...createMockDetailPage(detailPayloads[0], storeBrand),
     evaluate: vi.fn(async (fn: { name?: string }) => {
       if (fn?.name === "extractStorePageBrand") {
         return storeBrand;
@@ -492,14 +659,7 @@ function createMockDetailPageSequence(detailPayloads: Array<ReturnType<typeof cr
       const payload = detailPayloads[Math.min(index, detailPayloads.length - 1)];
       index += 1;
       return payload;
-    }),
-    locator: vi.fn(() => ({
-      first: vi.fn().mockReturnThis(),
-      waitFor: vi.fn(async () => undefined),
-      innerText: vi.fn(async () => "Amazon product detail page")
-    })),
-    title: vi.fn(async () => "Amazon.com"),
-    close: vi.fn(async () => undefined)
+    })
   };
 }
 
@@ -561,6 +721,7 @@ function createCategoryMonitor(): CategoryMonitor {
 function createKeywordMonitor(): KeywordMonitor {
   return {
     id: 1,
+    orgId: 1,
     keyword: "ice maker",
     marketplace: "amazon.com",
     priority: "C",

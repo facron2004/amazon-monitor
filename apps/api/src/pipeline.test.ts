@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BestSellerProductInput, SerpProductInput } from "@amazon-monitor/shared";
 import type { AmazonSearchCollector, CollectedSearchPage } from "./amazon-collector.js";
 import { runCategoryCollectionForMonitor, type AmazonBestSellerCollector } from "./category-pipeline.js";
@@ -53,10 +53,12 @@ describe("collection pipeline", () => {
       ]
     });
 
+    const readHistoryLows = vi.spyOn(store, "getHistoryLowestPrices");
     await runCollectionForKeyword(store, keyword.id, "2026-05-16", { collector });
     const result = await runCollectionForKeyword(store, keyword.id, "2026-05-17", { collector });
 
     expect(result.status).toBe("success");
+    expect(readHistoryLows.mock.calls).toEqual([[["B0ACME600F"], keyword.orgId]]);
     expect(result.successCount).toBe(2);
     const snapshots = store.listSnapshots({ date: "2026-05-17", keywordId: keyword.id });
     expect(snapshots).toHaveLength(2);
@@ -94,15 +96,96 @@ describe("collection pipeline", () => {
     expect(store.getProductLink("B0ACME600F", keyword.id)?.url).toContain("/dp/B0ACME600F");
     expect(store.listCompetitors({ keywordId: keyword.id }).find((item) => item.asin === "B0ACME600F")).toMatchObject({
       latestBsrRank: 12,
+      appearKeywordCount: 1,
       couponText: "Save $10 with coupon",
       dealBadge: null
     });
-    expect(store.listAlerts({ date: "2026-05-17" }).map((alert) => alert.alertType)).toEqual(
+    const alerts = store.listAlerts({ date: "2026-05-17" });
+    expect(alerts.map((alert) => alert.alertType)).toEqual(
       expect.arrayContaining(["significant_price_drop", "new_coupon", "new_sponsored", "new_asin_entered", "dropped_from_results"])
     );
+    expect(alerts.find((alert) => alert.alertType === "historical_low")).toMatchObject({
+      asin: "B0ACME600F", oldValue: "109.99", newValue: "99.99"
+    });
     expect(store.listTaskLogs()).toHaveLength(2);
     expect(store.getDailyReport("2026-05-17", "cordless leaf blower")).toContain("Amazon 关键词竞品监控日报");
     expect(store.getDashboardSummary("2026-05-17").activeKeywordCount).toBe(1);
+  });
+
+  it("reruns a renamed keyword without writing drops for its old search term", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      initSchema(db);
+      const store = createStore(db);
+      const keyword = store.createKeyword({ keyword: "old ice maker", marketplace: "amazon.com" });
+      const previousDate = "2026-05-16";
+      const date = "2026-05-17";
+      const item = product("B0RENAMED1", "Ice Maker", 120, null, false);
+      const collector = new ControlledAmazonSearchCollector({
+        [previousDate]: [item],
+        [date]: [{ ...item, currentPrice: 90, rating: 4.1 }]
+      });
+
+      expect(await runCollectionForKeyword(store, keyword.id, previousDate, { collector })).toMatchObject({ status: "success" });
+      store.updateKeyword(keyword.id, { keyword: "new ice maker" });
+      expect(await runCollectionForKeyword(store, keyword.id, date, { collector })).toMatchObject({ status: "success" });
+      expect(await runCollectionForKeyword(store, keyword.id, date, { collector })).toMatchObject({ status: "success" });
+
+      expect(store.listDailyChanges({ date })).toMatchObject([{ keyword: "new ice maker", changeType: "new_competitor" }]);
+      expect(store.listAlerts({ date })).toMatchObject([{ keyword: "new ice maker", alertType: "new_asin_entered" }]);
+      expect(store.listSnapshots({ keywordId: keyword.id, date: previousDate })).toMatchObject([{ keyword: "old ice maker" }]);
+      expect(store.listInsightEvents({ date, asin: item.asin, eventType: "RATING_DROP" })).toMatchObject([{ keywordId: keyword.id }]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("replaces same-day changes and alerts only for the rerun organization and keyword", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      initSchema(db);
+      const store = createStore(db);
+      const keyword = store.createKeyword({
+        keyword: "ice maker", marketplace: "amazon.com", crawlPages: 1, status: "enabled"
+      });
+      const otherOrg = store.createOrganization({ name: "Other collection organization" });
+      const date = "2026-05-17";
+      const previousDate = "2026-05-16";
+      const existing = product("B0REPLAY01", "Ice Maker", 120, null, false);
+      const collector = new ControlledAmazonSearchCollector({
+        [previousDate]: [existing],
+        [date]: [{ ...existing, currentPrice: 90 }]
+      });
+      expect(await runCollectionForKeyword(store, keyword.id, previousDate, { collector })).toMatchObject({ status: "success" });
+      expect(await runCollectionForKeyword(store, keyword.id, date, { collector })).toMatchObject({ status: "success" });
+
+      const read = (filter: { orgId: number; keyword: string; date: string }) => ({
+        alerts: store.listAlerts(filter), changes: store.listDailyChanges(filter)
+      });
+      const target = { orgId: keyword.orgId, keyword: keyword.keyword, date };
+      const original = read(target);
+      expect(original.alerts.length).toBeGreaterThan(0);
+      expect(original.changes.length).toBeGreaterThan(0);
+      const unrelated = [
+        { ...target, orgId: otherOrg.id },
+        { ...target, keyword: "portable ice maker" },
+        { ...target, date: "2026-05-18" }
+      ];
+      for (const scope of unrelated) {
+        store.insertAlerts(original.alerts.map((alert) => ({ ...alert, keyword: scope.keyword, alertDate: scope.date })), scope.orgId);
+        store.insertDailyChanges(original.changes.map((change) => ({ ...change, keyword: scope.keyword, snapshotDate: scope.date })), scope.orgId);
+      }
+      const preserved = unrelated.map(read);
+
+      const rerun = new ControlledAmazonSearchCollector({ [date]: [existing] });
+      const readHistoryLows = vi.spyOn(store, "getHistoryLowestPrices");
+      expect(await runCollectionForKeyword(store, keyword.id, date, { collector: rerun })).toMatchObject({ status: "success" });
+      expect(readHistoryLows).not.toHaveBeenCalled();
+      expect(read(target)).toEqual({ alerts: [], changes: [] });
+      expect(unrelated.map(read)).toEqual(preserved);
+    } finally {
+      db.close();
+    }
   });
 
   it("records a failed task log when the real collector cannot return product cards", async () => {
@@ -166,12 +249,18 @@ describe("collection pipeline", () => {
     };
     const collector = new ControlledAmazonSearchCollector({
       "2026-05-16": [before],
-      "2026-05-17": [after]
+      "2026-05-17": [after, product("B0KEYNEW01", "New Ice Maker", 119.99, null, false)]
     });
 
+    const readCompetitors = vi.spyOn(store, "listCompetitors");
+    const readWatchStates = vi.spyOn(store, "listAsinWatchStates");
     await runCollectionForKeyword(store, keyword.id, "2026-05-16", { collector });
+    expect(readCompetitors).not.toHaveBeenCalled();
+    expect(readWatchStates).not.toHaveBeenCalled();
     await runCollectionForKeyword(store, keyword.id, "2026-05-17", { collector });
     await runCollectionForKeyword(store, keyword.id, "2026-05-17", { collector });
+    expect(readCompetitors.mock.calls).toEqual([[{ orgId: keyword.orgId, asins: [before.asin] }], [{ orgId: keyword.orgId, asins: [before.asin] }]]);
+    expect(readWatchStates.mock.calls).toEqual([[keyword.orgId, [before.asin]], [keyword.orgId, [before.asin]]]);
 
     const listingEvents = store.listInsightEvents({
       orgId: keyword.orgId,
@@ -221,14 +310,25 @@ describe("collection pipeline", () => {
     });
     const categoryCollector = new ControlledBestSellerCollector({
       "2026-05-16": [categoryProduct("B0CROSS001", "Acme Ice Maker", 4.7)],
-      "2026-05-17": [categoryProduct("B0CROSS001", "Acme Pro Ice Maker", 4.4)]
+      "2026-05-17": [{ ...categoryProduct("B0CROSS001", "Acme Pro Ice Maker", 4.4), reviewCount: 3000 }]
     });
 
     await runCollectionForKeyword(store, keyword.id, "2026-05-16", { collector: keywordCollector });
     await runCategoryCollectionForMonitor(store, category.id, "2026-05-16", { collector: categoryCollector });
+    const findMatches = vi.spyOn(store, "findSnapshotDiffEventCandidates");
     await runCollectionForKeyword(store, keyword.id, "2026-05-17", { collector: keywordCollector });
+    const readPrevious = vi.spyOn(store, "getPreviousCategorySnapshots");
+    const readRankChanges = vi.spyOn(store, "listBsrRankChanges");
+    const writePriceHistory = vi.spyOn(store, "replaceProductPriceHistoryForDate");
     await runCategoryCollectionForMonitor(store, category.id, "2026-05-17", { collector: categoryCollector });
 
+    expect(readRankChanges).toHaveBeenCalledTimes(1);
+    expect(readPrevious).toHaveBeenCalledTimes(2);
+    expect(readPrevious.mock.results[0].value).toMatchObject([{ reviewCount: 500 }]);
+    expect(readPrevious.mock.results[1].value).toMatchObject([{ reviewCount: null }]);
+    expect(writePriceHistory.mock.calls[0][3]).toBe(readPrevious.mock.results[1].value);
+    expect(store.listProductPriceHistory({ categoryId: category.id, date: "2026-05-17" }))
+      .toMatchObject([{ previousReviewCount: null, reviewCountChange: null }]);
     const events = store.listInsightEvents({ orgId: keyword.orgId, date: "2026-05-17", asin: "B0CROSS001", limit: 100 });
     expect(events.filter((event) => event.eventType === "LISTING_CHANGED")).toHaveLength(1);
     expect(events.filter((event) => event.eventType === "RATING_DROP")).toHaveLength(1);
@@ -236,6 +336,15 @@ describe("collection pipeline", () => {
       categoryId: category.id,
       keywordId: null
     });
+    await runCollectionForKeyword(store, keyword.id, "2026-05-17", { collector: keywordCollector });
+    expect(findMatches.mock.calls).toEqual([
+      [keyword.orgId, "2026-05-17", ["B0CROSS001"]],
+      [keyword.orgId, "2026-05-17", ["B0CROSS001"]],
+      [keyword.orgId, "2026-05-17", ["B0CROSS001"]]
+    ]);
+    const rerun = store.listInsightEvents({ orgId: keyword.orgId, date: "2026-05-17", asin: "B0CROSS001", eventType: "LISTING_CHANGED" });
+    expect(rerun).toHaveLength(1);
+    expect(rerun[0]).toMatchObject({ id: events.find((event) => event.eventType === "LISTING_CHANGED")?.id, categoryId: category.id });
 
     db.close();
   });

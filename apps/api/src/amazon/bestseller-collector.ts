@@ -45,7 +45,6 @@ export class PlaywrightAmazonBestSellerCollector {
       for (let pageNo = 1; pageNo <= maxPageCount && collected < category.crawlTopN; pageNo += 1) {
         throwIfAborted(options.signal);
         const url = buildBestSellerPageUrl(category.categoryUrl, pageNo);
-        let inRange: BestSellerProductInput[] = [];
         let newInRange: BestSellerProductInput[] = [];
         let loadedUrl = url;
         let reachedOptionalEnd = false;
@@ -59,9 +58,7 @@ export class PlaywrightAmazonBestSellerCollector {
             await assertCategoryNotBlocked(page, category, pageNo, date);
             await waitForBestSellerCards(page, category, pageNo, date);
             const expectedOnPage = Math.min(bestSellerPageSize(), category.crawlTopN - collected);
-            const products = await extractBestSellerCardsWithScroll(page, category, pageNo, date, expectedOnPage, options);
-            inRange = products.filter((product) => product.rank <= category.crawlTopN);
-            newInRange = inRange.filter((product) => !seenAsins.has(product.asin));
+            newInRange = await extractBestSellerCardsWithScroll(page, category, pageNo, date, expectedOnPage, seenAsins, options);
             if (newInRange.length === 0) {
               if (pageNo > requiredPageCount && collected > 0) {
                 reachedOptionalEnd = true;

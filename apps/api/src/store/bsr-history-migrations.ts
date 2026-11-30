@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { selectSpecificBestsellerRank } from "@amazon-monitor/shared";
 import type { BsrRankHistory, BsrSourceType, ProductRanking } from "@amazon-monitor/shared";
+import type { BsrHistoryScopeFilter } from "./bsr-history-queries.js";
 import { mapBsrRankHistory, type BsrRankHistoryRow } from "./bsr-mappers.js";
 import { parseJsonArray } from "./json-utils.js";
 import { buildWhere, whereEq, withTransaction } from "./sql-utils.js";
@@ -141,25 +142,36 @@ export function listUsableBsrRankHistoryRows(
  * Batch version of listUsableBsrRankHistoryRows: loads usable BSR history rows
  * for multiple snapshot dates in a single query.
  */
-export function batchListUsableBsrRankHistoryByDates(db: DatabaseSync, dates: string[]): BsrRankHistory[] {
+export function batchListUsableBsrRankHistoryByDates(
+  db: DatabaseSync,
+  dates: string[],
+  filter: BsrHistoryScopeFilter
+): BsrRankHistory[] {
   if (dates.length === 0) return [];
   const placeholders = dates.map(() => "?").join(", ");
+  const { sql: where, params } = buildWhere(
+    { clause: `h.snapshot_date IN (${placeholders})`, params: dates },
+    whereEq("h.source_type", filter.sourceType),
+    whereEq("h.source_id", filter.sourceId),
+    whereEq("h.category", filter.category),
+    {
+      clause: `(h.source_type <> 'category_bestseller' OR EXISTS (
+        SELECT 1
+        FROM amazon_bsr_snapshot_quality q
+        WHERE q.snapshot_date = h.snapshot_date
+          AND q.source_type = h.source_type
+          AND q.source_id = h.source_id
+          AND q.category = h.category
+          AND q.quality_status = 'ok'
+      ))`
+    }
+  );
   return (
     db
       .prepare(
-        `SELECT h.* FROM amazon_bsr_rank_history h
-         WHERE h.snapshot_date IN (${placeholders})
-           AND (h.source_type <> 'category_bestseller' OR EXISTS (
-             SELECT 1
-             FROM amazon_bsr_snapshot_quality q
-             WHERE q.snapshot_date = h.snapshot_date
-               AND q.source_type = h.source_type
-               AND q.source_id = h.source_id
-               AND q.category = h.category
-               AND q.quality_status = 'ok'
-           ))
+        `SELECT h.* FROM amazon_bsr_rank_history h ${where}
          ORDER BY h.snapshot_date DESC, h.source_type, h.source_id, h.category, h.rank_no`
       )
-      .all(...dates) as unknown as BsrRankHistoryRow[]
+      .all(...params) as unknown as BsrRankHistoryRow[]
   ).map(mapBsrRankHistory);
 }

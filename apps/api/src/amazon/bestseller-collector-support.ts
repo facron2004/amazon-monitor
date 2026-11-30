@@ -9,12 +9,10 @@ import {
   bestSellerStablePasses,
   bestSellerViewportHeight,
   bestSellerViewportWidth,
-  detailConcurrency,
   normalizeMarketplaceHost
 } from "./config.js";
-import { runLimitedConcurrency } from "./concurrency.js";
 import { createAmazonContext } from "./context.js";
-import { collectMissingBestSellerDetails } from "./detail-collector.js";
+import { collectBestSellerDetailBatch } from "./detail-collector.js";
 import { assertCategoryNotBlocked } from "./page-guards.js";
 import { extractBestSellerCards } from "./parsers/bestseller-card-parser.js";
 
@@ -31,26 +29,35 @@ export async function extractBestSellerCardsWithScroll(
   pageNo: number,
   date: string,
   expectedOnPage: number,
+  seenAsins: ReadonlySet<string>,
   options: AbortableCollectOptions = {}
 ): Promise<BestSellerProductInput[]> {
-  let products: BestSellerProductInput[] = [];
+  let newProducts: BestSellerProductInput[] = [];
   let lastCount = -1;
+  let lastNewCount = -1;
   let stablePasses = 0;
   const minPasses = Math.min(bestSellerScrollPasses(), bestSellerMinScrollPasses());
 
   for (let pass = 0; pass <= bestSellerScrollPasses(); pass += 1) {
     throwIfAborted(options.signal);
-    products = await page.evaluate(extractBestSellerCards, {
+    const products = await page.evaluate(extractBestSellerCards, {
       categoryName: category.name,
       categoryUrl: category.categoryUrl
     });
-    const inRangeCount = products.filter((product) => product.rank <= category.crawlTopN).length;
-    if (inRangeCount >= expectedOnPage) {
-      return products;
+    const inRange = products.filter((product) => product.rank <= category.crawlTopN);
+    newProducts = inRange.filter((product) => !seenAsins.has(product.asin));
+    if (newProducts.length >= expectedOnPage) {
+      return newProducts;
     }
 
-    stablePasses = inRangeCount === lastCount ? stablePasses + 1 : 0;
-    lastCount = inRangeCount;
+    const countHasSettled = inRange.length === lastCount && newProducts.length === lastNewCount;
+    // Probe an apparently full page for lazy cards before deciding that overlapping ASINs leave it short.
+    if (countHasSettled && inRange.length >= expectedOnPage) {
+      break;
+    }
+    stablePasses = countHasSettled ? stablePasses + 1 : 0;
+    lastCount = inRange.length;
+    lastNewCount = newProducts.length;
     if (pass >= bestSellerScrollPasses() || (pass >= minPasses && stablePasses >= bestSellerStablePasses())) {
       break;
     }
@@ -60,7 +67,7 @@ export async function extractBestSellerCardsWithScroll(
     await assertCategoryNotBlocked(page, category, pageNo, date);
   }
 
-  return products;
+  return newProducts;
 }
 
 export async function createBestSellerContext(browser: Browser, marketplace: string): Promise<BrowserContext> {
@@ -103,11 +110,7 @@ export async function recoverMissingCriticalMetricsInFreshContext(
   const ownsBrowser = sharedBrowser === undefined;
   try {
     const context = await createBestSellerContext(browser, category.marketplace);
-    const recoveredResults = await runLimitedConcurrency(pending, detailConcurrency(), async (entry) => {
-      throwIfAborted(options.signal);
-      const [recovered] = await collectMissingBestSellerDetails(context, category, [entry.product], entry.pageNo, date, new Map(), options);
-      return recovered;
-    });
+    const recoveredResults = await collectBestSellerDetailBatch(context, category, pending, date, options);
 
     const recoveredByAsin = new Map<string, BestSellerProductInput>();
     for (const recovered of recoveredResults) {

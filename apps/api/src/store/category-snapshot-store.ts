@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { inferIceType } from "@amazon-monitor/shared";
 import type { BestsellerRankSnapshot, CompetitorActivityEvent } from "@amazon-monitor/shared";
 import { categoryCompetitorReasons, categoryCompetitorTier } from "./competitor-domain.js";
+import { isoDateOffset } from "./date-utils.js";
 import { serpKeywordCountsByAsinMarket } from "./keyword-snapshot-store.js";
 import { mapBestsellerSnapshot, type BestsellerSnapshotRow } from "./snapshot-mappers.js";
 import { sanitizeBestsellerSnapshotRows } from "./review-guards.js";
@@ -14,6 +15,7 @@ type CategorySnapshotStoreMethods = Pick<
   | "insertCategorySnapshots"
   | "listCategorySnapshots"
   | "getPreviousCategorySnapshots"
+  | "getCategoryThreeDayRisingAsins"
   | "upsertProductMasterFromCategorySnapshots"
   | "upsertCompetitorsFromCategorySnapshots"
 >;
@@ -126,6 +128,27 @@ export function createCategorySnapshotStore(db: DatabaseSync): CategorySnapshotS
         )
         .get(categoryId, beforeDate, orgId ?? null, orgId ?? null) as { snapshot_date: string } | undefined;
       return row ? this.listCategorySnapshots({ orgId, categoryId, date: row.snapshot_date }) : [];
+    },
+
+    getCategoryThreeDayRisingAsins(categoryId, date, orgId) {
+      const dates = [isoDateOffset(date, -2), isoDateOffset(date, -1), date];
+      // Seek the three dates even when the planner would prefer grouping the full ASIN history.
+      // The prior ascending rank scan kept the highest rank number on duplicate dates.
+      const rows = db.prepare(
+        `WITH ranks AS (
+           SELECT s.asin,
+             MAX(CASE WHEN s.snapshot_date = ? THEN s.rank_no END) AS first_rank,
+             MAX(CASE WHEN s.snapshot_date = ? THEN s.rank_no END) AS second_rank,
+             MAX(CASE WHEN s.snapshot_date = ? THEN s.rank_no END) AS third_rank
+           FROM amazon_bestseller_rank_snapshot s INDEXED BY idx_bestseller_category_date_rank
+           INNER JOIN amazon_bestseller_category_monitor m ON m.id = s.category_id
+           WHERE s.category_id = ? AND m.org_id = ? AND s.snapshot_date IN (?, ?, ?)
+           GROUP BY s.asin
+         )
+         SELECT asin FROM ranks
+         WHERE first_rank > second_rank AND second_rank > third_rank`
+      ).all(...dates, categoryId, orgId, ...dates) as Array<{ asin: string }>;
+      return new Set(rows.map((row) => row.asin));
     },
 
     upsertProductMasterFromCategorySnapshots(items) {

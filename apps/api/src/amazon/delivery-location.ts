@@ -45,6 +45,9 @@ const CONFIRM_BUTTON_SELECTORS = [
   'input[name="glowDoneButton"]'
 ];
 
+const DELIVERY_LOCATION_LABEL_SELECTOR = "#nav-global-location-popover-link, #glow-ingress-block, #nav-global-location-slot";
+const DELIVERY_LOCATION_SETTLE_MS = 1000;
+
 /**
  * Set Amazon delivery location to the configured zip code.
  * This ensures prices and availability reflect the target market.
@@ -56,8 +59,8 @@ export async function setDeliveryZipCode(page: Page, marketplace: string, zipCod
   if (!zip) return;
 
   const zipTimeout = Math.min(timeoutMs(), 15000);
-  const host = normalizeMarketplaceHost(marketplace);
-  await page.goto(`https://${host}/`, { waitUntil: "domcontentloaded", timeout: zipTimeout });
+  const homeUrl = `https://${normalizeMarketplaceHost(marketplace)}/`;
+  await page.goto(homeUrl, { waitUntil: "domcontentloaded", timeout: zipTimeout });
   await page.waitForLoadState("domcontentloaded").catch(() => undefined);
 
   const zipInput = await openDeliveryLocationEditor(page, zipTimeout);
@@ -74,13 +77,55 @@ export async function setDeliveryZipCode(page: Page, marketplace: string, zipCod
   await applyButton.click({ timeout: zipTimeout });
   await page.waitForTimeout(1500);
 
-  const confirmButton = await firstVisibleLocator(page, CONFIRM_BUTTON_SELECTORS, 5000);
+  const confirmButton = await waitForZipConfirmation(page, zipInput, homeUrl, zip, zipTimeout);
+  if (confirmButton === "verified") return;
   await confirmButton?.click({ timeout: 5000 }).catch(() => undefined);
   await page.waitForTimeout(800);
 
   await page.reload({ waitUntil: "domcontentloaded", timeout: zipTimeout }).catch(() => undefined);
-  await page.waitForTimeout(1000);
+  await page.waitForTimeout(DELIVERY_LOCATION_SETTLE_MS);
   await assertDeliveryZipCodeApplied(page, zip);
+}
+
+async function waitForZipConfirmation(
+  page: Page,
+  zipInput: Locator,
+  homeUrl: string,
+  zip: string,
+  zipTimeout: number
+): Promise<Locator | "verified" | null> {
+  const confirmation = firstVisibleLocator(page, CONFIRM_BUTTON_SELECTORS, 5000);
+  const exactZip = new RegExp(`\\b${escapeRegExp(zip)}\\b`);
+  const matchingLocationLabel = (tab: Page) => tab.locator(DELIVERY_LOCATION_LABEL_SELECTOR)
+    .first()
+    .filter({ hasText: exactZip, visible: true });
+  if (await zipInput.isVisible().catch(() => true) || !(await matchingLocationLabel(page).isVisible().catch(() => false))) {
+    return confirmation;
+  }
+
+  // Verify the saved session without reloading a page that may still show a confirmation dialog.
+  let probe: Page | undefined;
+  let finished = false;
+  const verification = (async () => {
+    const tab = await page.context().newPage();
+    if (finished) {
+      await tab.close();
+      return confirmation;
+    }
+    probe = tab;
+    const response = await tab.goto(homeUrl, { waitUntil: "domcontentloaded", timeout: Math.min(2000, zipTimeout) });
+    if (!response?.ok() || new URL(tab.url()).origin !== new URL(homeUrl).origin) return confirmation;
+    await tab.waitForTimeout(DELIVERY_LOCATION_SETTLE_MS);
+    await matchingLocationLabel(tab).waitFor({ state: "visible", timeout: 1500 });
+    await assertDeliveryZipCodeApplied(tab, zip);
+    return "verified" as const;
+  })().catch(() => confirmation);
+  try {
+    return await Promise.race([confirmation, verification]);
+  } finally {
+    finished = true;
+    await probe?.close().catch(() => undefined);
+  }
 }
 
 async function openDeliveryLocationEditor(page: Page, zipTimeout: number): Promise<Locator> {
@@ -127,19 +172,29 @@ async function isLocatorVisible(locator: Locator, timeout: number): Promise<bool
 }
 
 async function firstVisibleLocator(page: Page, selectors: string[], timeout: number): Promise<Locator | null> {
+  const locators = selectors.map((selector) => page.locator(selector).first());
   const perSelectorTimeout = Math.max(250, Math.min(timeout, 1500));
-  for (const selector of selectors) {
-    const locator = page.locator(selector).first();
-    if (await isLocatorVisible(locator, perSelectorTimeout)) {
-      return locator;
-    }
+  if (locators.length === 1) {
+    return await isLocatorVisible(locators[0], perSelectorTimeout) ? locators[0] : null;
   }
-  return null;
+
+  async function preferredVisibleLocator(): Promise<Locator | null> {
+    const visibility = await Promise.all(locators.map((locator) => locator.isVisible().catch(() => false)));
+    return locators[visibility.indexOf(true)] ?? null;
+  }
+
+  const ready = await preferredVisibleLocator();
+  if (ready) return ready;
+
+  // Wait for any layout within the previous total wait budget.
+  const anyVisible = page.locator(selectors.map((selector) => `${selector}:visible`).join(", ")).first();
+  if (!(await isLocatorVisible(anyVisible, perSelectorTimeout * locators.length))) return null;
+  return (await preferredVisibleLocator()) ?? anyVisible;
 }
 
 async function assertDeliveryZipCodeApplied(page: Page, zip: string): Promise<void> {
   const locationText = await page
-    .locator("#nav-global-location-popover-link, #glow-ingress-block, #nav-global-location-slot")
+    .locator(DELIVERY_LOCATION_LABEL_SELECTOR)
     .first()
     .innerText({ timeout: 5000 })
     .catch(() => "");

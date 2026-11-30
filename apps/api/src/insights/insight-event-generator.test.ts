@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { decorateBestsellerSnapshots, type BestSellerProductInput, type CategoryMonitor } from "@amazon-monitor/shared";
 import type { AmazonBestSellerCollector, CollectedBestSellerPage } from "../category-pipeline.js";
 import { runCategoryCollectionForMonitor } from "../category-pipeline.js";
@@ -65,7 +65,12 @@ describe("generateInsightEvents", () => {
       lastEventDate: "2026-06-18",
       note: null
     });
+    const readCompetitors = vi.spyOn(store, "listCompetitors");
+    const readWatchStates = vi.spyOn(store, "listAsinWatchStates");
     await runCategoryCollectionForMonitor(store, category.id, "2026-06-19", { collector });
+    const eventAsins = expect.arrayContaining(["B0PRICE001", "B0NEW00001", "B0OLD00001", "B0OLD00002"]);
+    expect(readCompetitors).toHaveBeenCalledWith({ orgId: category.orgId, asins: eventAsins });
+    expect(readWatchStates).toHaveBeenCalledWith(category.orgId, eventAsins);
 
     const eventTypes = store.listInsightEvents({ date: "2026-06-19", limit: 100 }).map((event) => event.eventType);
     expect(eventTypes).toEqual(

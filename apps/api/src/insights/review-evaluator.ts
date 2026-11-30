@@ -14,6 +14,12 @@ interface ReviewDecision {
   reason: string;
 }
 
+interface CategoryReviewEvidence {
+  snapshots: BestsellerRankSnapshot[];
+  pricesByAsin: Map<string, ProductPriceHistory | null>;
+  brands?: BrandMatrixSnapshot[];
+}
+
 const successRankThresholdByType: Partial<Record<InsightEvent["eventType"], number>> = {
   NEW_TOP20_ENTRY: 20,
   NEW_TOP50_ENTRY: 50,
@@ -62,8 +68,9 @@ export function evaluateDueInsightEventReviews(store: Store, date: string, optio
   const reviewed: InsightEvent[] = [];
   try {
     store.runInTransaction(() => {
+      const evidenceByCategory = new Map<string, CategoryReviewEvidence>();
       for (const event of claimed) {
-        const decision = evaluateInsightEventReview(store, event, date);
+        const decision = evaluateReview(store, event, date, evidenceByCategory);
         const nextReviewDueDate = scheduleNextReviewDate({
           eventDate: event.eventDate,
           eventType: event.eventType,
@@ -89,6 +96,15 @@ export function evaluateDueInsightEventReviews(store: Store, date: string, optio
 }
 
 export function evaluateInsightEventReview(store: Store, event: InsightEvent, date: string): ReviewDecision {
+  return evaluateReview(store, event, date, new Map());
+}
+
+function evaluateReview(
+  store: Store,
+  event: InsightEvent,
+  date: string,
+  evidenceByCategory: Map<string, CategoryReviewEvidence>
+): ReviewDecision {
   if (!event.categoryId) {
     return {
       result: "UNCLEAR",
@@ -96,8 +112,14 @@ export function evaluateInsightEventReview(store: Store, event: InsightEvent, da
     };
   }
 
-  const snapshots = store.listCategorySnapshots({ orgId: event.orgId, date, categoryId: event.categoryId, limit: 1000 });
-  if (snapshots.length === 0) {
+  const scope = { orgId: event.orgId, date, categoryId: event.categoryId };
+  const key = `${scope.orgId}|${scope.categoryId}`;
+  let evidence = evidenceByCategory.get(key);
+  if (!evidence) {
+    evidence = { snapshots: store.listCategorySnapshots({ ...scope, limit: 1000 }), pricesByAsin: new Map() };
+    evidenceByCategory.set(key, evidence);
+  }
+  if (evidence.snapshots.length === 0) {
     return {
       result: "UNCLEAR",
       reason: buildNote(date, event, { result: "UNCLEAR", reason: "no category snapshot exists for the review date" })
@@ -105,8 +127,12 @@ export function evaluateInsightEventReview(store: Store, event: InsightEvent, da
   }
 
   if (event.asin) {
-    const snapshot = snapshots.find((item) => item.asin === event.asin) ?? null;
-    const price = store.listProductPriceHistory({ orgId: event.orgId, date, categoryId: event.categoryId, asin: event.asin, limit: 1 })[0] ?? null;
+    const snapshot = evidence.snapshots.find((item) => item.asin === event.asin) ?? null;
+    let price = evidence.pricesByAsin.get(event.asin);
+    if (price === undefined) {
+      price = store.listProductPriceHistory({ ...scope, asin: event.asin, limit: 1 })[0] ?? null;
+      evidence.pricesByAsin.set(event.asin, price);
+    }
     const decision = evaluateAsinEvent(event, snapshot, price);
     return {
       result: decision.result,
@@ -115,7 +141,8 @@ export function evaluateInsightEventReview(store: Store, event: InsightEvent, da
   }
 
   if (event.brand) {
-    const brand = store.listBrandMatrix({ orgId: event.orgId, date, categoryId: event.categoryId }).find((item) => item.brand === event.brand) ?? null;
+    evidence.brands ??= store.listBrandMatrix(scope);
+    const brand = evidence.brands.find((item) => item.brand === event.brand) ?? null;
     const decision = evaluateBrandEvent(event, brand);
     return {
       result: decision.result,

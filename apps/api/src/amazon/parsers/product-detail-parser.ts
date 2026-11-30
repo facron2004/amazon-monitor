@@ -34,7 +34,7 @@ export {
   findReviewText
 };
 
-export function extractProductDetailRanks(): {
+interface ProductDetailPayload {
   title: string | null;
   brand: string | null;
   storeUrl: string | null;
@@ -50,26 +50,43 @@ export function extractProductDetailRanks(): {
   bsrCategory: string | null;
   bsrText: string | null;
   bestsellerRanks: ProductRanking[];
-} {
+}
+
+export interface RequiredDetailMetrics {
+  rating: boolean;
+  reviewCount: boolean;
+}
+
+export function extractProductDetailRanks(required: RequiredDetailMetrics): ProductDetailPayload | null;
+export function extractProductDetailRanks(): ProductDetailPayload;
+export function extractProductDetailRanks(required?: RequiredDetailMetrics): ProductDetailPayload | null {
   // Inlined from parser-utils.ts for page.evaluate serialization
   // All helper functions below (couponPatterns, dealPatterns, parsePrice, inferCurrency,
   // parseRating, cleanPromoText, promoMatch, absolutize, etc.) are duplicated inline
   // because this function is serialized by Playwright's page.evaluate().
+  const pageRating = parseRating(findRatingText());
+  const pageReviewCount = parseReviewCount(findReviewCountText());
+  // While polling, skip the full document scan until the missing DOM values are ready.
+  if (required && ((required.rating && pageRating === null) || (required.reviewCount && pageReviewCount === null))) {
+    return null;
+  }
+  const embeddedAverageCustomerReviews = pageRating === null || pageReviewCount === null
+    ? findEmbeddedAverageCustomerReviews()
+    : null;
+  const rating = pageRating ?? embeddedAverageCustomerReviews?.rating ?? null;
+  const reviewCount = pageReviewCount ?? embeddedAverageCustomerReviews?.reviewCount ?? null;
+
   const salesRankElement =
     document.querySelector<HTMLElement>("#SalesRank") ??
     Array.from(document.querySelectorAll<HTMLElement>("li, tr, div")).find((element) =>
       /Best Sellers Rank/i.test(element.innerText ?? "")
     ) ??
     null;
-  const bodyText = document.body?.innerText ?? "";
-  const sourceText = salesRankElement?.innerText || snippetAfter(bodyText, "Best Sellers Rank", 1000);
+  const sourceText = salesRankElement?.innerText || snippetAfter(document.body?.innerText ?? "", "Best Sellers Rank", 1000);
   const rankText = cleanRankText(sourceText);
   const title = findTitleText();
   const priceText = findCurrentPriceText();
   const originalPriceText = findOriginalPriceText();
-  const embeddedAverageCustomerReviews = findEmbeddedAverageCustomerReviews();
-  const rating = parseRating(findRatingText()) ?? embeddedAverageCustomerReviews?.rating ?? null;
-  const reviewCount = parseReviewCount(findReviewCountText()) ?? embeddedAverageCustomerReviews?.reviewCount ?? null;
   const storeUrl = findStoreUrl();
   const brand = findBrandText();
   const iceType = findIceType(title);

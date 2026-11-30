@@ -62,22 +62,20 @@ export function createKeywordSnapshotStore(db: DatabaseSync): KeywordSnapshotSto
 
     getHistoryLowestPrices(asins, orgId) {
       if (!asins.length) return {};
-      const placeholders = asins.map(() => "?").join(",");
+      const requestedAsins = JSON.stringify([...new Set(asins)]);
+      // The price index lets each lookup stop at the first eligible price.
       const rows = db.prepare(
-        `SELECT asin, MIN(current_price) AS low_price
-         FROM amazon_keyword_serp_snapshot
-         WHERE asin IN (${placeholders}) AND current_price IS NOT NULL
-           AND (? IS NULL OR EXISTS (
-             SELECT 1 FROM amazon_keyword_monitor m
-             WHERE m.id = amazon_keyword_serp_snapshot.keyword_id AND m.org_id = ?
-           ))
-         GROUP BY asin`
-      ).all(...asins, orgId ?? null, orgId ?? null) as Array<{ asin: string; low_price: number | null }>;
-      const result: Record<string, number | null> = {};
-      for (const asin of asins) {
-        result[asin] = rows.find((row) => row.asin === asin)?.low_price ?? null;
-      }
-      return result;
+        `SELECT requested.value AS asin, (
+           SELECT s.current_price
+           FROM amazon_keyword_serp_snapshot s
+           WHERE s.asin = requested.value AND s.current_price IS NOT NULL
+             AND (? IS NULL OR s.keyword_id IN (SELECT id FROM amazon_keyword_monitor WHERE org_id = ?))
+           ORDER BY s.current_price
+           LIMIT 1
+         ) AS low_price
+         FROM json_each(?) requested`
+      ).all(orgId ?? null, orgId ?? null, requestedAsins) as Array<{ asin: string; low_price: number | null }>;
+      return Object.fromEntries(rows.map((row) => [row.asin, row.low_price]));
     }
   };
 }
@@ -123,16 +121,35 @@ export function serpKeywordCountsByAsinMarket(
   const pairs = Array.from(uniquePairs.values());
   const valuesSql = pairs.map(() => "(?, ?)").join(", ");
   const params = pairs.flatMap((item) => [item.asin, item.marketplace]);
+  // Seek to the next term of this monitor, or to the first term of the next monitor.
+  // Separate range seeks skip repeated daily appearances of the same monitor and term.
   const rows = db.prepare(
     `WITH target(asin, marketplace) AS (VALUES ${valuesSql})
-     SELECT target.asin, target.marketplace, COUNT(DISTINCT s.keyword) AS keyword_count
-     FROM target
-     LEFT JOIN amazon_keyword_serp_snapshot s
-      ON s.asin = target.asin AND s.marketplace = target.marketplace
-      AND (? IS NULL OR EXISTS (
-        SELECT 1 FROM amazon_keyword_monitor m WHERE m.id = s.keyword_id AND m.org_id = ?
-      ))
-     GROUP BY target.asin, target.marketplace`
+     SELECT t.asin, t.marketplace, (
+       WITH RECURSIVE appearances(keyword_id, keyword) AS (
+         SELECT s.keyword_id, s.keyword FROM amazon_keyword_serp_snapshot s
+         WHERE s.id = (
+           SELECT n.id FROM amazon_keyword_serp_snapshot n INDEXED BY idx_keyword_competitor_lookup
+           WHERE n.asin = t.asin AND n.marketplace = t.marketplace
+           ORDER BY n.keyword_id, n.keyword LIMIT 1
+         )
+         UNION ALL
+         SELECT s.keyword_id, s.keyword FROM appearances a
+         INNER JOIN amazon_keyword_serp_snapshot s ON s.id = COALESCE(
+           (SELECT n.id FROM amazon_keyword_serp_snapshot n INDEXED BY idx_keyword_competitor_lookup
+            WHERE n.asin = t.asin AND n.marketplace = t.marketplace
+              AND n.keyword_id = a.keyword_id AND n.keyword > a.keyword
+            ORDER BY n.keyword LIMIT 1),
+           (SELECT n.id FROM amazon_keyword_serp_snapshot n INDEXED BY idx_keyword_competitor_lookup
+            WHERE n.asin = t.asin AND n.marketplace = t.marketplace AND n.keyword_id > a.keyword_id
+            ORDER BY n.keyword_id, n.keyword LIMIT 1)
+         )
+       )
+       SELECT COUNT(DISTINCT keyword) FROM appearances
+       WHERE (? IS NULL OR keyword_id IN (SELECT id FROM amazon_keyword_monitor WHERE org_id = ?))
+     ) AS keyword_count
+     FROM target t
+     ORDER BY t.asin, t.marketplace`
   ).all(...params, orgId ?? null, orgId ?? null) as Array<{ asin: string; marketplace: string; keyword_count: number }>;
   return new Map(rows.map((row) => [`${row.marketplace}:${row.asin}`, Number(row.keyword_count)]));
 }

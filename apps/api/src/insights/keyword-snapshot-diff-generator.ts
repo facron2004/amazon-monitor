@@ -1,8 +1,9 @@
 import type { InsightEvent, KeywordMonitor, SerpSnapshot } from "@amazon-monitor/shared";
 import type { Store } from "../store.js";
-import type { InsightBuildContext } from "./insight-build-context.js";
+import { loadInsightProductLookups, type InsightBuildContext } from "./insight-build-context.js";
 import {
   buildSnapshotDiffEvents,
+  findExistingSnapshotDiffEvents,
   snapshotDiffEventKey,
   type SnapshotDiffProduct
 } from "./snapshot-diff-events.js";
@@ -15,7 +16,10 @@ export function generateKeywordSnapshotDiffEvents(
   previousSnapshots: SerpSnapshot[]
 ): InsightEvent[] {
   const previousByAsin = new Map(previousSnapshots.map((snapshot) => [snapshot.asin, snapshot]));
-  const competitors = store.listCompetitors({ orgId: keyword.orgId });
+  const comparableSnapshots = snapshots.filter((snapshot) => previousByAsin.has(snapshot.asin));
+  if (comparableSnapshots.length === 0) return [];
+
+  const asins = [...new Set(comparableSnapshots.map((snapshot) => snapshot.asin))];
   const context: InsightBuildContext = {
     date,
     category: null,
@@ -23,31 +27,29 @@ export function generateKeywordSnapshotDiffEvents(
     brandByName: new Map(),
     brandTop100ShareChangeByName: new Map(),
     coreCompetitorRising3DaysByAsin: new Set(),
-    competitorsByAsin: new Map(competitors.map((item) => [item.asin, item])),
-    watchByAsin: new Map(store.listAsinWatchStates(keyword.orgId).map((item) => [item.asin, item]))
+    ...loadInsightProductLookups(store, keyword.orgId, asins)
   };
+  const inputs = comparableSnapshots.flatMap((snapshot) => {
+    const previous = previousByAsin.get(snapshot.asin)!;
+    return buildSnapshotDiffEvents(context, toSnapshotDiffProduct(snapshot), toSnapshotDiffProduct(previous));
+  });
+  const changedAsins = new Set(inputs.flatMap((input) => input.asin ? [input.asin] : []));
+  const matches = findExistingSnapshotDiffEvents(store, keyword.orgId, date, [...changedAsins]);
   const generated = new Map<string, InsightEvent>();
 
-  for (const snapshot of snapshots) {
-    const previous = previousByAsin.get(snapshot.asin);
-    if (!previous) continue;
-    for (const input of buildSnapshotDiffEvents(context, toSnapshotDiffProduct(snapshot), toSnapshotDiffProduct(previous))) {
-      const key = snapshotDiffEventKey(input);
-      if (!key) continue;
-      const existing = store.listInsightEvents({
-        orgId: keyword.orgId,
-        date,
-        asin: input.asin ?? undefined,
-        eventType: input.eventType,
-        limit: 1
-      })[0];
-      if (existing?.categoryId !== null && existing?.categoryId !== undefined) continue;
-      generated.set(key, store.upsertInsightEvent({
-        ...input,
-        id: existing?.id ?? input.id,
-        orgId: keyword.orgId
-      }));
-    }
+  for (const input of inputs) {
+    const key = snapshotDiffEventKey(input);
+    if (!key || !input.asin) continue;
+    // A duplicate input must see a prior write from this run before choosing an existing event.
+    const existing = generated.has(key)
+      ? findExistingSnapshotDiffEvents(store, keyword.orgId, date, [input.asin]).get(key)
+      : matches.get(key);
+    if (existing?.categoryId !== null && existing?.categoryId !== undefined) continue;
+    generated.set(key, store.upsertInsightEvent({
+      ...input,
+      id: existing?.id ?? input.id,
+      orgId: keyword.orgId
+    }));
   }
 
   return [...generated.values()];

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { DatabaseSync, SQLInputValue, StatementSync } from "node:sqlite";
 import type {
   AsinWatchState,
   InsightEvent,
@@ -16,6 +16,7 @@ import type { Store } from "./types.js";
 type InsightEventStoreMethods = Pick<
   Store,
   | "listInsightEvents"
+  | "findSnapshotDiffEventCandidates"
   | "listTopInsights"
   | "listTopInsightFilterOptions"
   | "getInsightEvent"
@@ -191,6 +192,13 @@ function derivedStrategyTagClause(value: string): { clause: string; params: SQLI
 }
 
 export function createInsightEventStore(db: DatabaseSync): InsightEventStoreMethods {
+  let upsertEventStatement: StatementSync | undefined;
+  let findSnapshotDiffCandidatesStatement: StatementSync | undefined;
+  let getEventStatement: StatementSync | undefined;
+  let getScopedEventStatement: StatementSync | undefined;
+  let insertReviewNoteStatement: StatementSync | undefined;
+  const reviewUpdateStatements = new Map<string, StatementSync>();
+
   return {
     listInsightEvents(params = {}) {
       const { sql: where, params: queryParams } = buildWhere(
@@ -227,10 +235,29 @@ export function createInsightEventStore(db: DatabaseSync): InsightEventStoreMeth
       ).map(mapInsightEvent);
     },
 
+    findSnapshotDiffEventCandidates(orgId, date, asins) {
+      if (asins.length === 0) return [];
+      findSnapshotDiffCandidatesStatement ??= db.prepare(
+        `SELECT id, asin, event_type, category_id FROM insight_events
+         WHERE org_id = ? AND event_date = ? AND event_type IN ('RATING_DROP', 'LISTING_CHANGED')
+           AND asin IN (SELECT value FROM json_each(?))
+         ${buildInsightEventOrderBy(undefined)}`
+      );
+      const rows = findSnapshotDiffCandidatesStatement.all(orgId, date, JSON.stringify(asins)) as unknown as
+        Pick<InsightEventRow, "id" | "asin" | "event_type" | "category_id">[];
+      return rows.map((row) => ({
+        id: row.id,
+        eventDate: date,
+        asin: row.asin,
+        eventType: row.event_type,
+        categoryId: row.category_id
+      }));
+    },
+
     getInsightEvent(id, orgId) {
       const row = orgId === undefined
-        ? db.prepare("SELECT * FROM insight_events WHERE id = ?").get(id)
-        : db.prepare("SELECT * FROM insight_events WHERE id = ? AND org_id = ?").get(id, orgId);
+        ? (getEventStatement ??= db.prepare("SELECT * FROM insight_events WHERE id = ?")).get(id)
+        : (getScopedEventStatement ??= db.prepare("SELECT * FROM insight_events WHERE id = ? AND org_id = ?")).get(id, orgId);
       return row ? mapInsightEvent(row as unknown as InsightEventRow) : null;
     },
 
@@ -346,7 +373,7 @@ export function createInsightEventStore(db: DatabaseSync): InsightEventStoreMeth
       const eventId = scopedInsightEventId(event.id, orgId);
       const createdAt = event.createdAt ?? now;
       const updatedAt = event.updatedAt ?? now;
-      db.prepare(
+      upsertEventStatement ??= db.prepare(
         `INSERT INTO insight_events
          (id, org_id, event_date, asin, brand, category_id, keyword_id, event_type, event_level, event_title,
           event_summary, attribution_tags_json, evidence_json, score_total, score_level, score_breakdown_json,
@@ -372,7 +399,8 @@ export function createInsightEventStore(db: DatabaseSync): InsightEventStoreMeth
           assignee = COALESCE(excluded.assignee, insight_events.assignee),
           review_due_date = COALESCE(insight_events.review_due_date, excluded.review_due_date),
           updated_at = excluded.updated_at`
-      ).run(
+      );
+      upsertEventStatement.run(
         eventId,
         orgId,
         event.eventDate,
@@ -545,52 +573,53 @@ export function createInsightEventStore(db: DatabaseSync): InsightEventStoreMeth
       // 把空字符串 / 纯空白归一为 null,避免 COALESCE 把现有 user_note 错刷成 ""。
       // (route 接收的 body.note 是 nullable 但用户可能传空字符串。)
       const normalizedNote = note && note.trim().length > 0 ? note : null;
-      // 守卫用户手动设的状态:如果用户已经把事件标成 WATCHING / FOLLOWED / IGNORED,
-      // 自动复盘不应覆盖他们的决定——但允许在原状态上记录 review_result / review_due_date。
-      const current = this.getInsightEvent(id, orgId);
-      if (!current) {
-        return null;
-      }
-      const userStatus = new Set<InsightEvent["status"]>(["WATCHING", "FOLLOWED", "IGNORED"]);
-      const shouldFlipStatus = !userStatus.has(current.status);
-      const nextStatus: InsightEvent["status"] = shouldFlipStatus
-        ? nextReviewDueDate ? "REVIEW_PENDING" : "REVIEWED"
-        : current.status;
+      const nextStatus = nextReviewDueDate ? "REVIEW_PENDING" : "REVIEWED";
       const scope = updateScope(orgId);
-      withTransaction(db, () => {
-        db.prepare(
+      let statement = reviewUpdateStatements.get(scope.sql);
+      if (!statement) {
+        statement = db.prepare(
           `UPDATE insight_events
-           SET status = ?,
+           SET status = CASE WHEN status IN ('WATCHING', 'FOLLOWED', 'IGNORED') THEN status ELSE ? END,
                review_result = ?,
                review_due_date = COALESCE(?, review_due_date),
                user_note = COALESCE(?, user_note),
                updated_at = ?
-           WHERE id = ?${scope.sql}`
-        ).run(nextStatus, result, nextReviewDueDate, normalizedNote, now, id, ...scope.params);
-        if (normalizedNote) {
-          db.prepare("INSERT INTO insight_event_notes (id, event_id, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(
-            randomUUID(),
-            id,
-            normalizedNote,
-            now,
-            now
+           WHERE id = ?${scope.sql}
+           RETURNING *`
+        );
+        reviewUpdateStatements.set(scope.sql, statement);
+      }
+      let row: InsightEventRow | undefined;
+      withTransaction(db, () => {
+        row = statement.get(
+          nextStatus, result, nextReviewDueDate, normalizedNote, now, id, ...scope.params
+        ) as unknown as InsightEventRow | undefined;
+        if (row && normalizedNote) {
+          insertReviewNoteStatement ??= db.prepare(
+            "INSERT INTO insight_event_notes (id, event_id, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
           );
+          insertReviewNoteStatement.run(randomUUID(), id, normalizedNote, now, now);
         }
       });
-      return this.getInsightEvent(id, orgId);
+      return row ? mapInsightEvent(row) : null;
     },
 
-    listAsinWatchStates(orgId = 1) {
+    listAsinWatchStates(orgId = 1, asins) {
+      if (asins?.length === 0) return [];
+      const { sql: where, params } = buildWhere(
+        { clause: "org_id = ?", param: orgId },
+        asins && { clause: "asin IN (SELECT value FROM json_each(?))", param: JSON.stringify(asins) }
+      );
       return (
         db
           .prepare(
             `SELECT * FROM asin_watch_states
-             WHERE org_id = ?
+             ${where}
              ORDER BY CASE watch_level WHEN 'CORE' THEN 1 WHEN 'POTENTIAL' THEN 2 WHEN 'NORMAL' THEN 3 ELSE 4 END,
               COALESCE(last_event_date, first_watch_date) DESC,
               asin`
           )
-          .all(orgId) as unknown as AsinWatchStateRow[]
+          .all(...params) as unknown as AsinWatchStateRow[]
       ).map(mapAsinWatchState);
     },
 

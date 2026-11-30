@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { mapBsrRankHistory, mapBsrSnapshotQuality, type BsrRankHistoryRow, type BsrSnapshotQualityRow } from "./bsr-mappers.js";
-import { batchPreviousUsableBsrDates, batchScopesWithEarlierHistory } from "./bsr-history-queries.js";
+import { findBsrRankChangeBaselines } from "./bsr-history-queries.js";
 import { buildBsrRankChanges, compareBsrRankChanges, groupBsrHistoryByScope } from "./bsr-rank-changes.js";
 import { mapActionInsight, type ActionInsightRow } from "./competitor-mappers.js";
 import {
@@ -109,37 +109,27 @@ export function createBsrStore(db: DatabaseSync): BsrStoreMethods {
         return [];
       }
 
-      // Batch: find the previous usable date for ALL scopes in one query
-      const previousDateMap = batchPreviousUsableBsrDates(db, filter.date);
-
-      // Batch: for scopes without a previous date, check if any earlier history exists
       const todayGroups = groupBsrHistoryByScope(today);
-      const scopesMissingPrevious = new Set<string>();
-      for (const scopeKey of todayGroups.keys()) {
-        if (!previousDateMap.has(scopeKey)) {
-          scopesMissingPrevious.add(scopeKey);
+      const baselines = findBsrRankChangeBaselines(db, filter.date, Array.from(todayGroups.values(), ([scope]) => scope));
+      const previousDates = new Set<string>();
+      for (const { previousDate } of baselines.values()) {
+        if (previousDate !== null) {
+          previousDates.add(previousDate);
         }
       }
-      const scopesWithEarlierHistory = scopesMissingPrevious.size > 0
-        ? batchScopesWithEarlierHistory(db, filter.date)
-        : new Set<string>();
-
-      // Batch: collect unique previous dates and load all previous-day rows in one query
-      const uniquePreviousDates = [...new Set(previousDateMap.values())];
-      const allPreviousRows = batchListUsableBsrRankHistoryByDates(db, uniquePreviousDates);
+      const allPreviousRows = batchListUsableBsrRankHistoryByDates(db, [...previousDates], filter);
       const previousRowsByScope = groupBsrHistoryByScope(allPreviousRows);
 
       const includeUnchanged = filter.includeUnchanged !== false;
-      const changes = Array.from(todayGroups.values()).flatMap((currentScopeItems) => {
-        const scope = currentScopeItems[0];
-        const scopeKey = [scope.sourceType, scope.sourceId ?? "", scope.category].join("|");
+      const changes = Array.from(todayGroups.entries()).flatMap(([scopeKey, currentScopeItems]) => {
+        const baseline = baselines.get(scopeKey);
+        const previousDate = baseline?.previousDate ?? null;
 
         // If no previous usable date but earlier history exists, the data is not usable
-        if (!previousDateMap.has(scopeKey) && scopesWithEarlierHistory.has(scopeKey)) {
+        if (previousDate === null && baseline?.hasEarlierHistory) {
           return [];
         }
 
-        const previousDate = previousDateMap.get(scopeKey) ?? null;
         const previousScopeRows = previousDate
           ? (previousRowsByScope.get(scopeKey) ?? []).filter((row) => row.snapshotDate === previousDate)
           : [];

@@ -218,6 +218,7 @@ export interface CategorySnapshotStore {
     beforeDate: string,
     orgId?: number,
   ): BestsellerRankSnapshot[];
+  getCategoryThreeDayRisingAsins(categoryId: number, date: string, orgId: number): Set<string>;
   upsertProductMasterFromCategorySnapshots(
     items: BestsellerRankSnapshot[],
   ): void;
@@ -256,6 +257,7 @@ export interface CategorySnapshotStore {
     categoryId: number,
     date: string,
     items: BestsellerRankSnapshot[],
+    previousSnapshots?: readonly BestsellerRankSnapshot[],
   ): void;
   listProductPriceHistory(filter?: {
     orgId?: number;
@@ -357,6 +359,11 @@ export interface BsrStore {
 
 export interface InsightEventStore {
   listInsightEvents(params?: InsightEventListParams): InsightEvent[];
+  findSnapshotDiffEventCandidates(
+    orgId: number,
+    date: string,
+    asins: readonly string[],
+  ): Pick<InsightEvent, "id" | "eventDate" | "asin" | "eventType" | "categoryId">[];
   listTopInsights(
     date: string,
     limit?: number,
@@ -403,7 +410,7 @@ export interface InsightEventStore {
     nextReviewDueDate?: string | null,
     orgId?: number,
   ): InsightEvent | null;
-  listAsinWatchStates(orgId?: number): AsinWatchState[];
+  listAsinWatchStates(orgId?: number, asins?: readonly string[]): AsinWatchState[];
   upsertAsinWatchState(state: AsinWatchStateInput): AsinWatchState;
 }
 
@@ -433,6 +440,7 @@ export interface KeywordSnapshotStore {
 export interface CompetitorStore {
   listCompetitors(filter?: {
     orgId?: number;
+    asins?: readonly string[];
     keywordId?: number;
     keyword?: string;
     sourceType?: CompetitorSourceType;
