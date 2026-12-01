@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-02
+
+### Added
+- **覆盖缺口明细**：类目日报在 partial 采集时追加「覆盖缺口：Missing ranks: 7, 8」（复用共享 `describeRankCoverageGaps`），ok 时不显示；采集不完整时读者能直接看到缺了哪些排名，而不是只看到一个百分比。shared 用例覆盖 ok/partial 两条分支。
+- **类目日报数据质量行**：类目日报「项目概览」新增「数据质量：ok（覆盖 96/100，96%）」——把榜单采集的覆盖数与 ok/partial 分级直接写进报告，避免日报在采集不完整时被误读为市场变化；覆盖数据来自本次快照数与 `crawlTopN`，质量分级沿用 pipeline 既有判定。
+- **品牌集中度日环比**：类目日报的品牌集中度行增加「较昨日 ±pt」（如「Top20：CR3 45%（8 个品牌），较昨日 +8pt」），由当日与前一日榜单快照分别计算 CR3 后求差；没有前一日数据时不显示变化，避免首日噪音。
+
+- **类目日报「品牌集中度」小节**：按 Top20 / Top50 / Top100 计算 CR3（前三大品牌占位比例）与品牌数量，例如「Top20：CR3 45%（8 个品牌）」；无快照时显示「无榜单快照」。高 CR3 = 少数品牌垄断货架，低 CR3 = 格局分散、新品仍有机会。数值由共享 `computeBrandConcentration` 纯函数计算（+2 用例），类目 pipeline 传入榜单快照的 brand/rank。
+
 ## [1.11.0] - 2026-12-02
 
 ### Added

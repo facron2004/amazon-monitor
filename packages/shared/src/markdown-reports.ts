@@ -31,6 +31,7 @@ export function buildCategoryReportMarkdown(input: CategoryReportInput): string 
     "",
     "## 一、类目概览",
     `- 今日榜单 ASIN：${input.snapshots.length}`,
+    ...renderCoverageLine(input.coverage),
     `- 覆盖品牌数：${input.brandMatrix.filter((item) => item.productCountTop100 > 0).length}`,
     `- 榜单异动信号：${input.signals.length}`,
     `- 活动事件：${input.activityEvents?.length ?? 0}`,
@@ -51,7 +52,10 @@ export function buildCategoryReportMarkdown(input: CategoryReportInput): string 
     ...renderCategorySignalLines(activitySignals),
     "",
     "## 七、促销密度",
-    ...renderCategoryPromoDensity(input.promoDensity)
+    ...renderCategoryPromoDensity(input.promoDensity),
+    "",
+    "## 八、品牌集中度",
+    ...renderBrandConcentration(input.brandConcentration)
   ].join("\n");
 }
 
@@ -126,6 +130,33 @@ function renderCategoryPromoDensity(density: CategoryReportInput["promoDensity"]
     `- 限时 Deal：${density.dealCount} 个（${share(density.dealCount)}%）`,
     `- 带徽章：${density.badgeCount} 个（${share(density.badgeCount)}%）`
   ];
+}
+
+/** CR3 per ranking depth: how much of the Top N the three biggest brands own. */
+function renderBrandConcentration(
+  points: CategoryReportInput["brandConcentration"]
+): string[] {
+  if (!points || points.length === 0) {
+    return ["- 无榜单快照"];
+  }
+  return points.map((point) => {
+    if (point.cr3 === null) return `- Top${point.limit}：无品牌数据`;
+    const delta = point.previousCr3 === null || point.previousCr3 === undefined
+      ? ""
+      : `，较昨日 ${point.cr3 - point.previousCr3 >= 0 ? "+" : ""}${point.cr3 - point.previousCr3}pt`;
+    return `- Top${point.limit}：CR3 ${point.cr3}%（${point.brandCount} 个品牌）${delta}`;
+  });
+}
+
+/** One coverage line for the overview: collected vs target and the graded quality. */
+function renderCoverageLine(coverage: CategoryReportInput["coverage"]): string[] {
+  if (!coverage || coverage.target <= 0) return [];
+  const ratio = Math.round((coverage.collected / coverage.target) * 100);
+  const lines = [`- 数据质量：${coverage.quality}（覆盖 ${coverage.collected}/${coverage.target}，${ratio}%）`];
+  if (coverage.quality !== "ok" && coverage.gaps) {
+    lines.push(`- 覆盖缺口：${coverage.gaps}`);
+  }
+  return lines;
 }
 
 function renderChangeList(title: string, changes: DailyChange[]): string {

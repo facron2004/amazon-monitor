@@ -48,6 +48,7 @@ export * from "./review-schedule.js";
 export * from "./review-themes.js";
 export * from "./collect-error-normalize.js";
 export * from "./ads-pressure.js";
+export * from "./brand-concentration.js";
 export * from "./strategy-tags.js";
 export {
   assertAmazonUrl,

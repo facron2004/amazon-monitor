@@ -4,6 +4,7 @@ import {
   buildCategoryActivityEvents,
   buildBrandMatrixSnapshots,
   buildCategoryReportMarkdown,
+  computeBrandConcentration,
   decorateBestsellerSnapshots,
   describeRankCoverageGaps,
   type BestSellerProductInput,
@@ -227,6 +228,14 @@ export async function runCategoryCollectionForMonitor(
         badgeCount: snapshots.filter((snapshot) => Boolean(snapshot.cardBadge)).length
       }
       : null;
+    const brandConcentration = computeBrandConcentration(
+      snapshots.map((snapshot) => ({ brand: snapshot.brand, rank: snapshot.rank }))
+    ).map((point) => {
+      const previousPoint = previous.length > 0
+        ? computeBrandConcentration(previous.map((snapshot) => ({ brand: snapshot.brand, rank: snapshot.rank })), [point.limit])[0]
+        : null;
+      return { ...point, previousCr3: previousPoint?.cr3 ?? null };
+    });
     const report = buildCategoryReportMarkdown({
       date,
       category,
@@ -234,7 +243,16 @@ export async function runCategoryCollectionForMonitor(
       brandMatrix,
       signals,
       activityEvents,
-      promoDensity
+      promoDensity,
+      brandConcentration,
+      coverage: {
+        collected: snapshots.length,
+        target: category.crawlTopN,
+        quality: dataQuality,
+        gaps: dataQuality === "ok"
+          ? null
+          : describeRankCoverageGaps(snapshots.map((snapshot) => snapshot.rank), category.crawlTopN)
+      }
     });
     // Attach what buyers complain about for the tracked competitors currently in the
     // category (plus the comparison with our own reviews); skipped when no VOC exists.

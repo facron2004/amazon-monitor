@@ -191,6 +191,22 @@ export interface CategoryReportInput {
   signals: CategorySignalLog[];
   activityEvents?: CompetitorActivityEvent[];
   promoDensity?: CategoryReportPromoDensity | null;
+  /** Collection coverage of this run (collected vs target Top N). */
+  coverage?: {
+    collected: number;
+    target: number;
+    quality: "ok" | "partial";
+    /** Missing/duplicate rank detail when the collection was partial. */
+    gaps?: string | null;
+  } | null;
+  /** Brand concentration (CR3) per ranking depth, oldest API shape: see brand-concentration.ts. */
+  brandConcentration?: Array<{
+    limit: number;
+    cr3: number | null;
+    brandCount: number;
+    /** Yesterday's CR3 for the same depth, when the previous snapshot exists. */
+    previousCr3?: number | null;
+  }> | null;
 }
 
 export type CategorySnapshotDiffType =

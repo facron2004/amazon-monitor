@@ -112,7 +112,11 @@ describe("Amazon category intelligence business rules", () => {
       brandMatrix,
       signals,
       activityEvents: events,
-      promoDensity: { cardCount: 10, couponCount: 3, dealCount: 2, badgeCount: 4 }
+      promoDensity: { cardCount: 10, couponCount: 3, dealCount: 2, badgeCount: 4 },
+      coverage: { collected: 96, target: 100, quality: "ok" },
+      // Second call exercises the partial branch with gap detail.
+
+      brandConcentration: [{ limit: 20, cr3: 45, brandCount: 8, previousCr3: 37 }]
     });
 
     expect(events.map((event) => event.eventType)).toEqual(expect.arrayContaining(["new_entry_top50", "rank_surge", "price_drop", "coupon_start", "review_growth"]));
@@ -138,6 +142,9 @@ describe("Amazon category intelligence business rules", () => {
     expect(report).toContain("## 七、促销密度");
     expect(report).toContain("带优惠券：3 个（30%）");
     expect(report).toContain("限时 Deal：2 个（20%）");
+    expect(report).toContain("## 八、品牌集中度");
+    expect(report).toContain("Top20：CR3 45%（8 个品牌），较昨日 +8pt");
+    expect(report).toContain("数据质量：ok（覆盖 96/100，96%）");
     expect(report).toContain("活动事件");
     expect(report).toContain("B0NEWICE01");
     expect(report).toContain("reviews grew from 1000 to 1044, up 44");
@@ -397,5 +404,28 @@ describe("Amazon category intelligence business rules", () => {
       )
     ).toBe("bullet");
     expect(inferIceType("Ice Maker Cleaner & Descaler for Countertop Machines")).toBe("unknown");
+  });
+});
+
+describe("category report coverage gaps", () => {
+  const coverage = (quality: "ok" | "partial", gaps: string | null) => ({
+    collected: 90,
+    target: 100,
+    quality,
+    gaps
+  });
+
+  it("adds the gap line only for partial collections", () => {
+    const base = {
+      date: "2026-05-23",
+      category: { name: "Ice Makers", marketplace: "amazon.com", crawlTopN: 100 } as never,
+      snapshots: [],
+      brandMatrix: [],
+      signals: []
+    };
+    expect(buildCategoryReportMarkdown({ ...base, coverage: coverage("ok", null) } as never)).not.toContain("覆盖缺口");
+    expect(buildCategoryReportMarkdown({ ...base, coverage: coverage("partial", "Missing ranks: 7, 8") } as never)).toContain(
+      "覆盖缺口：Missing ranks: 7, 8"
+    );
   });
 });
