@@ -408,6 +408,8 @@ export interface CollectorHealthInput {
   coolingAsinCount: number;
   /** Warning text from the duration trend (detail share >80%), null when fine. */
   detailShareWarning: string | null;
+  /** Browser pool reuse rate in percent (0-100), null before any acquisition. */
+  browserReuseRate?: number | null;
 }
 
 export interface CollectorHealthScore {
@@ -449,11 +451,29 @@ export function collectorHealthScore(input: CollectorHealthInput): CollectorHeal
     score -= 10;
     breakdown.push(`详情页耗时占比偏高（-10）`);
   }
+  if (input.browserReuseRate !== null && input.browserReuseRate !== undefined && input.browserReuseRate < 50) {
+    score -= 5;
+    breakdown.push(`浏览器复用率 ${input.browserReuseRate}%（-5）`);
+  }
 
   const clamped = Math.max(0, Math.min(100, score));
   return {
     score: clamped,
     tone: clamped >= 80 ? "healthy" : clamped >= 60 ? "warning" : "danger",
     breakdown
+  };
+}
+
+/** Critical vs helpful pass mix ("差评 3 次 · 有用 1 次"). */
+export function reviewPassMixSummary(
+  stats: readonly { criticalJobCount: number; helpfulJobCount: number }[]
+): { label: string; title: string } | null {
+  if (stats.length === 0) return null;
+  const critical = stats.reduce((sum, row) => sum + row.criticalJobCount, 0);
+  const helpful = stats.reduce((sum, row) => sum + row.helpfulJobCount, 0);
+  if (critical === 0 && helpful === 0) return null;
+  return {
+    label: `补采构成：差评 ${critical} 次 · 有用 ${helpful} 次`,
+    title: `近 30 天差评补采 ${critical} 次（critical 页），有用评论补采 ${helpful} 次（helpful 页）`
   };
 }

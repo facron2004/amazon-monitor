@@ -88,9 +88,27 @@ export function buildDailyReportMarkdown(input: DailyReportInput): string {
     `- 最高价：${formatNullableMoney(input.priceBand.maxPrice)}`,
     `- 均价：${formatNullableMoney(input.priceBand.averagePrice)}`,
     "",
-    "## 六、采集异常",
+    "",
+    "## 六、竞争强度",
+    ...renderCompetition(input.competition),
+    "## 七、采集异常",
     ...(input.failedKeywords?.length ? input.failedKeywords.map((keyword) => `- ${keyword}`) : ["- 无"])
   ].join("\n");
+}
+
+/** Ads/badges/coupons mix of the keyword's SERP, with the 7-day ads trend. */
+function renderCompetition(competition: DailyReportInput["competition"]): string[] {
+  if (!competition || competition.cardCount <= 0) {
+    return ["- 无 SERP 快照"];
+  }
+  const adsShare = Math.round((competition.sponsoredCount / competition.cardCount) * 100);
+  const delta = competition.previousAdsShare === null ? null : adsShare - competition.previousAdsShare;
+  const trend = delta === null ? "" : `，较前 7 天 ${competition.previousAdsShare}%（${delta >= 0 ? "+" : ""}${delta}pt）`;
+  return [
+    `- 广告位：${competition.sponsoredCount}/${competition.cardCount}（${adsShare}%）${trend}`,
+    `- 带徽章商品：${competition.badgeCount} 个`,
+    `- 带优惠券商品：${competition.couponCount} 个`
+  ];
 }
 
 function renderChangeList(title: string, changes: DailyChange[]): string {

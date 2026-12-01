@@ -42,3 +42,20 @@ export function marketSizeSparklinePoints(points: KeywordMarketSizePoint[], widt
     })
     .join(" ");
 }
+
+/**
+ * One-line competition mix of the newest SERP day: how much of the page is paid
+ * placement, how many listings carry a badge or a coupon.
+ */
+export function keywordCompetitionSummary(
+  points: readonly { cardCount: number; sponsoredCount: number; badgeCount: number; couponCount: number }[]
+): { label: string; title: string } | null {
+  const latest = points[points.length - 1];
+  if (!latest || latest.cardCount <= 0) return null;
+  const adsRate = Math.round((latest.sponsoredCount / latest.cardCount) * 100);
+  return {
+    label: `广告 ${latest.sponsoredCount}/${latest.cardCount}（${adsRate}%）· 徽章 ${latest.badgeCount} · 券 ${latest.couponCount}`,
+    title: `最新一次 SERP：${latest.cardCount} 个结果中 ${latest.sponsoredCount} 个广告位，`
+      + `${latest.badgeCount} 个带徽章（Amazon's Choice/Best Seller 等），${latest.couponCount} 个带优惠券`
+  };
+}

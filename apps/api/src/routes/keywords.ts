@@ -124,7 +124,8 @@ export function registerKeywordRoutes(app: Express, store: Store, options: { col
     const response_: KeywordMarketSizeResponse = {
       keywordId: id,
       points,
-      changeRate: marketSizeChangeRate(points)
+      changeRate: marketSizeChangeRate(points),
+      competition: store.listKeywordCompetition(id, startDate, endDate)
     };
     response.json(response_);
   }));

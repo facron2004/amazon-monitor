@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-02
+
+### Added
+
+- **日报加入竞争强度**：关键词日报新增「竞争强度」小节——当日广告位占比（含与前 7 天对比的百分点）、带徽章/带优惠券商品数；数据来自 SERP 快照聚合（`listKeywordCompetition`），无快照时显示「无 SERP 快照」。报告小节统一由共享 `buildDailyReportMarkdown` 渲染（原有「采集异常」顺延为第七节），用例断言广告占比、`+10pt` 变化与徽章计数。
+- **关键词竞争强度（广告/徽章/优惠券）**：市场容量接口新增 `competition`（逐日卡片数、广告位数、徽章数、优惠券数，来自 SERP 快照的 `is_sponsored`/`card_badge`/`coupon_text`）；关键词详情面板在市场容量旁显示「广告 8/16（50%）· 徽章 3 · 券 2」，悬停说明含义。把已采集字段聚合成可直接读的竞争信号（`listKeywordCompetition` 存储聚合 + 纯函数 `keywordCompetitionSummary`，含存储聚合与 UI 用例）。
+- **补采构成与复用率纳入健康评分**：Review 补采统计新增 helpful 维度（按站点统计 `helpfulJobCount/helpfulReviewCount`），健康面板的 Review 卡片显示「补采构成：差评 N 次 · 有用 M 次」；采集健康评分新增「浏览器复用率 <50% 扣 5 分」项（数据来自浏览器池指标），复用率骤降（浏览器崩溃/反复重启）会直接反映在评分上。纯函数 `reviewPassMixSummary`（+2 用例）与健康评分复用率用例（+2）覆盖。
+
 ## [1.9.0] - 2026-12-02
 
 ### Added

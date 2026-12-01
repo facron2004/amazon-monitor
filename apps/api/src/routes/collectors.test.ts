@@ -355,6 +355,7 @@ describe("collector routes", () => {
 
     const today = new Date().toISOString();
     for (const [index, critical] of [true, false, true].entries()) {
+      const helpful = index === 2;
       store.insertTaskLog({
         orgId: 1,
         taskType: "review_voc_collect",
@@ -370,7 +371,9 @@ describe("collector routes", () => {
         errorMessage: null,
         retryCount: 0,
         criticalPageCount: critical ? 1 : null,
-        criticalReviewCount: critical ? 4 : null
+        criticalReviewCount: critical ? 4 : null,
+        helpfulPageCount: helpful ? 1 : null,
+        helpfulReviewCount: helpful ? 2 : null
       });
     }
     store.insertTaskLog({
@@ -398,7 +401,9 @@ describe("collector routes", () => {
         marketplace: "amazon.com",
         jobCount: 3,
         criticalJobCount: 2,
-        criticalReviewCount: 8
+        criticalReviewCount: 8,
+        helpfulJobCount: 1,
+        helpfulReviewCount: 2
       }),
       expect.objectContaining({ marketplace: "amazon.de", jobCount: 1, criticalJobCount: 0 })
     ]);

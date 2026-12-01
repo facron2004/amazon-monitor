@@ -239,3 +239,30 @@ it("round-trips per-page SERP result headers and replaces them on rerun", () => 
     db.close();
   }
 });
+
+it("aggregates daily ads, badges and coupons for the SERP competition view", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(monitorSchemaSql);
+    db.exec(keywordSchemaSql);
+    db.prepare(`INSERT INTO amazon_keyword_monitor (id, org_id, keyword, marketplace, status)
+      VALUES (1, 1, 'ice makers', 'amazon.com', 1)`).run();
+    const addSnapshot = db.prepare(`INSERT INTO amazon_keyword_serp_snapshot
+      (keyword_id, keyword, marketplace, asin, snapshot_date, is_sponsored, card_badge, coupon_text)
+      VALUES (1, 'ice makers', 'amazon.com', ?, ?, ?, ?, ?)`);
+    addSnapshot.run("B0COMP0001", "2026-11-28", 1, "Amazon's Choice", null);
+    addSnapshot.run("B0COMP0002", "2026-11-28", 0, null, "Save 10%");
+    addSnapshot.run("B0COMP0003", "2026-11-28", 0, null, null);
+    addSnapshot.run("B0COMP0004", "2026-11-29", 1, null, null);
+    addSnapshot.run("B0COMP0005", "2026-11-29", 1, "Best Seller", "Save 5%");
+
+    const store = createKeywordSnapshotStore(db);
+    expect(store.listKeywordCompetition(1, "2026-11-28", "2026-11-29")).toEqual([
+      { date: "2026-11-28", cardCount: 3, sponsoredCount: 1, badgeCount: 1, couponCount: 1 },
+      { date: "2026-11-29", cardCount: 2, sponsoredCount: 2, badgeCount: 1, couponCount: 1 }
+    ]);
+    expect(store.listKeywordCompetition(1, "2026-12-01", "2026-12-02")).toEqual([]);
+  } finally {
+    db.close();
+  }
+});

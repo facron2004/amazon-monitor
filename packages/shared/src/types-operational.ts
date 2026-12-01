@@ -75,12 +75,23 @@ export interface PriceBandSummary {
   averagePrice: NullableNumber;
 }
 
+/** SERP competition mix for the keyword's report day (ads/badges/coupons). */
+export interface DailyReportCompetition {
+  cardCount: number;
+  sponsoredCount: number;
+  badgeCount: number;
+  couponCount: number;
+  /** Ads share from the previous 7 days (percent), null when there is no history. */
+  previousAdsShare: number | null;
+}
+
 export interface DailyReportInput {
   date: string;
   keyword: string;
   analysis: DailyAnalysisResult;
   priceBand: PriceBandSummary;
   failedKeywords?: string[];
+  competition?: DailyReportCompetition | null;
 }
 
 export interface DashboardSummary {
@@ -222,6 +233,9 @@ export interface ReviewCriticalPassStat {
   jobCount: number;
   criticalJobCount: number;
   criticalReviewCount: number;
+  /** Jobs that used the helpful-sorted pass and the reviews it added. */
+  helpfulJobCount: number;
+  helpfulReviewCount: number;
 }
 
 export interface ReviewCriticalPassStatsResponse {

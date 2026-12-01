@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KeywordMarketSizePoint } from "@amazon-monitor/shared";
-import { marketSizeSparklinePoints, marketSizeTrendLabel } from "./marketSizeTrend";
+import { keywordCompetitionSummary, marketSizeSparklinePoints, marketSizeTrendLabel } from "./marketSizeTrend";
 
 function point(date: string, total: number | null): KeywordMarketSizePoint {
   return { date, total, perPage: 16, pages: 1 };
@@ -42,5 +42,21 @@ describe("marketSizeSparklinePoints", () => {
   it("flattens a single point and tolerates empty input", () => {
     expect(marketSizeSparklinePoints([point("2026-11-01", 12000)], 100, 20)).toBe("0,10 100,10");
     expect(marketSizeSparklinePoints([], 100, 20)).toBe("");
+  });
+});
+
+describe("keywordCompetitionSummary", () => {
+  it("summarises ads, badges and coupons for the newest day", () => {
+    const summary = keywordCompetitionSummary([
+      { cardCount: 16, sponsoredCount: 4, badgeCount: 1, couponCount: 0 },
+      { cardCount: 16, sponsoredCount: 8, badgeCount: 3, couponCount: 2 }
+    ]);
+    expect(summary?.label).toBe("广告 8/16（50%）· 徽章 3 · 券 2");
+    expect(summary?.title).toContain("8 个广告位");
+  });
+
+  it("returns null without competition points", () => {
+    expect(keywordCompetitionSummary([])).toBeNull();
+    expect(keywordCompetitionSummary([{ cardCount: 0, sponsoredCount: 0, badgeCount: 0, couponCount: 0 }])).toBeNull();
   });
 });

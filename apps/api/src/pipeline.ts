@@ -160,7 +160,19 @@ export async function runCollectionForKeyword(
       historyLowestPrices
     });
 
+    // Competition mix for the report: today's ads/badges/coupons plus the 7-day
+    // ads share so the report can state whether paid placement is growing.
+    const todayCompetition = store.listKeywordCompetition(keyword.id, date, date)[0] ?? null;
+    const historyStart = shiftIsoDate(date, -7);
+    const historyEnd = shiftIsoDate(date, -1);
+    const historyCompetition = store.listKeywordCompetition(keyword.id, historyStart, historyEnd);
+    const historyCards = historyCompetition.reduce((sum, point) => sum + point.cardCount, 0);
+    const historySponsored = historyCompetition.reduce((sum, point) => sum + point.sponsoredCount, 0);
+    const previousAdsShare = historyCards > 0 ? Math.round((historySponsored / historyCards) * 100) : null;
+    const competition = todayCompetition ? { ...todayCompetition, previousAdsShare } : null;
+
     const report = buildDailyReportMarkdown({
+      competition,
       date,
       keyword: keyword.keyword,
       analysis,
@@ -291,6 +303,10 @@ function buildKeywordBsrRankHistory(keyword: KeywordMonitor, snapshots: SerpSnap
 
 function keywordCollectionConcurrency(): number {
   return intEnv("AMAZON_COLLECT_KEYWORD_CONCURRENCY", 2, 1, 10);
+}
+
+function shiftIsoDate(value: string, days: number): string {
+  return new Date(new Date(`${value}T00:00:00.000Z`).getTime() + days * 86_400_000).toISOString().slice(0, 10);
 }
 
 export { isoDate };

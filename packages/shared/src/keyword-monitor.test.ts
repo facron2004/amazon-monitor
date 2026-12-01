@@ -185,7 +185,8 @@ describe("Amazon keyword monitor business rules", () => {
       keyword: "cordless leaf blower",
       analysis,
       priceBand,
-      failedKeywords: ["battery leaf blower"]
+      failedKeywords: ["battery leaf blower"],
+      competition: { cardCount: 16, sponsoredCount: 8, badgeCount: 3, couponCount: 2, previousAdsShare: 40 }
     });
 
     expect(priceBand.averagePrice).toBe(76.66);
@@ -193,5 +194,9 @@ describe("Amazon keyword monitor business rules", () => {
     expect(report).toContain("明显降价");
     expect(report).toContain("关键词价格带变化");
     expect(report).toContain("battery leaf blower");
+    expect(report).toContain("## 六、竞争强度");
+    expect(report).toContain("广告位：8/16（50%）");
+    expect(report).toContain("+10pt");
+    expect(report).toContain("带徽章商品：3 个");
   });
 });

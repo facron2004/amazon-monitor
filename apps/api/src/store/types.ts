@@ -29,6 +29,7 @@ import type {
   AsinWatchState,
   AsinWatchStateInput,
   KeywordSerpSummary,
+  KeywordCompetitionPoint,
   BestsellerRankSnapshot,
   BrandMatrixSnapshot,
   BsrRankChange,
@@ -457,6 +458,12 @@ export interface KeywordSnapshotStore {
     limit?: number;
     offset?: number;
   }): KeywordSerpSummary[];
+  /** Daily ads/badge/coupon mix of the keyword's SERP snapshots. */
+  listKeywordCompetition(
+    keywordId: number,
+    startDate: string,
+    endDate: string,
+  ): KeywordCompetitionPoint[];
   upsertCompetitorsFromSnapshots(items: SerpSnapshot[], orgId?: number): void;
 }
 

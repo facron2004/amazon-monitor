@@ -276,7 +276,9 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
           `SELECT marketplace,
                   COUNT(*) AS job_count,
                   SUM(CASE WHEN critical_page_count > 0 THEN 1 ELSE 0 END) AS critical_job_count,
-                  SUM(COALESCE(critical_review_count, 0)) AS critical_review_count
+                  SUM(COALESCE(critical_review_count, 0)) AS critical_review_count,
+                  SUM(CASE WHEN helpful_page_count > 0 THEN 1 ELSE 0 END) AS helpful_job_count,
+                  SUM(COALESCE(helpful_review_count, 0)) AS helpful_review_count
            FROM amazon_collect_task_log
            WHERE task_type = 'review_voc_collect' AND start_time >= ?
              AND (? IS NULL OR org_id = ?)
@@ -288,12 +290,16 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
           job_count: number;
           critical_job_count: number;
           critical_review_count: number;
+          helpful_job_count: number;
+          helpful_review_count: number;
         }>;
       return rows.map((row) => ({
         marketplace: row.marketplace,
         jobCount: Number(row.job_count ?? 0),
         criticalJobCount: Number(row.critical_job_count ?? 0),
-        criticalReviewCount: Number(row.critical_review_count ?? 0)
+        criticalReviewCount: Number(row.critical_review_count ?? 0),
+        helpfulJobCount: Number(row.helpful_job_count ?? 0),
+        helpfulReviewCount: Number(row.helpful_review_count ?? 0)
       }));
     },
 

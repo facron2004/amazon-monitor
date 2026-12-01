@@ -43,7 +43,7 @@ const marketSize = computed(() => {
   return { label: parts.join(" · "), title: first.resultText ?? undefined };
 });
 
-const { trendLabel, sparklinePoints, load: loadMarketSize } = useKeywordMarketSize();
+const { trendLabel, competitionLabel, sparklinePoints, load: loadMarketSize } = useKeywordMarketSize();
 
 watch(
   () => [props.selectedKeyword?.id ?? null, props.topSnapshots[0]?.snapshotDate ?? null] as const,
@@ -73,6 +73,7 @@ onBeforeUnmount(() => {
       <span>{{ topSnapshots.length }} 个商品</span>
       <span v-if="marketSize" class="panel-head-market" :title="marketSize.title">{{ marketSize.label }}</span>
       <span v-if="trendLabel" class="panel-head-market">{{ trendLabel }}</span>
+      <span v-if="competitionLabel" class="panel-head-market" :title="competitionLabel.title">{{ competitionLabel.label }}</span>
       <svg
         v-if="sparklinePoints"
         class="market-size-spark"

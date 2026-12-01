@@ -124,12 +124,23 @@ export interface KeywordMarketSizePoint {
   pages: number;
 }
 
+/** One day of SERP competition mix (ads, badges, coupons) for a keyword. */
+export interface KeywordCompetitionPoint {
+  date: string;
+  cardCount: number;
+  sponsoredCount: number;
+  badgeCount: number;
+  couponCount: number;
+}
+
 export interface KeywordMarketSizeResponse {
   keywordId: number;
   /** Oldest → newest. */
   points: KeywordMarketSizePoint[];
   /** Relative change between the first and last known totals; null when not computable. */
   changeRate: NullableNumber;
+  /** Oldest → newest; empty when no snapshots carry competition fields. */
+  competition: KeywordCompetitionPoint[];
 }
 
 export interface BestSellerProductInput {

@@ -15,11 +15,12 @@ import {
   collectorTypeLabel,
   formatElapsedMs,
   reviewCriticalPassTotals,
+  reviewPassMixSummary,
   workerDisplay
 } from "../../utils/collector-display";
 
 const store = useCollectorsStore();
-const { freshness, queueStats, workerStatus, failedJobs, loadedAt, reviewCriticalStats, failureSummary, failureDays, detailRetries, durationTrend } = storeToRefs(store);
+const { freshness, queueStats, workerStatus, failedJobs, loadedAt, reviewCriticalStats, failureSummary, failureDays, detailRetries, durationTrend, browserPoolStats } = storeToRefs(store);
 
 const worker = computed(() => workerDisplay(workerStatus.value));
 const activeQueueCount = computed(() =>
@@ -27,6 +28,7 @@ const activeQueueCount = computed(() =>
 );
 const completedCount = computed(() => queueStats.value?.completedRecentCount ?? 0);
 const reviewTotals = computed(() => reviewCriticalPassTotals(reviewCriticalStats.value));
+const passMix = computed(() => reviewPassMixSummary(reviewCriticalStats.value));
 const detailShareWarning = computed(() => collectorDetailShareWarning(durationTrend.value));
 const failureRatePercent = computed(() => {
   const rows = failureSummary.value?.byType ?? [];
@@ -40,11 +42,18 @@ const coolingAsinCount = computed(() =>
     return new Date(state.nextRetryAt).getTime() > Date.now();
   }).length
 );
+const browserReuseRate = computed(() => {
+  const stats = browserPoolStats.value;
+  if (!stats) return null;
+  const total = stats.launches + stats.reuses;
+  return total > 0 ? Math.round((stats.reuses / total) * 100) : null;
+});
 const healthScore = computed(() => collectorHealthScore({
   failureRate: failureRatePercent.value,
   criticalTriggerRate: reviewTotals.value?.rate ?? null,
   coolingAsinCount: coolingAsinCount.value,
-  detailShareWarning: detailShareWarning.value
+  detailShareWarning: detailShareWarning.value,
+  browserReuseRate: browserReuseRate.value
 }));
 const healthTone = computed(() => `is-${healthScore.value.tone}`);
 const healthLabel = computed(() => ({ healthy: "良好", warning: "注意", danger: "风险" })[healthScore.value.tone]);
@@ -102,6 +111,7 @@ const oldestWait = computed(() =>
         <span>Review 差评补采</span>
         <strong>{{ reviewTotals ? `${reviewTotals.criticalJobs}/${reviewTotals.jobs}` : "—" }}</strong>
         <small>{{ reviewTotals ? `近 30 天触发 ${reviewTotals.rate}% · 补回 ${reviewTotals.criticalReviews} 条` : "近 30 天暂无 Review 采集" }}</small>
+        <small v-if="passMix" :title="passMix.title">{{ passMix.label }}</small>
       </div>
     </article>
   </div>

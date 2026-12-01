@@ -29,6 +29,7 @@ type KeywordSnapshotStoreMethods = Pick<
   | "getHistoryLowestPrices"
   | "replaceKeywordSerpSummaries"
   | "listKeywordSerpSummaries"
+  | "listKeywordCompetition"
 >;
 
 export function createKeywordSnapshotStore(db: DatabaseSync): KeywordSnapshotStoreMethods {
@@ -142,6 +143,35 @@ export function createKeywordSnapshotStore(db: DatabaseSync): KeywordSnapshotSto
         resultsPerPage: row.results_per_page,
         resultText: row.result_text,
         createdAt: row.created_at
+      }));
+    },
+
+    listKeywordCompetition(keywordId, startDate, endDate) {
+      const rows = db
+        .prepare(
+          `SELECT snapshot_date AS day,
+                  COUNT(*) AS card_count,
+                  SUM(CASE WHEN is_sponsored = 1 THEN 1 ELSE 0 END) AS sponsored_count,
+                  SUM(CASE WHEN card_badge IS NOT NULL AND card_badge <> '' THEN 1 ELSE 0 END) AS badge_count,
+                  SUM(CASE WHEN coupon_text IS NOT NULL AND coupon_text <> '' THEN 1 ELSE 0 END) AS coupon_count
+           FROM amazon_keyword_serp_snapshot
+           WHERE keyword_id = ? AND snapshot_date >= ? AND snapshot_date <= ?
+           GROUP BY snapshot_date
+           ORDER BY snapshot_date ASC`
+        )
+        .all(keywordId, startDate, endDate) as unknown as Array<{
+          day: string;
+          card_count: number;
+          sponsored_count: number;
+          badge_count: number;
+          coupon_count: number;
+        }>;
+      return rows.map((row) => ({
+        date: row.day,
+        cardCount: Number(row.card_count ?? 0),
+        sponsoredCount: Number(row.sponsored_count ?? 0),
+        badgeCount: Number(row.badge_count ?? 0),
+        couponCount: Number(row.coupon_count ?? 0)
       }));
     },
 

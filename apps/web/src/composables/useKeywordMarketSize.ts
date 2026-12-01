@@ -1,7 +1,7 @@
 import { computed, ref } from "vue";
-import type { KeywordMarketSizePoint } from "@amazon-monitor/shared";
+import type { KeywordCompetitionPoint, KeywordMarketSizePoint } from "@amazon-monitor/shared";
 import { keywordApi } from "../api-keywords";
-import { marketSizeSparklinePoints, marketSizeTrendLabel } from "../utils/marketSizeTrend";
+import { keywordCompetitionSummary, marketSizeSparklinePoints, marketSizeTrendLabel } from "../utils/marketSizeTrend";
 
 /**
  * Market-size trend for the selected keyword. Amazon prints the total result
@@ -10,6 +10,7 @@ import { marketSizeSparklinePoints, marketSizeTrendLabel } from "../utils/market
  */
 export function useKeywordMarketSize() {
   const points = ref<KeywordMarketSizePoint[]>([]);
+  const competition = ref<KeywordCompetitionPoint[]>([]);
   const loading = ref(false);
   const error = ref("");
   let latestRequest = 0;
@@ -17,6 +18,7 @@ export function useKeywordMarketSize() {
   async function load(keywordId: number | null, date: string, days = 30): Promise<void> {
     if (!keywordId) {
       points.value = [];
+      competition.value = [];
       error.value = "";
       return;
     }
@@ -27,9 +29,11 @@ export function useKeywordMarketSize() {
       const response = await keywordApi.marketSize(keywordId, date, days);
       if (request !== latestRequest) return;
       points.value = response.points;
+      competition.value = response.competition ?? [];
     } catch (caught) {
       if (request !== latestRequest) return;
       points.value = [];
+      competition.value = [];
       error.value = caught instanceof Error ? caught.message : String(caught);
     } finally {
       if (request === latestRequest) {
@@ -39,11 +43,12 @@ export function useKeywordMarketSize() {
   }
 
   const trendLabel = computed(() => marketSizeTrendLabel(points.value));
+  const competitionLabel = computed(() => keywordCompetitionSummary(competition.value));
   const sparklinePoints = computed(() => marketSizeSparklinePoints(points.value, 64, 18));
   const latestTotal = computed(() => {
     const known = points.value.filter((point) => typeof point.total === "number");
     return known.length ? known[known.length - 1].total ?? null : null;
   });
 
-  return { points, loading, error, load, trendLabel, sparklinePoints, latestTotal };
+  return { points, competition, loading, error, load, trendLabel, competitionLabel, sparklinePoints, latestTotal };
 }

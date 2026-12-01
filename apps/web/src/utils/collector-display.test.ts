@@ -9,6 +9,7 @@ import {
   collectFailureTrendLabel,
   matchCollectorLog,
   reviewCriticalPassSummary,
+  reviewPassMixSummary,
   reviewCriticalPassTotals,
   reviewVocEvidence,
   reviewVocRetryable,
@@ -254,5 +255,46 @@ describe("collectorHealthScore", () => {
     });
     expect(result.score).toBe(25);
     expect(result.tone).toBe("danger");
+  });
+});
+
+describe("reviewPassMixSummary", () => {
+  it("splits critical and helpful passes", () => {
+    const mix = reviewPassMixSummary([
+      { criticalJobCount: 3, helpfulJobCount: 1 },
+      { criticalJobCount: 0, helpfulJobCount: 2 }
+    ]);
+    expect(mix?.label).toBe("补采构成：差评 3 次 · 有用 3 次");
+    expect(mix?.title).toContain("critical 页");
+  });
+
+  it("returns nothing without any pass", () => {
+    expect(reviewPassMixSummary([])).toBeNull();
+    expect(reviewPassMixSummary([{ criticalJobCount: 0, helpfulJobCount: 0 }])).toBeNull();
+  });
+});
+
+describe("collectorHealthScore with browser reuse", () => {
+  it("penalises a low browser reuse rate", () => {
+    const result = collectorHealthScore({
+      failureRate: 0,
+      criticalTriggerRate: 0,
+      coolingAsinCount: 0,
+      detailShareWarning: null,
+      browserReuseRate: 20
+    });
+    expect(result.score).toBe(95);
+    expect(result.breakdown).toContain("浏览器复用率 20%（-5）");
+  });
+
+  it("ignores a healthy reuse rate", () => {
+    const result = collectorHealthScore({
+      failureRate: 0,
+      criticalTriggerRate: 0,
+      coolingAsinCount: 0,
+      detailShareWarning: null,
+      browserReuseRate: 80
+    });
+    expect(result).toEqual({ score: 100, tone: "healthy", breakdown: [] });
   });
 });
