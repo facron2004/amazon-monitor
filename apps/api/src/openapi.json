@@ -5946,6 +5946,36 @@
         }
       }
     },
+    "/collectors/failure-summary": {
+      "get": {
+        "summary": "Recent collection failures grouped by task type and error message",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 90, "default": 7 }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Failure counts per task type and the most repeated errors" }
+        }
+      }
+    },
+    "/collectors/review-critical-stats": {
+      "get": {
+        "summary": "Review collection quality: critical-pass trigger rate by marketplace",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 90, "default": 30 }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Per-marketplace review job counts and critical-pass statistics" }
+        }
+      }
+    },
     "/collectors/detail-retries": {
       "get": {
         "summary": "List detail-page retry memory (cooling-down ASINs)",

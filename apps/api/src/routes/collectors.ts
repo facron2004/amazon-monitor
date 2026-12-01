@@ -128,6 +128,24 @@ export function registerCollectorRoutes(
     response.status(204).end();
   });
 
+  // Recent failures grouped by task type, plus the most repeated error messages.
+  app.get("/api/collectors/failure-summary", (request, response) => {
+    const context = requireSessionContext(request);
+    const days = Math.min(90, Math.max(1, Math.floor(optionalNumber(request.query.days) ?? 7)));
+    const summary = store.getCollectFailureSummary(days, context.organization.id);
+    response.json({ days, byType: summary.byType, topErrors: summary.topErrors, daily: summary.daily });
+  });
+
+  // Review collection quality: per-marketplace trigger rate of the critical pass.
+  app.get("/api/collectors/review-critical-stats", (request, response) => {
+    const context = requireSessionContext(request);
+    const days = Math.min(90, Math.max(1, Math.floor(optionalNumber(request.query.days) ?? 30)));
+    response.json({
+      days,
+      stats: store.getReviewCriticalPassStats(days, context.organization.id)
+    });
+  });
+
   app.get("/api/collectors/detail-retries", (request, response) => {
     const context = requireSessionContext(request);
     const limit = Math.min(100, Math.max(1, Math.floor(optionalNumber(request.query.limit) ?? 20)));

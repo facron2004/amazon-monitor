@@ -1,6 +1,8 @@
 import type {
   CollectDurationTrendResponse,
   CollectJob,
+  ReviewCriticalPassStatsResponse,
+  CollectFailureSummaryResponse,
   CollectTaskLog,
   CollectTaskLogListResponse,
   CollectionFreshness,
@@ -32,6 +34,10 @@ export const collectApi = {
     request<CollectTaskLogListResponse>(`/collectors/logs/page?limit=${limit}&offset=${offset}`),
   fetchFreshness: () => request<CollectionFreshness[]>("/collectors/freshness"),
   fetchQueueStats: () => request<QueueStats>("/collectors/queue-stats"),
+  failureSummary: (days = 7) =>
+    request<CollectFailureSummaryResponse>(`/collectors/failure-summary?days=${days}`),
+  reviewCriticalStats: (days = 30) =>
+    request<ReviewCriticalPassStatsResponse>(`/collectors/review-critical-stats?days=${days}`),
   durationTrend: (days = 7) => request<CollectDurationTrendResponse>(`/collectors/duration-trend?days=${days}`),
   releaseDetailRetry: (asin: string, marketplace: string) =>
     request<void>(`/collectors/detail-retries/${encodeURIComponent(asin)}?marketplace=${encodeURIComponent(marketplace)}`, {

@@ -5,11 +5,17 @@ import { ElPagination } from "element-plus";
 import { useCollectorsStore } from "../../stores/collectors";
 import { formatLocalDateTime, statusText } from "../../utils/formatters";
 import { cleanCollectorError } from "../../utils/collector-error-display";
-import { collectorDetailShareWarning, collectorTaskTypeLabels, collectorTrendSummary, isReviewVocLog } from "../../utils/collector-display";
+import {
+  collectorDetailShareWarning,
+  collectorTaskTypeLabels,
+  collectorTrendSummary,
+  isReviewVocLog,
+  reviewCriticalPassSummary
+} from "../../utils/collector-display";
 import type { CollectTaskLog } from "@amazon-monitor/shared";
 
 const store = useCollectorsStore();
-const { logs, logsTotal, logsLimit, logsCurrentPage, loading, logsLoading, loadedAt, error, durationTrend } = storeToRefs(store);
+const { logs, logsTotal, logsLimit, logsCurrentPage, loading, logsLoading, loadedAt, error, durationTrend, reviewCriticalStats } = storeToRefs(store);
 
 function logTypeLabel(taskType: string): string {
   if (taskType === "keyword_collect") return collectorTaskTypeLabels.keyword;
@@ -37,11 +43,15 @@ function logPhaseTitle(log: CollectTaskLog): string | undefined {
   if (typeof log.detailMs === "number") parts.push(`详情 ${formatMs(log.detailMs)}`);
   if (typeof log.cardCount === "number") parts.push(`${log.cardCount} 张卡片`);
   if (typeof log.detailCount === "number") parts.push(`${log.detailCount} 个详情页`);
+  if (typeof log.criticalPageCount === "number" && log.criticalPageCount > 0) {
+    parts.push(`差评补采 ${log.criticalPageCount} 页 / ${log.criticalReviewCount ?? 0} 条`);
+  }
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
 const trendSummary = computed(() => collectorTrendSummary(durationTrend.value));
 const detailShareWarning = computed(() => collectorDetailShareWarning(durationTrend.value));
+const reviewStatsSummary = computed(() => reviewCriticalPassSummary(reviewCriticalStats.value));
 
 onMounted(() => {
   void store.loadDurationTrend();
@@ -63,6 +73,7 @@ const logEmptyMessage = computed(() => {
       </div>
       <span v-if="trendSummary" class="collector-trend-summary" :title="trendSummary.title">{{ trendSummary.label }}</span>
       <span v-if="detailShareWarning" class="collector-trend-summary is-warning">{{ detailShareWarning }}</span>
+      <span v-if="reviewStatsSummary" class="collector-trend-summary" :title="reviewStatsSummary.title">{{ reviewStatsSummary.label }}</span>
       <span>第 {{ logsCurrentPage }} 页 · 共 {{ logsTotal }} 条执行明细</span>
     </header>
     <div v-if="logs.length" class="table-wrap collector-table-wrap">

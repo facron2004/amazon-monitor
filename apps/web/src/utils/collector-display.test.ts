@@ -3,7 +3,11 @@ import type { CategoryMonitor, CollectJob, CollectTaskLog, KeywordMonitor, Owned
 import {
   collectorDetailShareWarning,
   collectorTrendSummary,
+  collectorTypeLabel,
+  collectFailureTrendLabel,
   matchCollectorLog,
+  reviewCriticalPassSummary,
+  reviewCriticalPassTotals,
   reviewVocEvidence,
   reviewVocRetryable,
   type CollectorCatalog
@@ -145,5 +149,59 @@ describe("collectorDetailShareWarning", () => {
         point("2026-12-03", 1_000, 20_000)
       ])
     ).toBeNull();
+  });
+});
+
+describe("reviewCriticalPassSummary", () => {
+  it("summarises trigger rate and recovered samples", () => {
+    const summary = reviewCriticalPassSummary([
+      { jobCount: 3, criticalJobCount: 2, criticalReviewCount: 8 },
+      { jobCount: 1, criticalJobCount: 0, criticalReviewCount: 0 }
+    ]);
+    expect(summary?.label).toBe("Review 采集 4 次 · 差评补采 2 次（50%）");
+    expect(summary?.title).toContain("补回 8 条差评样本");
+  });
+
+  it("returns nothing without any review jobs", () => {
+    expect(reviewCriticalPassSummary([])).toBeNull();
+    expect(reviewCriticalPassSummary([{ jobCount: 0, criticalJobCount: 0, criticalReviewCount: 0 }])).toBeNull();
+  });
+});
+
+describe("reviewCriticalPassTotals", () => {
+  it("sums jobs and computes the trigger rate", () => {
+    expect(reviewCriticalPassTotals([
+      { jobCount: 2, criticalJobCount: 1, criticalReviewCount: 3 },
+      { jobCount: 2, criticalJobCount: 2, criticalReviewCount: 5 }
+    ])).toEqual({ jobs: 4, criticalJobs: 3, criticalReviews: 8, rate: 75 });
+  });
+
+  it("returns null without jobs", () => {
+    expect(reviewCriticalPassTotals([])).toBeNull();
+  });
+});
+
+describe("collectorTypeLabel", () => {
+  it("maps log task types to readable labels", () => {
+    expect(collectorTypeLabel("keyword_collect")).toBe("关键词");
+    expect(collectorTypeLabel("category_collect")).toBe("类目榜单");
+    expect(collectorTypeLabel("unknown_task")).toBe("unknown_task");
+  });
+});
+
+describe("collectFailureTrendLabel", () => {
+  it("renders the per-day failure counts and peak day", () => {
+    const trend = collectFailureTrendLabel([
+      { date: "2026-11-30", failedJobs: 0 },
+      { date: "2026-12-01", failedJobs: 3 },
+      { date: "2026-12-02", failedJobs: 1 }
+    ]);
+    expect(trend?.label).toBe("失败趋势 0 · 3 · 1");
+    expect(trend?.title).toContain("峰值 3（12-01）");
+  });
+
+  it("handles a quiet week and empty data", () => {
+    expect(collectFailureTrendLabel([{ date: "2026-12-02", failedJobs: 0 }])?.title).toContain("近 7 天没有失败");
+    expect(collectFailureTrendLabel([])).toBeNull();
   });
 });

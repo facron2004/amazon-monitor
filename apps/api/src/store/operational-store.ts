@@ -7,6 +7,7 @@ import {
   type ChangeRow,
   type TaskLogRow
 } from "./operational-mappers.js";
+import { normalizeCollectErrorForGrouping } from "@amazon-monitor/shared";
 import { isoDateOffset } from "./date-utils.js";
 import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
@@ -24,6 +25,8 @@ type OperationalStoreMethods = Pick<
   | "listTaskLogs"
   | "countTaskLogs"
   | "getCollectDurationTrend"
+  | "getReviewCriticalPassStats"
+  | "getCollectFailureSummary"
   | "saveDailyReport"
   | "getDailyReport"
 >;
@@ -145,8 +148,8 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
         .prepare(
           `INSERT INTO amazon_collect_task_log
            (org_id, task_type, keyword_id, keyword, marketplace, status, start_time, end_time, page_count, success_count, fail_count, error_message, retry_count,
-            list_ms, detail_ms, card_count, detail_count)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            list_ms, detail_ms, card_count, detail_count, critical_page_count, critical_review_count)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           input.orgId ?? 1,
@@ -165,7 +168,9 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
           input.listMs ?? null,
           input.detailMs ?? null,
           input.cardCount ?? null,
-          input.detailCount ?? null
+          input.detailCount ?? null,
+          input.criticalPageCount ?? null,
+          input.criticalReviewCount ?? null
         );
       return mapTaskLog(
         db.prepare("SELECT * FROM amazon_collect_task_log WHERE id = ?").get(Number(result.lastInsertRowid)) as unknown as TaskLogRow
@@ -179,6 +184,114 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
         ? db.prepare("SELECT * FROM amazon_collect_task_log ORDER BY id DESC LIMIT ? OFFSET ?").all(clamped, off)
         : db.prepare("SELECT * FROM amazon_collect_task_log WHERE org_id = ? ORDER BY id DESC LIMIT ? OFFSET ?").all(orgId, clamped, off);
       return (rows as unknown as TaskLogRow[]).map(mapTaskLog);
+    },
+
+    getCollectFailureSummary(days, orgId) {
+      const clampedDays = Math.min(90, Math.max(1, Math.floor(days)));
+      const startDate = isoDateOffset(nowIso().slice(0, 10), -(clampedDays - 1));
+      const byType = db
+        .prepare(
+          `SELECT task_type,
+                  COUNT(*) AS total_jobs,
+                  SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_jobs
+           FROM amazon_collect_task_log
+           WHERE start_time >= ? AND (? IS NULL OR org_id = ?)
+           GROUP BY task_type
+           ORDER BY failed_jobs DESC, total_jobs DESC`
+        )
+        .all(startDate, orgId ?? null, orgId ?? null) as unknown as Array<{
+          task_type: string;
+          total_jobs: number;
+          failed_jobs: number;
+        }>;
+      // Group in JS after normalising: the same failure differs only by ASIN/URL/
+      // timestamp per run, so exact SQL grouping would fragment every occurrence.
+      const failedRows = db
+        .prepare(
+          `SELECT task_type, error_message
+           FROM amazon_collect_task_log
+           WHERE status = 'failed' AND start_time >= ? AND error_message IS NOT NULL AND error_message <> ''
+             AND (? IS NULL OR org_id = ?)
+           ORDER BY id DESC
+           LIMIT 1000`
+        )
+        .all(startDate, orgId ?? null, orgId ?? null) as unknown as Array<{
+          task_type: string;
+          error_message: string;
+        }>;
+      const grouped = new Map<string, { taskType: string; message: string; count: number }>();
+      for (const row of failedRows) {
+        const message = normalizeCollectErrorForGrouping(row.error_message);
+        if (message.length === 0) continue;
+        const key = `${row.task_type}|${message}`;
+        const existing = grouped.get(key);
+        if (existing) {
+          existing.count += 1;
+        } else {
+          grouped.set(key, { taskType: row.task_type, message, count: 1 });
+        }
+      }
+      const dailyRows = db
+        .prepare(
+          `SELECT substr(start_time, 1, 10) AS day,
+                  COUNT(*) AS total_jobs,
+                  SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_jobs
+           FROM amazon_collect_task_log
+           WHERE start_time >= ? AND (? IS NULL OR org_id = ?)
+           GROUP BY day
+           ORDER BY day ASC`
+        )
+        .all(startDate, orgId ?? null, orgId ?? null) as unknown as Array<{
+          day: string;
+          total_jobs: number;
+          failed_jobs: number;
+        }>;
+      const daily = dailyRows.map((row) => ({
+        date: row.day,
+        totalJobs: Number(row.total_jobs ?? 0),
+        failedJobs: Number(row.failed_jobs ?? 0)
+      }));
+      const topErrors = [...grouped.values()]
+        .sort((left, right) => right.count - left.count || left.taskType.localeCompare(right.taskType))
+        .slice(0, 8);
+      return {
+        byType: byType.map((row) => ({
+          taskType: row.task_type,
+          totalJobs: Number(row.total_jobs ?? 0),
+          failedJobs: Number(row.failed_jobs ?? 0)
+        })),
+        topErrors,
+        daily
+      };
+    },
+
+    getReviewCriticalPassStats(days, orgId) {
+      const clampedDays = Math.min(90, Math.max(1, Math.floor(days)));
+      const startDate = isoDateOffset(nowIso().slice(0, 10), -(clampedDays - 1));
+      const rows = db
+        .prepare(
+          `SELECT marketplace,
+                  COUNT(*) AS job_count,
+                  SUM(CASE WHEN critical_page_count > 0 THEN 1 ELSE 0 END) AS critical_job_count,
+                  SUM(COALESCE(critical_review_count, 0)) AS critical_review_count
+           FROM amazon_collect_task_log
+           WHERE task_type = 'review_voc_collect' AND start_time >= ?
+             AND (? IS NULL OR org_id = ?)
+           GROUP BY marketplace
+           ORDER BY job_count DESC`
+        )
+        .all(startDate, orgId ?? null, orgId ?? null) as unknown as Array<{
+          marketplace: string | null;
+          job_count: number;
+          critical_job_count: number;
+          critical_review_count: number;
+        }>;
+      return rows.map((row) => ({
+        marketplace: row.marketplace,
+        jobCount: Number(row.job_count ?? 0),
+        criticalJobCount: Number(row.critical_job_count ?? 0),
+        criticalReviewCount: Number(row.critical_review_count ?? 0)
+      }));
     },
 
     getCollectDurationTrend(days, orgId) {

@@ -345,4 +345,124 @@ describe("collector routes", () => {
 
     db.close();
   });
+
+  it("aggregates the critical-pass trigger rate by marketplace", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const today = new Date().toISOString();
+    for (const [index, critical] of [true, false, true].entries()) {
+      store.insertTaskLog({
+        orgId: 1,
+        taskType: "review_voc_collect",
+        keywordId: null,
+        keyword: `SKU-${index}`,
+        marketplace: "amazon.com",
+        status: "success",
+        startTime: today,
+        endTime: today,
+        pageCount: critical ? 2 : 1,
+        successCount: 5,
+        failCount: 0,
+        errorMessage: null,
+        retryCount: 0,
+        criticalPageCount: critical ? 1 : null,
+        criticalReviewCount: critical ? 4 : null
+      });
+    }
+    store.insertTaskLog({
+      orgId: 1,
+      taskType: "review_voc_collect",
+      keywordId: null,
+      keyword: "SKU-de",
+      marketplace: "amazon.de",
+      status: "success",
+      startTime: today,
+      endTime: today,
+      pageCount: 1,
+      successCount: 3,
+      failCount: 0,
+      errorMessage: null,
+      retryCount: 0,
+      criticalPageCount: null,
+      criticalReviewCount: null
+    });
+
+    const response = await api.get("/api/collectors/review-critical-stats?days=30").expect(200);
+    expect(response.body.days).toBe(30);
+    expect(response.body.stats).toEqual([
+      expect.objectContaining({
+        marketplace: "amazon.com",
+        jobCount: 3,
+        criticalJobCount: 2,
+        criticalReviewCount: 8
+      }),
+      expect.objectContaining({ marketplace: "amazon.de", jobCount: 1, criticalJobCount: 0 })
+    ]);
+
+    db.close();
+  });
+
+  it("summarises recent failures by task type and error message", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const now = new Date().toISOString();
+    const log = (overrides: Record<string, unknown>) => store.insertTaskLog({
+      orgId: 1,
+      taskType: "keyword_collect",
+      keywordId: null,
+      keyword: "ice maker",
+      marketplace: "amazon.com",
+      status: "success",
+      startTime: now,
+      endTime: now,
+      pageCount: 1,
+      successCount: 16,
+      failCount: 0,
+      errorMessage: null,
+      retryCount: 0,
+      ...overrides
+    } as Parameters<typeof store.insertTaskLog>[0]);
+    log({});
+    log({ status: "failed", failCount: 1, errorMessage: "Amazon blocked search collection" });
+    log({ status: "failed", failCount: 1, errorMessage: "Amazon blocked search collection" });
+    log({ taskType: "category_collect", keyword: "Ice Makers", status: "failed", failCount: 1, errorMessage: "Best Sellers count below Top N" });
+    // Only the ASIN differs: the summary must group these into one bucket.
+    log({ status: "failed", failCount: 1, errorMessage: "Detail rank collection failed for ASIN B0ABC12345" });
+    log({ status: "failed", failCount: 1, errorMessage: "Detail rank collection failed for ASIN B0XYZ98765" });
+
+    const response = await api.get("/api/collectors/failure-summary?days=7").expect(200);
+
+    expect(response.body.days).toBe(7);
+    expect(response.body.byType).toEqual([
+      expect.objectContaining({ taskType: "keyword_collect", totalJobs: 5, failedJobs: 4 }),
+      expect.objectContaining({ taskType: "category_collect", totalJobs: 1, failedJobs: 1 })
+    ]);
+    const today = now.slice(0, 10);
+    expect(response.body.daily).toEqual([{ date: today, totalJobs: 6, failedJobs: 5 }]);
+    expect(response.body.topErrors[0]).toMatchObject({
+      taskType: "keyword_collect",
+      message: "Detail rank collection failed for ASIN <asin>",
+      count: 2
+    });
+    expect(response.body.topErrors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ taskType: "keyword_collect", message: "Amazon blocked search collection", count: 2 })
+      ])
+    );
+    expect(response.body.topErrors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ taskType: "category_collect", message: "Best Sellers count below Top N", count: 1 })
+      ])
+    );
+
+    db.close();
+  });
 });

@@ -312,6 +312,16 @@ export function reviewPageDelayMs(): number {
 }
 
 /** Max review list pages per product per run. One page is the latest 10 reviews. */
+/** How many `filterByStar=critical` pages to request when recent reviews lack negatives. */
+export function reviewCriticalPages(): number {
+  return intEnv("AMAZON_REVIEW_CRITICAL_PAGES", 1, 0, 5);
+}
+
+/** Recent-review negatives below this count trigger the critical pass (0 disables it). */
+export function reviewCriticalNegativeThreshold(): number {
+  return intEnv("AMAZON_REVIEW_CRITICAL_NEGATIVE_THRESHOLD", 3, 0, 50);
+}
+
 export function reviewMaxPages(): number {
   return intEnv("AMAZON_REVIEW_MAX_PAGES", 1, 1, 10);
 }

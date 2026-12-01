@@ -44,6 +44,8 @@ import type {
   CommerceStoreListFilter,
   CollectJob,
   CollectDurationTrendPoint,
+  ReviewCriticalPassStat,
+  CollectFailureSummary,
   CollectTaskLog,
   CompetitorReviewSample,
   CompetitorReviewSyncState,
@@ -650,6 +652,14 @@ export interface OperationalStore {
     days: number,
     orgId?: number,
   ): CollectDurationTrendPoint[];
+  getReviewCriticalPassStats(
+    days: number,
+    orgId?: number,
+  ): ReviewCriticalPassStat[];
+  getCollectFailureSummary(
+    days: number,
+    orgId?: number,
+  ): CollectFailureSummary;
   saveDailyReport(
     date: string,
     keyword: string,

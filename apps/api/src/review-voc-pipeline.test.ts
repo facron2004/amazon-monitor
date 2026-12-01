@@ -96,6 +96,35 @@ describe("review VOC collection pipeline", () => {
     expect(syncState?.lastSuccessAt).toEqual(expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/));
   });
 
+  it("records the critical-review pass in the task log", async () => {
+    const product = seedProduct("B0CRITPASS1");
+    collector.pagesByAsin[product.asin] = [
+      {
+        pageNo: 1,
+        url: "https://www.amazon.com/product-reviews/" + product.asin + "/",
+        zeroReviewPage: false,
+        reviews: [review({ externalReviewId: "RCRIT1", rating: 3, reviewDate: "2026-05-15" })]
+      },
+      {
+        pageNo: 2,
+        url: "https://www.amazon.com/product-reviews/" + product.asin + "/?filterByStar=critical",
+        zeroReviewPage: false,
+        filterByStar: "critical",
+        reviews: [
+          review({ externalReviewId: "RCRIT2", rating: 1, reviewDate: "2026-05-14", title: "Leaks", body: "It leaks" })
+        ]
+      }
+    ];
+
+    const result = await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector });
+
+    expect(result.status).toBe("success");
+    expect(result.criticalPageCount).toBe(1);
+    expect(result.criticalReviewCount).toBe(1);
+    const log = store.listTaskLogs(10)[0];
+    expect(log).toMatchObject({ criticalPageCount: 1, criticalReviewCount: 1, pageCount: 2 });
+  });
+
   it("skips the collection entirely while the sync state is fresh within the TTL", async () => {
     const product = seedProduct();
     collector.pagesByAsin[product.asin] = [

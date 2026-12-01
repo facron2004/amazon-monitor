@@ -152,6 +152,9 @@ export interface CollectTaskLog {
   /** Cards parsed from the list pages and detail pages actually read. */
   cardCount?: number | null;
   detailCount?: number | null;
+  /** Supplementary `filterByStar=critical` review pages requested and their reviews. */
+  criticalPageCount?: number | null;
+  criticalReviewCount?: number | null;
 }
 
 /** Per-ASIN detail-page retry memory (repeated failures get a cooldown). */
@@ -175,6 +178,52 @@ export interface CollectDurationTrendPoint {
   jobCount: number;
   avgListMs: number | null;
   avgDetailMs: number | null;
+}
+
+/** Failure overview for the collectors health view. */
+export interface CollectFailureTypeRow {
+  taskType: string;
+  totalJobs: number;
+  failedJobs: number;
+}
+
+export interface CollectFailureErrorRow {
+  taskType: string;
+  message: string;
+  count: number;
+}
+
+export interface CollectFailureSummary {
+  byType: CollectFailureTypeRow[];
+  topErrors: CollectFailureErrorRow[];
+  daily: CollectFailureDayPoint[];
+}
+
+/** One day of collection failures (for the 7-day failure trend). */
+export interface CollectFailureDayPoint {
+  date: string;
+  totalJobs: number;
+  failedJobs: number;
+}
+
+export interface CollectFailureSummaryResponse {
+  days: number;
+  byType: CollectFailureTypeRow[];
+  topErrors: CollectFailureErrorRow[];
+  daily: CollectFailureDayPoint[];
+}
+
+/** Review collection quality: how often the critical pass triggered per marketplace. */
+export interface ReviewCriticalPassStat {
+  marketplace: string | null;
+  jobCount: number;
+  criticalJobCount: number;
+  criticalReviewCount: number;
+}
+
+export interface ReviewCriticalPassStatsResponse {
+  days: number;
+  stats: ReviewCriticalPassStat[];
 }
 
 export interface CollectDurationTrendResponse {

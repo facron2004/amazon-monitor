@@ -317,3 +317,66 @@ export function collectorDetailShareWarning(points: CollectDurationTrendPoint[])
   const latest = Math.round(shares[shares.length - 1] * 100);
   return `连续 ${measured.length} 天详情页耗时占比 >80%（最近 ${latest}%），建议优先优化详情采集`;
 }
+
+export interface ReviewCriticalPassTotals {
+  jobs: number;
+  criticalJobs: number;
+  criticalReviews: number;
+  /** Trigger rate in percent (0-100, rounded). */
+  rate: number;
+}
+
+/** Aggregate per-marketplace review collection rows into totals. */
+export function reviewCriticalPassTotals(
+  stats: readonly { jobCount: number; criticalJobCount: number; criticalReviewCount: number }[]
+): ReviewCriticalPassTotals | null {
+  const jobs = stats.reduce((sum, row) => sum + row.jobCount, 0);
+  if (jobs === 0) return null;
+  const criticalJobs = stats.reduce((sum, row) => sum + row.criticalJobCount, 0);
+  const criticalReviews = stats.reduce((sum, row) => sum + row.criticalReviewCount, 0);
+  return {
+    jobs,
+    criticalJobs,
+    criticalReviews,
+    rate: Math.round((criticalJobs / jobs) * 100)
+  };
+}
+
+/** One-line summary of review collection quality (critical pass trigger rate). */
+export function reviewCriticalPassSummary(
+  stats: readonly { jobCount: number; criticalJobCount: number; criticalReviewCount: number }[]
+): { label: string; title: string } | null {
+  const totals = reviewCriticalPassTotals(stats);
+  if (!totals) return null;
+  return {
+    label: `Review 采集 ${totals.jobs} 次 · 差评补采 ${totals.criticalJobs} 次（${totals.rate}%）`,
+    title: `近 30 天共 ${totals.jobs} 次 Review 采集，其中 ${totals.criticalJobs} 次触发了差评补采，补回 ${totals.criticalReviews} 条差评样本。`
+  };
+}
+
+/** Human label for a task-type string from the task log. */
+export function collectorTypeLabel(taskType: string): string {
+  const labels: Record<string, string> = {
+    keyword_collect: collectorTaskTypeLabels.keyword,
+    category_collect: collectorTaskTypeLabels.category,
+    review_voc_collect: collectorTaskTypeLabels.review_voc,
+    competitor_voc_collect: "竞品评论",
+    data_source_sync: collectorTaskTypeLabels.data_source_sync
+  };
+  return labels[taskType] ?? (taskType || "-");
+}
+
+/** Compact 7-day failure trend for the health panel ("0 · 2 · 1 ..."). */
+export function collectFailureTrendLabel(
+  daily: readonly { date: string; failedJobs: number }[]
+): { label: string; title: string } | null {
+  if (daily.length === 0) return null;
+  const counts = daily.map((point) => point.failedJobs);
+  const peak = Math.max(...counts);
+  const peakDay = daily.find((point) => point.failedJobs === peak)?.date ?? "";
+  return {
+    label: `失败趋势 ${counts.join(" · ")}`,
+    title: `逐日失败数（${daily.map((point) => `${point.date.slice(5)}: ${point.failedJobs}`).join("，")}）`
+      + (peak > 0 ? `，峰值 ${peak}（${peakDay.slice(5)}）` : "，近 7 天没有失败")
+  };
+}

@@ -58,8 +58,37 @@
 
 .collector-health-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 12px;
+}
+
+.collector-failure-panel {
+  margin-top: 12px;
+}
+
+.collector-failure-list {
+  display: grid;
+  gap: 6px;
+}
+
+.collector-failure-row {
+  display: grid;
+  grid-template-columns: 110px 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-xs);
+  color: var(--apple-label-secondary);
+}
+
+.collector-failure-row strong {
+  color: var(--apple-label);
+  font-weight: 600;
+}
+
+.collector-failure-row small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .collector-health-card {

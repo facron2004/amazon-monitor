@@ -227,6 +227,9 @@ $env:AMAZON_COLLECT_PROXIES="http://user:pass@host:port"
 #   AMAZON_DETAIL_RETRY_FAILURES=2
 #   AMAZON_DETAIL_RETRY_COOLDOWN_HOURS=24
 #
+# Review 差评补采：最近一页差评少于阈值时，额外请求一页 filterByStar=critical：
+#   AMAZON_REVIEW_CRITICAL_NEGATIVE_THRESHOLD=3
+#   AMAZON_REVIEW_CRITICAL_PAGES=1
 # 某站点多次设置失败后会进入冷却（默认 5 分钟），冷却期内新的采集任务跳过 ZIP 设置；
 # 用 AMAZON_ZIP_COOLDOWN_MS 调整（0 = 每次都重试）。
 

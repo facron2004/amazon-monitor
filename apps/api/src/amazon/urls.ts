@@ -27,11 +27,19 @@ export function buildBestSellerPageUrl(categoryUrl: string, pageNo: number): str
  * used (recent sort, all reviewers, default page size) — the page shape a
  * normal browser produces, which keeps the request fingerprint boring.
  */
-export function buildReviewPageUrl(marketplace: string, asin: string, pageNo: number): string {
+export function buildReviewPageUrl(
+  marketplace: string,
+  asin: string,
+  pageNo: number,
+  options: { filterByStar?: "critical" } = {}
+): string {
   const host = normalizeMarketplaceHost(marketplace);
   const url = new URL(`https://${host}/product-reviews/${asin}/`);
   url.searchParams.set("sortBy", "recent");
   url.searchParams.set("reviewerType", "all_reviews");
+  if (options.filterByStar) {
+    url.searchParams.set("filterByStar", options.filterByStar);
+  }
   if (pageNo > 1) {
     url.searchParams.set("pageNumber", String(pageNo));
   }

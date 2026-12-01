@@ -10,6 +10,7 @@ import {
 } from "./amazon/config.js";
 import { formatDuration, ts } from "./log.js";
 import {
+  dedupeCollectedReviews,
   PlaywrightAmazonReviewCollector,
   type AmazonReviewCollector,
   type ReviewCollectTarget
@@ -181,9 +182,13 @@ export async function runReviewVocCollectionForProduct(
       signal: options.signal,
       forceRefresh: options.forceRefresh
     });
+  const criticalPages = pages.filter((page) => page.filterByStar === "critical");
+  const criticalPageCount = criticalPages.length;
+  const criticalReviewCount = criticalPages.reduce((sum, page) => sum + page.reviews.length, 0);
     ensureActive();
 
-    const collectedReviews = pages.flatMap((page) => page.reviews);
+    // The critical pass may repeat reviews already present in the recent list.
+  const collectedReviews = dedupeCollectedReviews(pages.flatMap((page) => page.reviews));
     const usableReviews = collectedReviews.filter(
       (review): review is CollectedReview & { reviewDate: string } => review.reviewDate !== null
     );
@@ -232,6 +237,7 @@ export async function runReviewVocCollectionForProduct(
     recordReviewCollectionSucceeded();
 
     const summaryParts = [`${usableReviews.length} review(s) stored`];
+  if (criticalPageCount > 0) summaryParts.push(`critical pass: ${criticalPageCount} page(s), ${criticalReviewCount} review(s)`);
     if (zeroReviewPage) summaryParts.push("product has no reviews");
     if (skippedDateCount > 0) summaryParts.push(`${skippedDateCount} skipped (unparseable date)`);
     if (syncStatus === "partial") summaryParts.push("no storable reviews extracted");
@@ -248,6 +254,8 @@ export async function runReviewVocCollectionForProduct(
         startTime,
         pageCount: pages.length,
         successCount: 0,
+        criticalPageCount,
+        criticalReviewCount,
         errorMessage: summary,
         retryable: true
       });
@@ -264,6 +272,8 @@ export async function runReviewVocCollectionForProduct(
       startTime,
       pageCount: pages.length,
       successCount: usableReviews.length,
+      criticalPageCount,
+      criticalReviewCount,
       errorMessage: skippedDateCount > 0 ? summary : null
     });
   } catch (error) {
@@ -410,6 +420,8 @@ interface ReviewTaskLogInput {
   pageCount: number;
   successCount: number;
   errorMessage: string | null;
+  criticalPageCount?: number;
+  criticalReviewCount?: number;
   retryable?: boolean;
   retryAfterMs?: number;
 }
@@ -426,6 +438,8 @@ function writeReviewTaskLog(store: Store, input: ReviewTaskLogInput): CollectJob
     endTime: new Date().toISOString(),
     pageCount: input.pageCount,
     successCount: input.successCount,
+    criticalPageCount: input.criticalPageCount ?? null,
+    criticalReviewCount: input.criticalReviewCount ?? null,
     failCount: input.status === "failed" ? 1 : 0,
     errorMessage: input.errorMessage,
     retryCount: 0

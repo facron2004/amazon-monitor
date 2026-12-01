@@ -4,6 +4,8 @@ import type {
   CategoryMonitor,
   CollectDurationTrendPoint,
   DetailRetryState,
+  ReviewCriticalPassStat,
+  CollectFailureSummary,
   CollectJob,
   CollectTaskLog,
   CollectionFreshness,
@@ -28,6 +30,8 @@ export const useCollectorsStore = defineStore("collectors", () => {
   const logs = ref<CollectTaskLog[]>([]);
   const durationTrend = ref<CollectDurationTrendPoint[]>([]);
   const detailRetries = ref<DetailRetryState[]>([]);
+  const reviewCriticalStats = ref<ReviewCriticalPassStat[]>([]);
+  const failureSummary = ref<CollectFailureSummary | null>(null);
   const logsTotal = ref(0);
   const logsLimit = ref(50);
   const logsOffset = ref(0);
@@ -99,10 +103,12 @@ export const useCollectorsStore = defineStore("collectors", () => {
 
   async function loadCenter(initialLoad: boolean): Promise<void> {
     try {
-      const [nextJobs, nextLogs, nextFreshness, nextQueueStats, nextWorkerStatus, nextTargets] = await Promise.allSettled([
+      const [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextQueueStats, nextWorkerStatus, nextTargets] = await Promise.allSettled([
         collectApi.listJobs(200, 0),
         collectApi.listLogsPage(logsLimit.value, logsOffset.value),
         collectApi.fetchFreshness(),
+        collectApi.reviewCriticalStats(30),
+        collectApi.failureSummary(7),
         collectApi.fetchQueueStats(),
         collectApi.fetchWorkerStatus(),
         loadTargets()
@@ -115,10 +121,12 @@ export const useCollectorsStore = defineStore("collectors", () => {
         logsOffset.value = nextLogs.value.offset;
       }
       if (nextFreshness.status === "fulfilled") freshness.value = nextFreshness.value;
+      reviewCriticalStats.value = nextReviewStats.status === "fulfilled" ? nextReviewStats.value.stats : [];
+      failureSummary.value = nextFailures.status === "fulfilled" ? nextFailures.value : null;
       if (nextQueueStats.status === "fulfilled") queueStats.value = nextQueueStats.value;
       if (nextWorkerStatus.status === "fulfilled") workerStatus.value = nextWorkerStatus.value;
 
-      const failures = [nextJobs, nextLogs, nextFreshness, nextQueueStats, nextWorkerStatus, nextTargets]
+      const failures = [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextQueueStats, nextWorkerStatus, nextTargets]
         .filter((item) => item.status === "rejected");
       if (failures.length > 0) {
         const first = failures[0] as PromiseRejectedResult;
@@ -204,6 +212,16 @@ export const useCollectorsStore = defineStore("collectors", () => {
     query.value = "";
   }
 
+  async function loadReviewCriticalStats(): Promise<void> {
+    try {
+      const response = await collectApi.reviewCriticalStats(30);
+      reviewCriticalStats.value = response.stats;
+    } catch {
+      // Secondary readout: keep the collectors view usable without it.
+      reviewCriticalStats.value = [];
+    }
+  }
+
   async function loadDetailRetries(): Promise<void> {
     try {
       const response = await collectApi.detailRetries({ limit: 20 });
@@ -230,6 +248,8 @@ export const useCollectorsStore = defineStore("collectors", () => {
     logs,
     durationTrend,
     detailRetries,
+    reviewCriticalStats,
+    failureSummary,
     logsTotal,
     logsLimit,
     logsOffset,
@@ -260,6 +280,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
     goToLogsPage,
     loadDurationTrend,
     loadDetailRetries,
+    loadReviewCriticalStats,
     clearFilters
   };
 });

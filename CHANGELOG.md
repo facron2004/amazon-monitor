@@ -16,6 +16,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-02
+
+### Added
+
+- **失败趋势**：`GET /api/collectors/failure-summary` 响应新增 `daily`（逐日任务数/失败数，随 `days` 窗口）；健康面板失败区块头部显示「失败趋势 0 · 3 · 1」，悬停给出逐日明细与峰值日期。纯函数 `collectFailureTrendLabel` 负责渲染与峰值定位（+2 用例），空数据不渲染。
+
+- **失败错误归一化聚合**：共享包新增 `normalizeCollectErrorForGrouping`——把错误文本里的 URL、ASIN、时间戳、日期、引号取值、数字替换为占位符后再聚合（只取首行、截断 300 字）。失败面板的高频错误不再是"每条 ASIN 一条"，而是真正的同类失败计数；采集器报错文案里 `for ASIN B0ABC12345` 与 `for ASIN B0XYZ98765` 会合并为 `for ASIN <asin>`。3 个共享用例覆盖 URL/ASIN、时间戳/日期/带引号值、首行与截断。
+
+- **失败分布面板**：新增 `GET /api/collectors/failure-summary?days=7`（组织隔离，OpenAPI 已登记）——按任务类型汇总「失败/总数」，并按错误文本聚合出现次数最多的 8 条错误；采集中心健康面板新增「近 7 天采集失败」区块，逐类型显示失败比例与最常见错误（悬停看全文），没有失败时整块不渲染。失败统计与新鲜度、补采率并排，便于快速判断是站点封锁、解析异常还是数据质量不足。
+
+- **采集健康面板加入 Review 补采**：健康面板新增第 5 张卡片「Review 差评补采」，显示近 30 天 `触发补采任务数/总任务数`、触发率与补回差评条数（触发率 ≥60% 标红，提示最新评论严重偏正面）；数据随采集中心刷新一次性加载（不再由执行明细面板重复请求），健康卡片网格改为自适应列宽以容纳 5 张卡（`auto-fit minmax(190px, 1fr)`），视觉审计 0/0/0。汇总逻辑抽成纯函数 `reviewCriticalPassTotals`（+2 用例）。
+
+- **差评补采质量统计**：新增 `GET /api/collectors/review-critical-stats?days=30`（组织隔离，OpenAPI 已登记），按站点聚合 Review 采集任务日志——任务数、触发差评补采的任务数、补回差评样本数；采集中心「执行明细」头部新增一行摘要「Review 采集 N 次 · 差评补采 M 次（X%）」，悬停显示补回条数。运营可以直接看出哪些站点/时段差评需要额外翻页才能拿到（评论可见性差异），也可以据此判断补采阈值的合理性。
+
+- **差评补采可视化**：`amazon_collect_task_log` 新增 `critical_page_count` / `critical_review_count` 两列（存量库 `ensureColumn` 自动补），Review 采集任务日志记录补采页数与差评条数；执行明细的耗时单元格悬停提示追加「差评补采 N 页 / M 条」，无需新增列即可看到补采是否发生、补回多少样本。
+
+- **Review 差评补采**：最近评论页里差评（1–2 星）少于阈值（`AMAZON_REVIEW_CRITICAL_NEGATIVE_THRESHOLD`，默认 3）时，额外请求一页 `filterByStar=critical` 的差评列表（`AMAZON_REVIEW_CRITICAL_PAGES`，默认 1，0 关闭），把"最新评论恰好都偏正面"导致的口碑样本偏差补回来。补采页与主列表共用同一个进程级限速器 / 封锁熔断 / 市场校验；补采失败（非封锁）只放弃补充页、不影响主采集，封锁仍按原逻辑终止任务。跨页重复的评论在入库前按 review id 或「星级+日期+标题+正文」去重，避免虚增样本数；URL 构造与判定函数均有单测覆盖。
+
 ## [1.7.0] - 2026-12-02
 
 

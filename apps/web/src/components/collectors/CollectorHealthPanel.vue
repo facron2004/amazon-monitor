@@ -8,18 +8,27 @@ import { useCollectorsStore } from "../../stores/collectors";
 import {
   collectionFreshnessState,
   collectorTaskTypeLabels,
+  collectFailureTrendLabel,
+  collectorTypeLabel,
   formatElapsedMs,
+  reviewCriticalPassTotals,
   workerDisplay
 } from "../../utils/collector-display";
 
 const store = useCollectorsStore();
-const { freshness, queueStats, workerStatus, failedJobs, loadedAt } = storeToRefs(store);
+const { freshness, queueStats, workerStatus, failedJobs, loadedAt, reviewCriticalStats, failureSummary } = storeToRefs(store);
 
 const worker = computed(() => workerDisplay(workerStatus.value));
 const activeQueueCount = computed(() =>
   (queueStats.value?.pendingCount ?? 0) + (queueStats.value?.processingCount ?? 0)
 );
 const completedCount = computed(() => queueStats.value?.completedRecentCount ?? 0);
+const reviewTotals = computed(() => reviewCriticalPassTotals(reviewCriticalStats.value));
+const failureRows = computed(() => failureSummary.value?.byType ?? []);
+const failureTrend = computed(() => collectFailureTrendLabel(failureSummary.value?.daily ?? []));
+function topErrorFor(taskType: string): string | null {
+  return failureSummary.value?.topErrors.find((row) => row.taskType === taskType)?.message ?? null;
+}
 const oldestWait = computed(() =>
   queueStats.value?.pendingCount
     ? `最久等待 ${formatElapsedMs(queueStats.value.oldestPendingAgeMs)}`
@@ -51,7 +60,33 @@ const oldestWait = computed(() =>
       <div :class="['collector-health-icon', failedJobs.length ? 'is-danger' : 'is-neutral']"><AlertTriangle :size="18" /></div>
       <div><span>失败任务</span><strong>{{ failedJobs.length }}</strong><small>{{ loadedAt ? `${formatLocalDateTime(loadedAt)} 更新` : "等待刷新" }}</small></div>
     </article>
+    <article class="collector-health-card">
+      <div :class="['collector-health-icon', reviewTotals && reviewTotals.rate >= 60 ? 'is-danger' : 'is-info']"><Activity :size="18" /></div>
+      <div>
+        <span>Review 差评补采</span>
+        <strong>{{ reviewTotals ? `${reviewTotals.criticalJobs}/${reviewTotals.jobs}` : "—" }}</strong>
+        <small>{{ reviewTotals ? `近 30 天触发 ${reviewTotals.rate}% · 补回 ${reviewTotals.criticalReviews} 条` : "近 30 天暂无 Review 采集" }}</small>
+      </div>
+    </article>
   </div>
+
+  <section v-if="failureRows.length > 0" class="panel collector-failure-panel">
+    <header class="collector-section-head">
+      <div>
+        <p class="eyebrow">失败分布</p>
+        <h3>近 7 天采集失败</h3>
+      </div>
+      <span v-if="failureTrend" :title="failureTrend.title">{{ failureTrend.label }}</span>
+      <span v-else>按任务类型与错误归类</span>
+    </header>
+    <div class="collector-failure-list">
+      <article v-for="row in failureRows" :key="row.taskType" class="collector-failure-row">
+        <strong>{{ collectorTypeLabel(row.taskType) }}</strong>
+        <span>{{ row.failedJobs }} / {{ row.totalJobs }} 失败</span>
+        <small :title="topErrorFor(row.taskType) ?? undefined">{{ topErrorFor(row.taskType) ?? "无错误信息" }}</small>
+      </article>
+    </div>
+  </section>
 
   <section class="panel collector-freshness-panel">
     <header class="collector-section-head">

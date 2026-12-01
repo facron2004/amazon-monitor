@@ -1,0 +1,76 @@
+import { describe, expect, it } from "vitest";
+import type { CollectedReview } from "@amazon-monitor/shared";
+import { dedupeCollectedReviews, shouldCollectCriticalPass } from "./review-collector.js";
+import { buildReviewPageUrl } from "./urls.js";
+
+const review = (overrides: Partial<CollectedReview> = {}): CollectedReview => ({
+  externalReviewId: null,
+  rating: 5,
+  title: "Great",
+  body: "Works well",
+  reviewDate: "2026-11-20",
+  reviewerName: null,
+  variant: null,
+  verifiedPurchase: false,
+  helpfulVotes: null,
+  ...overrides
+});
+
+describe("buildReviewPageUrl with the critical filter", () => {
+  it("keeps the natural URL when no filter is requested", () => {
+    const url = buildReviewPageUrl("amazon.com", "B0CRIT0001", 1);
+    expect(url).toContain("sortBy=recent");
+    expect(url).not.toContain("filterByStar");
+  });
+
+  it("adds filterByStar for the critical pass", () => {
+    const url = buildReviewPageUrl("amazon.com", "B0CRIT0001", 2, { filterByStar: "critical" });
+    expect(url).toContain("filterByStar=critical");
+    expect(url).toContain("pageNumber=2");
+  });
+});
+
+describe("shouldCollectCriticalPass", () => {
+  const page = (reviews: CollectedReview[]) => ({
+    pageNo: 1,
+    reviews,
+    url: "https://amazon.com/product-reviews/B0CRIT0001/",
+    zeroReviewPage: false
+  });
+
+  it("asks for critical reviews when the recent list is light on negatives", () => {
+    expect(shouldCollectCriticalPass({ pages: [page([review()])], threshold: 3, maxPages: 1 })).toBe(true);
+    expect(
+      shouldCollectCriticalPass({
+        pages: [page([review({ rating: 1 }), review({ rating: 2 })])],
+        threshold: 3,
+        maxPages: 1
+      })
+    ).toBe(true);
+  });
+
+  it("skips the pass when negatives are already sufficient or it is disabled", () => {
+    expect(
+      shouldCollectCriticalPass({
+        pages: [page([review({ rating: 1 }), review({ rating: 1 }), review({ rating: 2 })])],
+        threshold: 3,
+        maxPages: 1
+      })
+    ).toBe(false);
+    expect(shouldCollectCriticalPass({ pages: [page([])], threshold: 3, maxPages: 0 })).toBe(false);
+    expect(shouldCollectCriticalPass({ pages: [page([])], threshold: 0, maxPages: 1 })).toBe(false);
+  });
+});
+
+describe("dedupeCollectedReviews", () => {
+  it("drops reviews repeated across recent and critical pages", () => {
+    const duplicates = [
+      review({ externalReviewId: "R123", rating: 1 }),
+      review({ externalReviewId: "R123", rating: 1 }),
+      review({ title: "Same", body: "body", reviewDate: "2026-11-20" }),
+      review({ title: "Same", body: "body", reviewDate: "2026-11-20" }),
+      review({ title: "Other", body: "body", reviewDate: "2026-11-20" })
+    ];
+    expect(dedupeCollectedReviews(duplicates)).toHaveLength(3);
+  });
+});
