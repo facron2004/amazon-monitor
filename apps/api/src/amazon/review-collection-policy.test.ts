@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CollectedReview } from "@amazon-monitor/shared";
-import { dedupeCollectedReviews, shouldCollectCriticalPass } from "./review-collector.js";
+import { dedupeCollectedReviews, shouldCollectCriticalPass, shouldCollectTopPass } from "./review-collector.js";
 import { buildReviewPageUrl } from "./urls.js";
 
 const review = (overrides: Partial<CollectedReview> = {}): CollectedReview => ({
@@ -27,6 +27,12 @@ describe("buildReviewPageUrl with the critical filter", () => {
     const url = buildReviewPageUrl("amazon.com", "B0CRIT0001", 2, { filterByStar: "critical" });
     expect(url).toContain("filterByStar=critical");
     expect(url).toContain("pageNumber=2");
+  });
+
+  it("switches to the helpful sort for the top pass", () => {
+    const url = buildReviewPageUrl("amazon.com", "B0CRIT0001", 1, { sortBy: "helpful" });
+    expect(url).toContain("sortBy=helpful");
+    expect(url).not.toContain("filterByStar");
   });
 });
 
@@ -72,5 +78,25 @@ describe("dedupeCollectedReviews", () => {
       review({ title: "Other", body: "body", reviewDate: "2026-11-20" })
     ];
     expect(dedupeCollectedReviews(duplicates)).toHaveLength(3);
+  });
+});
+
+describe("shouldCollectTopPass", () => {
+  const page = (reviews: CollectedReview[]) => ({
+    pageNo: 1,
+    reviews,
+    url: "https://amazon.com/product-reviews/B0CRIT0001/",
+    zeroReviewPage: false
+  });
+
+  it("asks for helpful reviews when the list is sparse", () => {
+    expect(shouldCollectTopPass({ pages: [page([review()])], threshold: 8, maxPages: 1 })).toBe(true);
+    expect(shouldCollectTopPass({ pages: [], threshold: 8, maxPages: 1 })).toBe(true);
+  });
+
+  it("skips the pass when enough reviews were collected or it is disabled", () => {
+    const eight = Array.from({ length: 8 }, (_, index) => review({ externalReviewId: `R${index}` }));
+    expect(shouldCollectTopPass({ pages: [page(eight)], threshold: 8, maxPages: 1 })).toBe(false);
+    expect(shouldCollectTopPass({ pages: [page([])], threshold: 8, maxPages: 0 })).toBe(false);
   });
 });

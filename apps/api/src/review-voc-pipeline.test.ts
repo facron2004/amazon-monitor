@@ -113,6 +113,15 @@ describe("review VOC collection pipeline", () => {
         reviews: [
           review({ externalReviewId: "RCRIT2", rating: 1, reviewDate: "2026-05-14", title: "Leaks", body: "It leaks" })
         ]
+      },
+      {
+        pageNo: 3,
+        url: "https://www.amazon.com/product-reviews/" + product.asin + "/?sortBy=helpful",
+        zeroReviewPage: false,
+        sortBy: "helpful",
+        reviews: [
+          review({ externalReviewId: "RHELP1", rating: 2, reviewDate: "2026-05-13", title: "Noisy", body: "Very loud" })
+        ]
       }
     ];
 
@@ -122,7 +131,13 @@ describe("review VOC collection pipeline", () => {
     expect(result.criticalPageCount).toBe(1);
     expect(result.criticalReviewCount).toBe(1);
     const log = store.listTaskLogs(10)[0];
-    expect(log).toMatchObject({ criticalPageCount: 1, criticalReviewCount: 1, pageCount: 2 });
+    expect(log).toMatchObject({
+      criticalPageCount: 1,
+      criticalReviewCount: 1,
+      helpfulPageCount: 1,
+      helpfulReviewCount: 1,
+      pageCount: 3
+    });
   });
 
   it("skips the collection entirely while the sync state is fresh within the TTL", async () => {

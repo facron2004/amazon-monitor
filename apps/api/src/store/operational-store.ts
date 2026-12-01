@@ -148,8 +148,9 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
         .prepare(
           `INSERT INTO amazon_collect_task_log
            (org_id, task_type, keyword_id, keyword, marketplace, status, start_time, end_time, page_count, success_count, fail_count, error_message, retry_count,
-            list_ms, detail_ms, card_count, detail_count, critical_page_count, critical_review_count)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            list_ms, detail_ms, card_count, detail_count, critical_page_count, critical_review_count,
+            helpful_page_count, helpful_review_count)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           input.orgId ?? 1,
@@ -170,7 +171,9 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
           input.cardCount ?? null,
           input.detailCount ?? null,
           input.criticalPageCount ?? null,
-          input.criticalReviewCount ?? null
+          input.criticalReviewCount ?? null,
+          input.helpfulPageCount ?? null,
+          input.helpfulReviewCount ?? null
         );
       return mapTaskLog(
         db.prepare("SELECT * FROM amazon_collect_task_log WHERE id = ?").get(Number(result.lastInsertRowid)) as unknown as TaskLogRow

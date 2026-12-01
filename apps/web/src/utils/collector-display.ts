@@ -380,3 +380,80 @@ export function collectFailureTrendLabel(
       + (peak > 0 ? `，峰值 ${peak}（${peakDay.slice(5)}）` : "，近 7 天没有失败")
   };
 }
+
+/** Failure rate across task types ("5/6（83%）"), null without any jobs. */
+export function collectFailureRateLabel(
+  byType: readonly { totalJobs: number; failedJobs: number }[]
+): { label: string; title: string } | null {
+  const totals = byType.reduce(
+    (acc, row) => ({ jobs: acc.jobs + row.totalJobs, failed: acc.failed + row.failedJobs }),
+    { jobs: 0, failed: 0 }
+  );
+  if (totals.jobs === 0) return null;
+  const rate = Math.round((totals.failed / totals.jobs) * 100);
+  return {
+    label: `失败率 ${totals.failed}/${totals.jobs}（${rate}%）`,
+    title: byType
+      .map((row) => `${row.failedJobs}/${row.totalJobs}`)
+      .join(" · ")
+  };
+}
+
+export interface CollectorHealthInput {
+  /** Percent of failed jobs in the window, null when there are no jobs. */
+  failureRate: number | null;
+  /** Percent of review jobs that triggered the critical pass, null when unknown. */
+  criticalTriggerRate: number | null;
+  /** Detail-page retry cooldowns currently active. */
+  coolingAsinCount: number;
+  /** Warning text from the duration trend (detail share >80%), null when fine. */
+  detailShareWarning: string | null;
+}
+
+export interface CollectorHealthScore {
+  score: number;
+  tone: "healthy" | "warning" | "danger";
+  /** Human-readable reasons that subtracted points (empty for a clean week). */
+  breakdown: string[];
+}
+
+/**
+ * One number for "is collection healthy right now".
+ *
+ * Deliberately simple and explainable: start from 100 and subtract for observable
+ * problems, so every point lost has a reason the operator can check in the panels
+ * below. Weights: failure rate up to 40, cooling detail pages up to 15, review
+ * critical-pass saturation 10, detail-share warning 10.
+ */
+export function collectorHealthScore(input: CollectorHealthInput): CollectorHealthScore {
+  let score = 100;
+  const breakdown: string[] = [];
+
+  if (input.failureRate !== null && input.failureRate > 10) {
+    const penalty = Math.min(40, Math.round((input.failureRate - 10) * 1.2));
+    if (penalty > 0) {
+      score -= penalty;
+      breakdown.push(`失败率 ${input.failureRate}%（-${penalty}）`);
+    }
+  }
+  if (input.coolingAsinCount > 0) {
+    const penalty = Math.min(15, input.coolingAsinCount * 3);
+    score -= penalty;
+    breakdown.push(`${input.coolingAsinCount} 个详情页冷却中（-${penalty}）`);
+  }
+  if (input.criticalTriggerRate !== null && input.criticalTriggerRate >= 60) {
+    score -= 10;
+    breakdown.push(`差评补采触发率 ${input.criticalTriggerRate}%（-10）`);
+  }
+  if (input.detailShareWarning) {
+    score -= 10;
+    breakdown.push(`详情页耗时占比偏高（-10）`);
+  }
+
+  const clamped = Math.max(0, Math.min(100, score));
+  return {
+    score: clamped,
+    tone: clamped >= 80 ? "healthy" : clamped >= 60 ? "warning" : "danger",
+    breakdown
+  };
+}

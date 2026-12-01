@@ -1,7 +1,8 @@
-import type { Page, BrowserContext } from "playwright";
+import type { Browser, Page, BrowserContext } from "playwright";
 import type { CollectedReview } from "@amazon-monitor/shared";
 import { abortableDelay, abortableWait, throwIfAborted, type AbortableCollectOptions } from "./abort.js";
-import { closeBrowser, installResourceBlocker, launchAmazonBrowser, waitForNetworkIdleIfEnabled } from "./browser.js";
+import { closeBrowser, installResourceBlocker, acquireAmazonBrowser, waitForNetworkIdleIfEnabled } from "./browser.js";
+import type { BrowserLease } from "./browser-lease.js";
 import {
   acceptLanguage,
   normalizeLocale,
@@ -13,7 +14,9 @@ import {
   reviewRetryCount,
   reviewRetryDelayMs,
   reviewRetryJitterRatio,
-  reviewTimeoutMs
+  reviewTimeoutMs,
+  reviewTopPassPages,
+  reviewTopPassSampleThreshold
 } from "./config.js";
 import { createAmazonContext } from "./context.js";
 import { assertMarketplaceFidelity } from "./marketplace-fidelity.js";
@@ -32,6 +35,8 @@ export interface ReviewCollectTarget {
   maxPages?: number;
   /** Set false to skip the supplementary critical-reviews pass entirely. */
   criticalPass?: boolean;
+  /** Set false to skip the helpful-sorted pass for sparse review lists. */
+  topPass?: boolean;
 }
 
 export interface CollectedReviewPage {
@@ -42,10 +47,59 @@ export interface CollectedReviewPage {
   zeroReviewPage: boolean;
   /** Set for the supplementary pass that asks Amazon for critical reviews explicitly. */
   filterByStar?: "critical";
+  /** Set for the supplementary pass that asks Amazon for the most helpful reviews. */
+  sortBy?: "helpful";
 }
 
 export interface AmazonReviewCollector {
   collect(target: ReviewCollectTarget, date: string, options?: AbortableCollectOptions): Promise<CollectedReviewPage[]>;
+}
+
+/** Dependencies for one review-collection browser session (injectable for tests). */
+export interface ReviewBrowserDeps {
+  acquireBrowser(): Promise<BrowserLease>;
+  closeBrowser(browser: Browser): Promise<void>;
+  createContext(browser: Browser, input: { locale: string; acceptLanguage: string; marketplace: string }): Promise<BrowserContext>;
+}
+
+const defaultBrowserDeps: ReviewBrowserDeps = {
+  acquireBrowser: acquireAmazonBrowser,
+  closeBrowser,
+  createContext: (browser, input) => createAmazonContext(browser, input)
+};
+
+/**
+ * Acquire a (possibly shared) browser, create the per-target context and always
+ * hand the browser back.
+ *
+ * The review collector used to launch and close its own Chromium per target; it
+ * now borrows from the same warm pool as the search/category collectors, so each
+ * product/competitor does not pay a ~1s launch. The context is still per target
+ * (locale and marketplace isolation), and it is closed before the lease is
+ * released so a warm browser never accumulates dead contexts.
+ */
+export async function withReviewBrowser<T>(
+  deps: ReviewBrowserDeps,
+  input: { locale: string; acceptLanguage: string; marketplace: string },
+  options: AbortableCollectOptions,
+  work: (context: BrowserContext) => Promise<T>
+): Promise<T> {
+  const lease = await deps.acquireBrowser();
+  const browser = lease.browser;
+  const abortBrowser = () => {
+    void deps.closeBrowser(browser);
+  };
+  options.signal?.addEventListener("abort", abortBrowser, { once: true });
+  let context: BrowserContext | undefined;
+  try {
+    throwIfAborted(options.signal);
+    context = await deps.createContext(browser, input);
+    return await work(context);
+  } finally {
+    options.signal?.removeEventListener("abort", abortBrowser);
+    await context?.close().catch(() => undefined);
+    lease.release();
+  }
 }
 
 /**
@@ -66,115 +120,147 @@ export class PlaywrightAmazonReviewCollector implements AmazonReviewCollector {
     date: string,
     options: AbortableCollectOptions = {}
   ): Promise<CollectedReviewPage[]> {
-    const browser = await launchAmazonBrowser();
-    const abortBrowser = () => {
-      void closeBrowser(browser);
-    };
-    options.signal?.addEventListener("abort", abortBrowser, { once: true });
+    const language = reviewLanguageFor(target.marketplace);
+    return withReviewBrowser(
+      defaultBrowserDeps,
+      { locale: normalizeLocale(language), acceptLanguage: acceptLanguage(language), marketplace: target.marketplace },
+      options,
+      (context) => this.collectFromContext(context, target, date, options)
+    );
+  }
 
-    try {
-      throwIfAborted(options.signal);
-      const language = reviewLanguageFor(target.marketplace);
-      const context = await createAmazonContext(browser, {
-        locale: normalizeLocale(language),
-        acceptLanguage: acceptLanguage(language),
-        marketplace: target.marketplace
-      });
+  private async collectFromContext(
+    context: BrowserContext,
+    target: ReviewCollectTarget,
+    date: string,
+    options: AbortableCollectOptions
+  ): Promise<CollectedReviewPage[]> {
+    const pacer = sharedReviewRequestPacer();
+    const pageCount = Math.max(1, target.maxPages ?? reviewMaxPages());
+    const pages: CollectedReviewPage[] = [];
+    let page = await context.newPage();
+    await installResourceBlocker(page);
 
-      const pacer = sharedReviewRequestPacer();
-      const pageCount = Math.max(1, target.maxPages ?? reviewMaxPages());
-      const pages: CollectedReviewPage[] = [];
-      let page = await context.newPage();
-      await installResourceBlocker(page);
-
-      const fetchPages = async (
-        startPageNo: number,
-        count: number,
-        filterByStar?: "critical"
-      ): Promise<void> => {
-        for (let index = 0; index < count; index += 1) {
-          const pageNo = startPageNo + index;
-          const url = buildReviewPageUrl(
-            target.marketplace,
-            target.asin,
-            pageNo,
-            filterByStar ? { filterByStar } : undefined
-          );
-          let collected: CollectedReviewPage | null = null;
-          for (let attempt = 1; attempt <= reviewRetryCount(); attempt += 1) {
-            try {
-              throwIfAborted(options.signal);
-              await pacer.waitForSlot(options.signal);
-              await page.goto(url, { waitUntil: "domcontentloaded", timeout: reviewTimeoutMs() });
-              await waitForNetworkIdleIfEnabled(page, reviewTimeoutMs());
-              // Geo-redirected reviews belong to another catalogue; refuse them before
-              // they are attributed to an ASIN the monitor never asked about.
-              await assertMarketplaceFidelity(page, target.marketplace, `reviews ASIN ${target.asin}`);
-              await assertReviewPageNotBlocked(page, target.asin, pageNo, date);
-              collected = await readReviewPage(page, pageNo, target.asin, date);
-              if (filterByStar) collected = { ...collected, filterByStar };
-              break;
-            } catch (error) {
-              // A block is terminal for this run. Slow the shared pacer down so
-              // every later navigation in this process keeps a low profile, then
-              // propagate immediately — retrying a CAPTCHA would just hammer it.
-              // The pipeline cooldown + circuit breaker owns the backoff.
-              if (isAmazonReviewBlockError(error)) {
-                pacer.noteBlock();
-              }
-              if (attempt >= reviewRetryCount() || !isRetryableReviewError(error)) {
-                throw error;
-              }
-              await page.close().catch(() => undefined);
-              const baseDelay = reviewRetryDelayMs() * attempt;
-              const jitterRatio = reviewRetryJitterRatio();
-              const retryDelay = Math.round(baseDelay * (1 - jitterRatio + Math.random() * 2 * jitterRatio));
-              await abortableDelay(retryDelay, options.signal);
-              page = await context.newPage();
-              await installResourceBlocker(page);
+    const fetchPages = async (
+      startPageNo: number,
+      count: number,
+      filterByStar?: "critical",
+      sortBy?: "helpful"
+    ): Promise<void> => {
+      for (let index = 0; index < count; index += 1) {
+        const pageNo = startPageNo + index;
+        const url = buildReviewPageUrl(
+          target.marketplace,
+          target.asin,
+          pageNo,
+          filterByStar ? { filterByStar } : sortBy ? { sortBy } : undefined
+        );
+        let collected: CollectedReviewPage | null = null;
+        for (let attempt = 1; attempt <= reviewRetryCount(); attempt += 1) {
+          try {
+            throwIfAborted(options.signal);
+            await pacer.waitForSlot(options.signal);
+            await page.goto(url, { waitUntil: "domcontentloaded", timeout: reviewTimeoutMs() });
+            await waitForNetworkIdleIfEnabled(page, reviewTimeoutMs());
+            // Geo-redirected reviews belong to another catalogue; refuse them before
+            // they are attributed to an ASIN the monitor never asked about.
+            await assertMarketplaceFidelity(page, target.marketplace, `reviews ASIN ${target.asin}`);
+            await assertReviewPageNotBlocked(page, target.asin, pageNo, date);
+            collected = await readReviewPage(page, pageNo, target.asin, date);
+            if (filterByStar) collected = { ...collected, filterByStar };
+            if (sortBy) collected = { ...collected, sortBy };
+            break;
+          } catch (error) {
+            // A block is terminal for this run. Slow the shared pacer down so
+            // every later navigation in this process keeps a low profile, then
+            // propagate immediately — retrying a CAPTCHA would just hammer it.
+            // The pipeline cooldown + circuit breaker owns the backoff.
+            if (isAmazonReviewBlockError(error)) {
+              pacer.noteBlock();
             }
-          }
-          if (!collected) {
-            throw new Error(`Review collection for ASIN ${target.asin} page ${pageNo} ended without a result.`);
-          }
-          pages.push(collected);
-          // Only keep paginating when the current page looked like a full page —
-          // requesting page N+1 of a short list is a waste of risk budget.
-          const looksLikeFullPage = collected.reviews.length >= 8 && !collected.zeroReviewPage;
-          if (index + 1 < count && !looksLikeFullPage) return;
-          if (index + 1 < count) {
-            await abortableWait(page.waitForTimeout(reviewPageDelayMs()), options.signal);
+            if (attempt >= reviewRetryCount() || !isRetryableReviewError(error)) {
+              throw error;
+            }
+            await page.close().catch(() => undefined);
+            const baseDelay = reviewRetryDelayMs() * attempt;
+            const jitterRatio = reviewRetryJitterRatio();
+            const retryDelay = Math.round(baseDelay * (1 - jitterRatio + Math.random() * 2 * jitterRatio));
+            await abortableDelay(retryDelay, options.signal);
+            page = await context.newPage();
+            await installResourceBlocker(page);
           }
         }
-      };
-
-      await fetchPages(1, pageCount);
-
-      const criticalPages = reviewCriticalPages();
-      if (
-        target.criticalPass !== false
-        && criticalPages > 0
-        && shouldCollectCriticalPass({ pages, threshold: reviewCriticalNegativeThreshold(), maxPages: criticalPages })
-      ) {
-        try {
+        if (!collected) {
+          throw new Error(`Review collection for ASIN ${target.asin} page ${pageNo} ended without a result.`);
+        }
+        pages.push(collected);
+        // Only keep paginating when the current page looked like a full page —
+        // requesting page N+1 of a short list is a waste of risk budget.
+        const looksLikeFullPage = collected.reviews.length >= 8 && !collected.zeroReviewPage;
+        if (index + 1 < count && !looksLikeFullPage) return;
+        if (index + 1 < count) {
           await abortableWait(page.waitForTimeout(reviewPageDelayMs()), options.signal);
-          await fetchPages(pageCount + 1, criticalPages, "critical");
-        } catch (error) {
-          // A block must still abort the whole run (handled by the pipeline cooldown
-          // and circuit breaker); any other failure only loses the supplement.
-          if (isAmazonReviewBlockError(error)) throw error;
-          console.warn(
-            `[Collector] Critical-review supplement failed for ASIN ${target.asin}: ${firstErrorLine(error)}`
-          );
         }
       }
+    };
 
-      return pages;
-    } finally {
-      options.signal?.removeEventListener("abort", abortBrowser);
-      await closeBrowser(browser);
+    await fetchPages(1, pageCount);
+
+    const criticalPages = reviewCriticalPages();
+    if (
+      target.criticalPass !== false
+      && criticalPages > 0
+      && shouldCollectCriticalPass({ pages, threshold: reviewCriticalNegativeThreshold(), maxPages: criticalPages })
+    ) {
+      try {
+        await abortableWait(page.waitForTimeout(reviewPageDelayMs()), options.signal);
+        await fetchPages(pageCount + 1, criticalPages, "critical");
+      } catch (error) {
+        // A block must still abort the whole run (handled by the pipeline cooldown
+        // and circuit breaker); any other failure only loses the supplement.
+        if (isAmazonReviewBlockError(error)) throw error;
+        console.warn(
+          `[Collector] Critical-review supplement failed for ASIN ${target.asin}: ${firstErrorLine(error)}`
+        );
+      }
     }
+
+    const topPages = reviewTopPassPages();
+    if (
+      target.topPass !== false
+      && topPages > 0
+      && shouldCollectTopPass({ pages, threshold: reviewTopPassSampleThreshold(), maxPages: topPages })
+    ) {
+      try {
+        await abortableWait(page.waitForTimeout(reviewPageDelayMs()), options.signal);
+        const criticalCollected = pages.filter((entry) => entry.filterByStar === "critical").length;
+        await fetchPages(pageCount + criticalCollected + 1, topPages, undefined, "helpful");
+      } catch (error) {
+        if (isAmazonReviewBlockError(error)) throw error;
+        console.warn(
+          `[Collector] Helpful-review supplement failed for ASIN ${target.asin}: ${firstErrorLine(error)}`
+        );
+      }
+    }
+
+    return pages;
   }
+}
+
+
+/**
+ * Whether the recent list is sparse enough to justify one extra pass sorted by
+ * "most helpful" — for new or low-volume products the recent page can hold fewer
+ * reviews than buyers see at the top of the product page.
+ */
+export function shouldCollectTopPass(input: {
+  pages: readonly CollectedReviewPage[];
+  threshold: number;
+  maxPages: number;
+}): boolean {
+  if (input.maxPages <= 0) return false;
+  const collected = input.pages.reduce((sum, page) => sum + page.reviews.length, 0);
+  return collected < Math.max(0, input.threshold);
 }
 
 /** Whether the collected pages are light enough on negatives to justify a critical pass. */

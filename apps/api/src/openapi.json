@@ -5946,6 +5946,14 @@
         }
       }
     },
+    "/collectors/browser-pool": {
+      "get": {
+        "summary": "Shared browser pool reuse counters (process lifetime)",
+        "responses": {
+          "200": { "description": "launches, reuses, concurrentPeak, activeLeases, idleCloses" }
+        }
+      }
+    },
     "/collectors/failure-summary": {
       "get": {
         "summary": "Recent collection failures grouped by task type and error message",

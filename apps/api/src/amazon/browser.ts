@@ -76,6 +76,11 @@ export function acquireAmazonBrowser(): Promise<BrowserLease> {
   return browserPool.acquire();
 }
 
+/** Reuse counters of the shared browser pool (process lifetime). */
+export function amazonBrowserPoolStats(): import("./browser-lease.js").BrowserPoolStats {
+  return browserPool.stats();
+}
+
 /** Close the warm browser (shutdown hooks / tests). */
 export function closeSharedAmazonBrowser(): Promise<void> {
   return browserPool.closeShared();

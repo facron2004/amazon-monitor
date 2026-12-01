@@ -106,6 +106,8 @@ export function initSchema(db: DatabaseSync): void {
   ensureColumn(db, "amazon_collect_task_log", "detail_count", "INTEGER");
   ensureColumn(db, "amazon_collect_task_log", "critical_page_count", "INTEGER");
   ensureColumn(db, "amazon_collect_task_log", "critical_review_count", "INTEGER");
+  ensureColumn(db, "amazon_collect_task_log", "helpful_page_count", "INTEGER");
+  ensureColumn(db, "amazon_collect_task_log", "helpful_review_count", "INTEGER");
   ensureColumn(db, "amazon_competitor_pool", "org_id", "INTEGER NOT NULL DEFAULT 1");
   ensureColumn(db, "amazon_competitor_daily_change", "org_id", "INTEGER NOT NULL DEFAULT 1");
   ensureColumn(db, "amazon_alert_log", "org_id", "INTEGER NOT NULL DEFAULT 1");
@@ -169,6 +171,8 @@ export function initSchema(db: DatabaseSync): void {
   ensureColumn(db, "amazon_collect_task_log", "detail_count", "INTEGER");
   ensureColumn(db, "amazon_collect_task_log", "critical_page_count", "INTEGER");
   ensureColumn(db, "amazon_collect_task_log", "critical_review_count", "INTEGER");
+  ensureColumn(db, "amazon_collect_task_log", "helpful_page_count", "INTEGER");
+  ensureColumn(db, "amazon_collect_task_log", "helpful_review_count", "INTEGER");
   ensureColumn(db, "data_source_sync_runs", "domain", "TEXT");
   ensureColumn(db, "data_source_sync_runs", "trigger", "TEXT");
   ensureColumn(db, "data_source_sync_runs", "mode", "TEXT");

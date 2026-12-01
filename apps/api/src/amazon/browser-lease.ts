@@ -16,12 +16,27 @@ export interface BrowserPoolOptions {
   idleMs(): number;
 }
 
+export interface BrowserPoolStats {
+  /** Chromium processes launched by the pool. */
+  launches: number;
+  /** Acquisitions served by the warm browser instead of launching. */
+  reuses: number;
+  /** Highest number of simultaneous leases seen. */
+  concurrentPeak: number;
+  /** Leases currently held. */
+  activeLeases: number;
+  /** Warm browsers closed by the idle timer. */
+  idleCloses: number;
+}
+
 export interface BrowserPool {
   acquire(): Promise<BrowserLease>;
   /** Close the warm browser now (shutdown / tests). */
   closeShared(): Promise<void>;
   /** Forget a browser that was closed elsewhere so the pool cannot close it twice. */
   forget(browser: Browser): void;
+  /** Reuse counters for the collectors UI (process-lifetime, monotonic). */
+  stats(): BrowserPoolStats;
 }
 
 /**
@@ -36,6 +51,10 @@ export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
   let shared: Browser | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let activeLeases = 0;
+  let launches = 0;
+  let reuses = 0;
+  let concurrentPeak = 0;
+  let idleCloses = 0;
 
   const clearIdle = () => {
     if (idleTimer === undefined) return;
@@ -50,7 +69,10 @@ export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
       if (activeLeases > 0) return;
       const browser = shared;
       shared = null;
-      if (browser) void options.close(browser);
+      if (browser) {
+        idleCloses += 1;
+        void options.close(browser);
+      }
     }, options.idleMs());
     const timer = idleTimer as { unref?: () => void };
     timer.unref?.();
@@ -58,6 +80,7 @@ export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
 
   const leaseFor = (browser: Browser): BrowserLease => {
     activeLeases += 1;
+    concurrentPeak = Math.max(concurrentPeak, activeLeases);
     let released = false;
     return {
       browser,
@@ -86,9 +109,11 @@ export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
       }
       if (shared) {
         clearIdle();
+        reuses += 1;
         return leaseFor(shared);
       }
       const browser = await options.launch();
+      launches += 1;
       if (options.reuseEnabled()) {
         shared = browser;
       }
@@ -100,6 +125,10 @@ export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
       const browser = shared;
       shared = null;
       if (browser) await options.close(browser);
+    },
+
+    stats() {
+      return { launches, reuses, concurrentPeak, activeLeases, idleCloses };
     },
 
     forget(browser) {

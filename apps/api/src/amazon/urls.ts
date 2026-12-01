@@ -31,11 +31,11 @@ export function buildReviewPageUrl(
   marketplace: string,
   asin: string,
   pageNo: number,
-  options: { filterByStar?: "critical" } = {}
+  options: { filterByStar?: "critical"; sortBy?: "helpful" } = {}
 ): string {
   const host = normalizeMarketplaceHost(marketplace);
   const url = new URL(`https://${host}/product-reviews/${asin}/`);
-  url.searchParams.set("sortBy", "recent");
+  url.searchParams.set("sortBy", options.sortBy ?? "recent");
   url.searchParams.set("reviewerType", "all_reviews");
   if (options.filterByStar) {
     url.searchParams.set("filterByStar", options.filterByStar);

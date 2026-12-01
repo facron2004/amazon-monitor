@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { ElButton, ElMessage } from "element-plus";
 import { collectApi } from "../../api-collect";
@@ -9,7 +9,7 @@ import { detailCooldownLabel, detailRetryFailureLabel, recentlyRecoveredStates }
 import { formatLocalDateTime } from "../../utils/formatters";
 
 const store = useCollectorsStore();
-const { detailRetries } = storeToRefs(store);
+const { detailRetries, browserPoolStats } = storeToRefs(store);
 
 const { canWrite } = useWriteAccess("manage_collection");
 const releasingAsin = ref<string | null>(null);
@@ -35,9 +35,7 @@ async function releaseCooldown(state: { asin: string; marketplace: string }): Pr
   }
 }
 
-onMounted(() => {
-  void store.loadDetailRetries();
-});
+
 </script>
 
 <template>
@@ -77,6 +75,12 @@ onMounted(() => {
     <div v-else class="empty-state collector-empty-state">
       <p>当前没有冷却中的详情页；连续失败的详情页会自动进入冷却，避免每次任务重复加载。</p>
     </div>
+    <p v-if="browserPoolStats" class="collector-browser-pool">
+      <small>
+        浏览器池：启动 {{ browserPoolStats.launches }} 次 · 复用 {{ browserPoolStats.reuses }} 次 ·
+        峰值并发 {{ browserPoolStats.concurrentPeak }} · 空闲关闭 {{ browserPoolStats.idleCloses }}
+      </small>
+    </p>
     <div v-if="recovered.length" class="collector-retry-recovered">
       <h4>近期恢复（7 天）</h4>
       <ul>

@@ -128,4 +128,25 @@ describe("browser pool", () => {
     // The pool no longer owns it, so releasing does not schedule another close.
     expect(closed).toEqual([launched[0]]);
   });
+
+  it("tracks launches, reuses, peak concurrency and idle closes", async () => {
+    const { pool } = createPool();
+
+    const first = await pool.acquire();
+    const second = await pool.acquire();
+    expect(pool.stats()).toMatchObject({
+      launches: 1,
+      reuses: 1,
+      concurrentPeak: 2,
+      activeLeases: 2,
+      idleCloses: 0
+    });
+
+    first.release();
+    second.release();
+    expect(pool.stats().activeLeases).toBe(0);
+
+    vi.advanceTimersByTime(60_000);
+    expect(pool.stats().idleCloses).toBe(1);
+  });
 });

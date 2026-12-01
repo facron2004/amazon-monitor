@@ -6,6 +6,7 @@ import { selectCompetitorVocTargets } from "../competitor-voc-pipeline.js";
 import { ts } from "../log.js";
 import { isoDate } from "../pipeline.js";
 import type { Store } from "../store.js";
+import { amazonBrowserPoolStats } from "../amazon/browser.js";
 import { asyncHandler, optionalNumber, optionalString } from "./http-utils.js";
 import {
   collectorRunSchema,
@@ -126,6 +127,11 @@ export function registerCollectorRoutes(
     // Idempotent: releasing an ASIN that is not cooling down is a no-op.
     store.clearDetailRetryState(context.organization.id, marketplace, asin);
     response.status(204).end();
+  });
+
+  // Browser reuse counters: proves whether the warm pool actually saves launches.
+  app.get("/api/collectors/browser-pool", (_request, response) => {
+    response.json(amazonBrowserPoolStats());
   });
 
   // Recent failures grouped by task type, plus the most repeated error messages.

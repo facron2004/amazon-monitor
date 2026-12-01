@@ -7,7 +7,10 @@ import { formatLocalDateTime } from "../../utils/formatters";
 import { useCollectorsStore } from "../../stores/collectors";
 import {
   collectionFreshnessState,
+  collectorDetailShareWarning,
+  collectorHealthScore,
   collectorTaskTypeLabels,
+  collectFailureRateLabel,
   collectFailureTrendLabel,
   collectorTypeLabel,
   formatElapsedMs,
@@ -16,7 +19,7 @@ import {
 } from "../../utils/collector-display";
 
 const store = useCollectorsStore();
-const { freshness, queueStats, workerStatus, failedJobs, loadedAt, reviewCriticalStats, failureSummary } = storeToRefs(store);
+const { freshness, queueStats, workerStatus, failedJobs, loadedAt, reviewCriticalStats, failureSummary, failureDays, detailRetries, durationTrend } = storeToRefs(store);
 
 const worker = computed(() => workerDisplay(workerStatus.value));
 const activeQueueCount = computed(() =>
@@ -24,8 +27,33 @@ const activeQueueCount = computed(() =>
 );
 const completedCount = computed(() => queueStats.value?.completedRecentCount ?? 0);
 const reviewTotals = computed(() => reviewCriticalPassTotals(reviewCriticalStats.value));
+const detailShareWarning = computed(() => collectorDetailShareWarning(durationTrend.value));
+const failureRatePercent = computed(() => {
+  const rows = failureSummary.value?.byType ?? [];
+  const jobs = rows.reduce((sum, row) => sum + row.totalJobs, 0);
+  if (jobs === 0) return null;
+  return Math.round((rows.reduce((sum, row) => sum + row.failedJobs, 0) / jobs) * 100);
+});
+const coolingAsinCount = computed(() =>
+  detailRetries.value.filter((state) => {
+    if (!state.nextRetryAt) return false;
+    return new Date(state.nextRetryAt).getTime() > Date.now();
+  }).length
+);
+const healthScore = computed(() => collectorHealthScore({
+  failureRate: failureRatePercent.value,
+  criticalTriggerRate: reviewTotals.value?.rate ?? null,
+  coolingAsinCount: coolingAsinCount.value,
+  detailShareWarning: detailShareWarning.value
+}));
+const healthTone = computed(() => `is-${healthScore.value.tone}`);
+const healthLabel = computed(() => ({ healthy: "良好", warning: "注意", danger: "风险" })[healthScore.value.tone]);
+const healthDetail = computed(() =>
+  healthScore.value.breakdown.length > 0 ? healthScore.value.breakdown.join("；") : "失败率、补采率、冷却页与耗时占比均正常"
+);
 const failureRows = computed(() => failureSummary.value?.byType ?? []);
 const failureTrend = computed(() => collectFailureTrendLabel(failureSummary.value?.daily ?? []));
+const failureRate = computed(() => collectFailureRateLabel(failureSummary.value?.byType ?? []));
 function topErrorFor(taskType: string): string | null {
   return failureSummary.value?.topErrors.find((row) => row.taskType === taskType)?.message ?? null;
 }
@@ -61,6 +89,14 @@ const oldestWait = computed(() =>
       <div><span>失败任务</span><strong>{{ failedJobs.length }}</strong><small>{{ loadedAt ? `${formatLocalDateTime(loadedAt)} 更新` : "等待刷新" }}</small></div>
     </article>
     <article class="collector-health-card">
+      <div :class="['collector-health-icon', healthTone]"><strong class="collector-health-score-value">{{ healthScore.score }}</strong></div>
+      <div>
+        <span>采集健康评分</span>
+        <strong>{{ healthLabel }}</strong>
+        <small :title="healthDetail">{{ healthDetail }}</small>
+      </div>
+    </article>
+    <article class="collector-health-card">
       <div :class="['collector-health-icon', reviewTotals && reviewTotals.rate >= 60 ? 'is-danger' : 'is-info']"><Activity :size="18" /></div>
       <div>
         <span>Review 差评补采</span>
@@ -76,8 +112,17 @@ const oldestWait = computed(() =>
         <p class="eyebrow">失败分布</p>
         <h3>近 7 天采集失败</h3>
       </div>
+      <div class="collector-failure-actions">
+        <ElButton
+          v-for="option in [7, 30]"
+          :key="option"
+          size="small"
+          :type="failureDays === option ? 'primary' : undefined"
+          @click="store.loadFailureSummary(option)"
+        >{{ option }} 天</ElButton>
+        <span v-if="failureRate" class="collector-failure-rate" :title="failureRate.title">{{ failureRate.label }}</span>
+      </div>
       <span v-if="failureTrend" :title="failureTrend.title">{{ failureTrend.label }}</span>
-      <span v-else>按任务类型与错误归类</span>
     </header>
     <div class="collector-failure-list">
       <article v-for="row in failureRows" :key="row.taskType" class="collector-failure-row">

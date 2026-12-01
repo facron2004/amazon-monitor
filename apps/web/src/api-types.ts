@@ -24,6 +24,14 @@ import type {
   CompetitorTierFilter,
 } from "./constants/competitors";
 
+export interface BrowserPoolStats {
+  launches: number;
+  reuses: number;
+  concurrentPeak: number;
+  activeLeases: number;
+  idleCloses: number;
+}
+
 export interface DetailRetryStatesResponse {
   coolingDownOnly: boolean;
   limit: number;

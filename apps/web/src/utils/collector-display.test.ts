@@ -4,6 +4,8 @@ import {
   collectorDetailShareWarning,
   collectorTrendSummary,
   collectorTypeLabel,
+  collectFailureRateLabel,
+  collectorHealthScore,
   collectFailureTrendLabel,
   matchCollectorLog,
   reviewCriticalPassSummary,
@@ -203,5 +205,54 @@ describe("collectFailureTrendLabel", () => {
   it("handles a quiet week and empty data", () => {
     expect(collectFailureTrendLabel([{ date: "2026-12-02", failedJobs: 0 }])?.title).toContain("近 7 天没有失败");
     expect(collectFailureTrendLabel([])).toBeNull();
+  });
+});
+
+describe("collectFailureRateLabel", () => {
+  it("sums failures across task types", () => {
+    const rate = collectFailureRateLabel([
+      { totalJobs: 5, failedJobs: 4 },
+      { totalJobs: 1, failedJobs: 1 }
+    ]);
+    expect(rate?.label).toBe("失败率 5/6（83%）");
+    expect(rate?.title).toBe("4/5 · 1/1");
+  });
+
+  it("returns null without jobs", () => {
+    expect(collectFailureRateLabel([])).toBeNull();
+  });
+});
+
+describe("collectorHealthScore", () => {
+  it("stays healthy for a clean week", () => {
+    expect(collectorHealthScore({
+      failureRate: 0,
+      criticalTriggerRate: 10,
+      coolingAsinCount: 0,
+      detailShareWarning: null
+    })).toEqual({ score: 100, tone: "healthy", breakdown: [] });
+  });
+
+  it("subtracts for failures, cooling pages and report bias", () => {
+    const result = collectorHealthScore({
+      failureRate: 30,
+      criticalTriggerRate: 80,
+      coolingAsinCount: 2,
+      detailShareWarning: "近 3 天详情页耗时占比超过 80%"
+    });
+    expect(result.score).toBe(50);
+    expect(result.tone).toBe("danger");
+    expect(result.breakdown).toHaveLength(4);
+  });
+
+  it("never goes below zero and reports danger", () => {
+    const result = collectorHealthScore({
+      failureRate: 90,
+      criticalTriggerRate: 100,
+      coolingAsinCount: 20,
+      detailShareWarning: "x"
+    });
+    expect(result.score).toBe(25);
+    expect(result.tone).toBe("danger");
   });
 });

@@ -185,6 +185,9 @@ export async function runReviewVocCollectionForProduct(
   const criticalPages = pages.filter((page) => page.filterByStar === "critical");
   const criticalPageCount = criticalPages.length;
   const criticalReviewCount = criticalPages.reduce((sum, page) => sum + page.reviews.length, 0);
+  const helpfulPages = pages.filter((page) => page.sortBy === "helpful");
+  const helpfulPageCount = helpfulPages.length;
+  const helpfulReviewCount = helpfulPages.reduce((sum, page) => sum + page.reviews.length, 0);
     ensureActive();
 
     // The critical pass may repeat reviews already present in the recent list.
@@ -238,6 +241,7 @@ export async function runReviewVocCollectionForProduct(
 
     const summaryParts = [`${usableReviews.length} review(s) stored`];
   if (criticalPageCount > 0) summaryParts.push(`critical pass: ${criticalPageCount} page(s), ${criticalReviewCount} review(s)`);
+  if (helpfulPageCount > 0) summaryParts.push(`helpful pass: ${helpfulPageCount} page(s), ${helpfulReviewCount} review(s)`);
     if (zeroReviewPage) summaryParts.push("product has no reviews");
     if (skippedDateCount > 0) summaryParts.push(`${skippedDateCount} skipped (unparseable date)`);
     if (syncStatus === "partial") summaryParts.push("no storable reviews extracted");
@@ -256,6 +260,8 @@ export async function runReviewVocCollectionForProduct(
         successCount: 0,
         criticalPageCount,
         criticalReviewCount,
+        helpfulPageCount,
+        helpfulReviewCount,
         errorMessage: summary,
         retryable: true
       });
@@ -274,6 +280,8 @@ export async function runReviewVocCollectionForProduct(
       successCount: usableReviews.length,
       criticalPageCount,
       criticalReviewCount,
+      helpfulPageCount,
+      helpfulReviewCount,
       errorMessage: skippedDateCount > 0 ? summary : null
     });
   } catch (error) {
@@ -422,6 +430,8 @@ interface ReviewTaskLogInput {
   errorMessage: string | null;
   criticalPageCount?: number;
   criticalReviewCount?: number;
+  helpfulPageCount?: number;
+  helpfulReviewCount?: number;
   retryable?: boolean;
   retryAfterMs?: number;
 }
@@ -440,6 +450,8 @@ function writeReviewTaskLog(store: Store, input: ReviewTaskLogInput): CollectJob
     successCount: input.successCount,
     criticalPageCount: input.criticalPageCount ?? null,
     criticalReviewCount: input.criticalReviewCount ?? null,
+    helpfulPageCount: input.helpfulPageCount ?? null,
+    helpfulReviewCount: input.helpfulReviewCount ?? null,
     failCount: input.status === "failed" ? 1 : 0,
     errorMessage: input.errorMessage,
     retryCount: 0

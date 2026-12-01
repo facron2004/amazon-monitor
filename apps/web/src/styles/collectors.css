@@ -66,6 +66,17 @@
   margin-top: 12px;
 }
 
+.collector-failure-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.collector-failure-rate {
+  font-size: var(--text-xs);
+  color: var(--apple-label-secondary);
+}
+
 .collector-failure-list {
   display: grid;
   gap: 6px;
@@ -89,6 +100,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.collector-health-score-value {
+  color: inherit;
+  font-size: var(--text-md);
+  font-weight: 700;
+  line-height: 1;
 }
 
 .collector-health-card {
@@ -518,4 +536,9 @@
     align-items: flex-start;
     flex-direction: column;
   }
+}
+
+.collector-browser-pool {
+  margin: 10px 0 0;
+  color: var(--apple-label-tertiary);
 }

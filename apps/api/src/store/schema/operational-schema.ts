@@ -67,7 +67,9 @@ CREATE TABLE IF NOT EXISTS amazon_collect_task_log (
   card_count INTEGER,
   detail_count INTEGER,
   critical_page_count INTEGER,
-  critical_review_count INTEGER
+  critical_review_count INTEGER,
+  helpful_page_count INTEGER,
+  helpful_review_count INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_collect_task_log_org_id ON amazon_collect_task_log(org_id, id DESC);
 

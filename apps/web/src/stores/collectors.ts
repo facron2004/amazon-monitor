@@ -14,6 +14,7 @@ import type {
   QueueStats,
   WorkerStatus
 } from "@amazon-monitor/shared";
+import type { BrowserPoolStats } from "../api-types";
 import { clearRequestCache } from "../api-base";
 import { categoryApi } from "../api-categories";
 import { collectApi, type CollectorRunPayload } from "../api-collect";
@@ -32,6 +33,8 @@ export const useCollectorsStore = defineStore("collectors", () => {
   const detailRetries = ref<DetailRetryState[]>([]);
   const reviewCriticalStats = ref<ReviewCriticalPassStat[]>([]);
   const failureSummary = ref<CollectFailureSummary | null>(null);
+  const failureDays = ref(7);
+  const browserPoolStats = ref<BrowserPoolStats | null>(null);
   const logsTotal = ref(0);
   const logsLimit = ref(50);
   const logsOffset = ref(0);
@@ -103,12 +106,14 @@ export const useCollectorsStore = defineStore("collectors", () => {
 
   async function loadCenter(initialLoad: boolean): Promise<void> {
     try {
-      const [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextQueueStats, nextWorkerStatus, nextTargets] = await Promise.allSettled([
+      const [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextQueueStats, nextWorkerStatus, nextTargets] = await Promise.allSettled([
         collectApi.listJobs(200, 0),
         collectApi.listLogsPage(logsLimit.value, logsOffset.value),
         collectApi.fetchFreshness(),
         collectApi.reviewCriticalStats(30),
-        collectApi.failureSummary(7),
+        collectApi.failureSummary(failureDays.value),
+        collectApi.detailRetries({ limit: 20 }),
+        collectApi.browserPool(),
         collectApi.fetchQueueStats(),
         collectApi.fetchWorkerStatus(),
         loadTargets()
@@ -123,10 +128,12 @@ export const useCollectorsStore = defineStore("collectors", () => {
       if (nextFreshness.status === "fulfilled") freshness.value = nextFreshness.value;
       reviewCriticalStats.value = nextReviewStats.status === "fulfilled" ? nextReviewStats.value.stats : [];
       failureSummary.value = nextFailures.status === "fulfilled" ? nextFailures.value : null;
+      if (nextDetailRetries.status === "fulfilled") detailRetries.value = nextDetailRetries.value.states;
+      browserPoolStats.value = nextBrowserPool.status === "fulfilled" ? nextBrowserPool.value : null;
       if (nextQueueStats.status === "fulfilled") queueStats.value = nextQueueStats.value;
       if (nextWorkerStatus.status === "fulfilled") workerStatus.value = nextWorkerStatus.value;
 
-      const failures = [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextQueueStats, nextWorkerStatus, nextTargets]
+      const failures = [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextQueueStats, nextWorkerStatus, nextTargets]
         .filter((item) => item.status === "rejected");
       if (failures.length > 0) {
         const first = failures[0] as PromiseRejectedResult;
@@ -212,6 +219,17 @@ export const useCollectorsStore = defineStore("collectors", () => {
     query.value = "";
   }
 
+  async function loadFailureSummary(days = failureDays.value): Promise<void> {
+    failureDays.value = days;
+    try {
+      const response = await collectApi.failureSummary(days);
+      failureSummary.value = response;
+    } catch {
+      // Secondary readout: keep the collectors view usable without it.
+      failureSummary.value = null;
+    }
+  }
+
   async function loadReviewCriticalStats(): Promise<void> {
     try {
       const response = await collectApi.reviewCriticalStats(30);
@@ -248,8 +266,10 @@ export const useCollectorsStore = defineStore("collectors", () => {
     logs,
     durationTrend,
     detailRetries,
+    browserPoolStats,
     reviewCriticalStats,
     failureSummary,
+    failureDays,
     logsTotal,
     logsLimit,
     logsOffset,
@@ -281,6 +301,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
     loadDurationTrend,
     loadDetailRetries,
     loadReviewCriticalStats,
+    loadFailureSummary,
     clearFilters
   };
 });

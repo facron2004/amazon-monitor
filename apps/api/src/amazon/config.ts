@@ -313,6 +313,16 @@ export function reviewPageDelayMs(): number {
 
 /** Max review list pages per product per run. One page is the latest 10 reviews. */
 /** How many `filterByStar=critical` pages to request when recent reviews lack negatives. */
+/** Extra "most helpful" page requested when the recent list is sparse. */
+export function reviewTopPassPages(): number {
+  return intEnv("AMAZON_REVIEW_TOP_PASS_PAGES", 1, 0, 5);
+}
+
+/** Collected-review count below which the helpful-sorted top pass runs. */
+export function reviewTopPassSampleThreshold(): number {
+  return intEnv("AMAZON_REVIEW_TOP_PASS_THRESHOLD", 8, 0, 100);
+}
+
 export function reviewCriticalPages(): number {
   return intEnv("AMAZON_REVIEW_CRITICAL_PAGES", 1, 0, 5);
 }

@@ -155,6 +155,9 @@ export interface CollectTaskLog {
   /** Supplementary `filterByStar=critical` review pages requested and their reviews. */
   criticalPageCount?: number | null;
   criticalReviewCount?: number | null;
+  /** Supplementary `sortBy=helpful` review pages requested and their reviews. */
+  helpfulPageCount?: number | null;
+  helpfulReviewCount?: number | null;
 }
 
 /** Per-ASIN detail-page retry memory (repeated failures get a cooldown). */

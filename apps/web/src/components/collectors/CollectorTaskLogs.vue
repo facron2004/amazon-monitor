@@ -46,6 +46,9 @@ function logPhaseTitle(log: CollectTaskLog): string | undefined {
   if (typeof log.criticalPageCount === "number" && log.criticalPageCount > 0) {
     parts.push(`差评补采 ${log.criticalPageCount} 页 / ${log.criticalReviewCount ?? 0} 条`);
   }
+  if (typeof log.helpfulPageCount === "number" && log.helpfulPageCount > 0) {
+    parts.push(`有用评论补采 ${log.helpfulPageCount} 页 / ${log.helpfulReviewCount ?? 0} 条`);
+  }
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 

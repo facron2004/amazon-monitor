@@ -465,4 +465,24 @@ describe("collector routes", () => {
 
     db.close();
   });
+
+  it("exposes the shared browser pool counters", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const response = await api.get("/api/collectors/browser-pool").expect(200);
+    expect(response.body).toEqual({
+      launches: expect.any(Number),
+      reuses: expect.any(Number),
+      concurrentPeak: expect.any(Number),
+      activeLeases: expect.any(Number),
+      idleCloses: expect.any(Number)
+    });
+    expect(response.body.activeLeases).toBeGreaterThanOrEqual(0);
+
+    db.close();
+  });
 });

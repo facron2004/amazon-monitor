@@ -16,6 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-02
+
+### Added
+
+- **有用评论补采可视化**：任务日志新增 `helpful_page_count` / `helpful_review_count`（schema 双写 + 两处 `ensureColumn` 迁移），Review 执行的耗时提示追加「有用评论补采 N 页 / M 条」，与「差评补采」并列显示，便于判断某个商品是差评偏少（需要 critical 页）还是评论总量太少（需要 helpful 页）。pipeline 用例断言两类补采计数同时落库。
+- **Review「有用」评论补采**：最近评论条数少于阈值（`AMAZON_REVIEW_TOP_PASS_THRESHOLD`，默认 8）时，额外请求一页 `sortBy=helpful`（`AMAZON_REVIEW_TOP_PASS_PAGES`，默认 1，0 关闭）——新品/低评论量商品的评论列表往往不足一页，补上买家置顶的「最有帮助」评论后 VOC 样本更接近真实口碑；与差评补采互不冲突（差评不足→补 critical，评论太少→补 helpful），共用限速器与去重，补采失败只放弃补充页、封锁仍按原逻辑终止。
+- **浏览器复用指标**：浏览器池新增启动/复用/峰值并发/空闲关闭计数，`GET /api/collectors/browser-pool` 返回进程生命周期统计；采集中心「详情页重试记忆」面板底部显示「浏览器池：启动 X · 复用 Y · 峰值并发 Z · 空闲关闭 W」，可直接验证热浏览器复用是否生效（配合上一轮 Review 采集复用）。池计数逻辑配 1 个单测（连续两次 acquire 复用同一浏览器、峰值并发、空闲关闭）。
+- **Review 采集复用热浏览器（性能）**：Review/竞品评论采集不再每个目标 `launch → close` 一次 Chromium，而是和关键词/类目采集共用同一个热浏览器池（每个目标仍使用独立 context 做语言/站点隔离，context 先关闭再归还浏览器）。每次评论目标省掉约 1s 启动开销，采集中心一天多个目标时收益叠加。生命周期抽成 `withReviewBrowser` 辅助函数并配 5 个单测（正常归还、采集异常、建 context 失败、中途 abort、开始前已 abort），确保 context 不泄漏、lease 只归还一次。
+- **采集健康评分**：健康面板新增「采集健康评分」卡片（0–100，绿/黄/红三档），由可观测问题扣分得出：失败率（>10% 起扣，最多 -40）、冷却中的详情页（每个 -3，最多 -15）、差评补采触发率（≥60% -10）、详情页耗时占比预警（-10）；悬停列出每一笔扣分原因。所有输入都来自已有面板数据（`collectorHealthScore`，+3 用例）。详情页冷却列表并入采集中心统一刷新，避免面板各自请求。
+- **失败面板时间窗口与失败率**：健康面板失败区块新增 `7 天 / 30 天` 切换（复用 `failure-summary?days=` 接口），切换后重新拉取分布与趋势；同时显示「失败率 5/6（83%）」并按任务类型在悬停里给出明细（`collectFailureRateLabel`，+2 用例）。绝对失败数会被任务量变化干扰，失败率更适合判断采集健康度。
+
 ## [1.8.0] - 2026-12-02
 
 ### Added
