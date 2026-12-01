@@ -5,6 +5,7 @@ import {
   collectorTrendSummary,
   collectorTypeLabel,
   collectFailureRateLabel,
+  qualityGapStreaks,
   collectorHealthScore,
   collectFailureTrendLabel,
   matchCollectorLog,
@@ -314,5 +315,49 @@ describe("collectorHealthScore with BSR quality", () => {
     );
     expect(collectorHealthScore({ ...base, bsrQualityOkRate: 70 }).score).toBe(90);
     expect(collectorHealthScore({ ...base, bsrQualityOkRate: 95 }).score).toBe(100);
+  });
+});
+
+describe("qualityGapStreaks", () => {
+  const row = (category: string, snapshotDate: string, issue: string | null = "Missing ranks") => ({
+    category,
+    sourceName: category,
+    snapshotDate,
+    issue
+  });
+
+  it("counts consecutive days per category and ignores gaps in the middle", () => {
+    const streaks = qualityGapStreaks([
+      row("Ice Makers", "2026-12-03"),
+      row("Ice Makers", "2026-12-02"),
+      row("Ice Makers", "2026-11-30"),
+      row("Blenders", "2026-12-03")
+    ]);
+
+    expect(streaks[0]).toMatchObject({ category: "Ice Makers", days: 2, latestDate: "2026-12-03" });
+    expect(streaks[1]).toMatchObject({ category: "Blenders", days: 1 });
+  });
+
+  it("deduplicates repeated rows for the same day and handles empty input", () => {
+    expect(qualityGapStreaks([row("Ice Makers", "2026-12-03"), row("Ice Makers", "2026-12-03")])[0].days).toBe(1);
+    expect(qualityGapStreaks([])).toEqual([]);
+  });
+});
+
+describe("collectorHealthScore with keyword partial rate", () => {
+  const base = {
+    failureRate: 0,
+    criticalTriggerRate: 0,
+    coolingAsinCount: 0,
+    detailShareWarning: null
+  };
+
+  it("penalises jobs that keep stopping before the page plan", () => {
+    expect(collectorHealthScore({ ...base, keywordPartialRate: 30 }).score).toBe(90);
+    expect(collectorHealthScore({ ...base, keywordPartialRate: 60 }).score).toBe(80);
+    expect(collectorHealthScore({ ...base, keywordPartialRate: 10 }).score).toBe(100);
+    expect(collectorHealthScore({ ...base, keywordPartialRate: 60 }).breakdown).toContain(
+      "关键词 partial 率 60%（-20）"
+    );
   });
 });

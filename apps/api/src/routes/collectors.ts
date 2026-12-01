@@ -163,6 +163,15 @@ export function registerCollectorRoutes(
     response.json({ days, rows });
   });
 
+  // Keyword coverage: how often a keyword run had to stop before the page plan.
+  app.get("/api/collectors/keyword-coverage", (request, response) => {
+    const context = requireSessionContext(request);
+    const days = Math.min(90, Math.max(1, Math.floor(optionalNumber(request.query.days) ?? 7)));
+    const summary = store.getKeywordCoverageSummary(days, context.organization.id);
+    const partialRate = summary.jobs > 0 ? Math.round((summary.partialJobs / summary.jobs) * 100) : 0;
+    response.json({ days, jobs: summary.jobs, partialJobs: summary.partialJobs, partialRate });
+  });
+
   // Category BSR quality: ok/partial/empty counts for the recent window.
   app.get("/api/collectors/bsr-quality-summary", (request, response) => {
     const context = requireSessionContext(request);

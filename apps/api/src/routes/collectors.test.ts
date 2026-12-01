@@ -581,4 +581,36 @@ describe("collector routes", () => {
     db.close();
   });
 
+  it("summarises keyword coverage and partial runs", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const now = new Date().toISOString();
+    const log = (errorMessage: string | null) => store.insertTaskLog({
+      orgId: 1,
+      taskType: "keyword_collect",
+      keywordId: null,
+      keyword: "ice maker",
+      marketplace: "amazon.com",
+      status: "success",
+      startTime: now,
+      endTime: now,
+      pageCount: 2,
+      successCount: 16,
+      failCount: 0,
+      errorMessage,
+      retryCount: 0
+    });
+    log(null);
+    log("Partial collection: 1/3 pages (job time budget exhausted)");
+
+    const response = await api.get("/api/collectors/keyword-coverage?days=7").expect(200);
+    expect(response.body).toEqual({ days: 7, jobs: 2, partialJobs: 1, partialRate: 50 });
+
+    db.close();
+  });
+
 });

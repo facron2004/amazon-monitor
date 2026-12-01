@@ -412,6 +412,8 @@ export interface CollectorHealthInput {
   browserReuseRate?: number | null;
   /** Share of category BSR snapshots collected without gaps, null when unknown. */
   bsrQualityOkRate?: number | null;
+  /** Share of keyword runs that stopped before the page plan (percent), null when unknown. */
+  keywordPartialRate?: number | null;
 }
 
 export interface CollectorHealthScore {
@@ -464,6 +466,13 @@ export function collectorHealthScore(input: CollectorHealthInput): CollectorHeal
       breakdown.push(`类目采集质量 ok 率 ${input.bsrQualityOkRate}%（-${penalty}）`);
     }
   }
+  if (input.keywordPartialRate !== null && input.keywordPartialRate !== undefined) {
+    const penalty = input.keywordPartialRate >= 50 ? 20 : input.keywordPartialRate >= 25 ? 10 : 0;
+    if (penalty > 0) {
+      score -= penalty;
+      breakdown.push(`关键词 partial 率 ${input.keywordPartialRate}%（-${penalty}）`);
+    }
+  }
 
   const clamped = Math.max(0, Math.min(100, score));
   return {
@@ -485,4 +494,59 @@ export function reviewPassMixSummary(
     label: `补采构成：差评 ${critical} 次 · 有用 ${helpful} 次`,
     title: `近 30 天差评补采 ${critical} 次（critical 页），有用评论补采 ${helpful} 次（helpful 页）`
   };
+}
+
+export interface QualityGapStreak {
+  category: string;
+  sourceName: string;
+  /** Number of consecutive calendar days with a gap, ending on latestDate. */
+  days: number;
+  latestDate: string;
+  latestIssue: string | null;
+}
+
+/**
+ * Collapse gap rows into per-category streaks: a category that misses ranks on
+ * consecutive days is a different problem from a one-off partial run.
+ */
+export function qualityGapStreaks(
+  rows: readonly {
+    category: string;
+    sourceName: string;
+    snapshotDate: string;
+    issue: string | null;
+  }[]
+): QualityGapStreak[] {
+  const byScope = new Map<string, { category: string; sourceName: string; dates: Map<string, string | null> }>();
+  for (const row of rows) {
+    const key = `${row.category}|${row.sourceName}`;
+    const entry = byScope.get(key) ?? { category: row.category, sourceName: row.sourceName, dates: new Map() };
+    if (!entry.dates.has(row.snapshotDate)) {
+      entry.dates.set(row.snapshotDate, row.issue ?? null);
+    }
+    byScope.set(key, entry);
+  }
+
+  const streaks: QualityGapStreak[] = [];
+  for (const entry of byScope.values()) {
+    const dates = [...entry.dates.keys()].sort().reverse();
+    if (dates.length === 0) continue;
+    let days = 1;
+    for (let index = 1; index < dates.length; index += 1) {
+      const newer = Date.parse(`${dates[index - 1]}T00:00:00.000Z`);
+      const older = Date.parse(`${dates[index]}T00:00:00.000Z`);
+      if (!Number.isFinite(newer) || !Number.isFinite(older)) break;
+      if (Math.round((newer - older) / 86_400_000) !== 1) break;
+      days += 1;
+    }
+    streaks.push({
+      category: entry.category,
+      sourceName: entry.sourceName,
+      days,
+      latestDate: dates[0],
+      latestIssue: entry.dates.get(dates[0]) ?? null
+    });
+  }
+
+  return streaks.sort((left, right) => right.days - left.days || right.latestDate.localeCompare(left.latestDate));
 }

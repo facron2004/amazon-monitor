@@ -4,6 +4,7 @@ import type {
   ReviewCriticalPassStatsResponse,
   BsrQualitySummaryResponse,
   BsrQualityIssuesResponse,
+  KeywordCoverageSummaryResponse,
   CollectFailureSummaryResponse,
   CollectTaskLog,
   CollectTaskLogListResponse,
@@ -39,6 +40,7 @@ export const collectApi = {
   browserPool: () => request<BrowserPoolStats>("/collectors/browser-pool"),
   bsrQualitySummary: (days = 7) => request<BsrQualitySummaryResponse>(`/collectors/bsr-quality-summary?days=${days}`),
   bsrQualityIssues: (days = 7) => request<BsrQualityIssuesResponse>(`/collectors/bsr-quality-issues?days=${days}`),
+  keywordCoverage: (days = 7) => request<KeywordCoverageSummaryResponse>(`/collectors/keyword-coverage?days=${days}`),
   failureSummary: (days = 7) =>
     request<CollectFailureSummaryResponse>(`/collectors/failure-summary?days=${days}`),
   reviewCriticalStats: (days = 30) =>

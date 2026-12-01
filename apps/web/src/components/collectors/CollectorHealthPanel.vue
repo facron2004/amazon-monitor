@@ -13,6 +13,7 @@ import {
   collectFailureRateLabel,
   collectFailureTrendLabel,
   collectorTypeLabel,
+  qualityGapStreaks,
   formatElapsedMs,
   reviewCriticalPassTotals,
   reviewPassMixSummary,
@@ -20,7 +21,7 @@ import {
 } from "../../utils/collector-display";
 
 const store = useCollectorsStore();
-const { freshness, queueStats, workerStatus, failedJobs, loadedAt, reviewCriticalStats, failureSummary, failureDays, detailRetries, durationTrend, browserPoolStats, bsrQuality, bsrQualityIssues } = storeToRefs(store);
+const { freshness, queueStats, workerStatus, failedJobs, loadedAt, reviewCriticalStats, failureSummary, failureDays, detailRetries, durationTrend, browserPoolStats, bsrQuality, bsrQualityIssues, keywordCoverage } = storeToRefs(store);
 
 const worker = computed(() => workerDisplay(workerStatus.value));
 const activeQueueCount = computed(() =>
@@ -59,8 +60,17 @@ const healthScore = computed(() => collectorHealthScore({
   coolingAsinCount: coolingAsinCount.value,
   detailShareWarning: detailShareWarning.value,
   browserReuseRate: browserReuseRate.value,
-  bsrQualityOkRate: bsrQualityOkRate.value
+  bsrQualityOkRate: bsrQualityOkRate.value,
+  keywordPartialRate: keywordCoverage.value?.partialRate ?? null
 }));
+const keywordCoverageTone = computed(() =>
+  keywordCoverage.value && keywordCoverage.value.partialJobs > 0 ? "is-warning" : "is-healthy"
+);
+const keywordCoverageLabel = computed(() =>
+  keywordCoverage.value
+    ? `近 7 天 ${keywordCoverage.value.jobs} 次 · partial ${keywordCoverage.value.partialJobs}（${keywordCoverage.value.partialRate}%）`
+    : "近 7 天暂无关键词采集"
+);
 const bsrQualityTone = computed(() =>
   bsrQuality.value && (bsrQuality.value.partial > 0 || bsrQuality.value.empty > 0) ? "is-warning" : "is-healthy"
 );
@@ -69,6 +79,11 @@ const bsrQualityLabel = computed(() =>
     ? `ok ${bsrQuality.value.ok} · partial ${bsrQuality.value.partial} · empty ${bsrQuality.value.empty}`
     : "近 7 天暂无类目采集"
 );
+const qualityStreaks = computed(() => qualityGapStreaks(bsrQualityIssues.value));
+const persistentGapCount = computed(() => qualityStreaks.value.filter((streak) => streak.days >= 2).length);
+function streakDaysFor(row: { category: string; sourceName: string }): number {
+  return qualityStreaks.value.find((streak) => streak.category === row.category && streak.sourceName === row.sourceName)?.days ?? 1;
+}
 const healthTone = computed(() => `is-${healthScore.value.tone}`);
 const healthLabel = computed(() => ({ healthy: "良好", warning: "注意", danger: "风险" })[healthScore.value.tone]);
 const healthDetail = computed(() =>
@@ -112,6 +127,14 @@ const oldestWait = computed(() =>
       <div><span>失败任务</span><strong>{{ failedJobs.length }}</strong><small>{{ loadedAt ? `${formatLocalDateTime(loadedAt)} 更新` : "等待刷新" }}</small></div>
     </article>
     <article class="collector-health-card">
+      <div :class="['collector-health-icon', keywordCoverageTone]"><Activity :size="18" /></div>
+      <div>
+        <span>关键词采集覆盖</span>
+        <strong>{{ keywordCoverage ? `${keywordCoverage.jobs - keywordCoverage.partialJobs}/${keywordCoverage.jobs}` : "—" }}</strong>
+        <small>{{ keywordCoverageLabel }}</small>
+      </div>
+    </article>
+    <article class="collector-health-card">
       <div :class="['collector-health-icon', bsrQualityTone]"><Activity :size="18" /></div>
       <div>
         <span>类目采集质量</span>
@@ -144,13 +167,14 @@ const oldestWait = computed(() =>
         <p class="eyebrow">采集缺口</p>
         <h3>近 7 天类目采集缺口</h3>
       </div>
-      <span>{{ bsrQualityIssues.length }} 条</span>
+      <span>{{ bsrQualityIssues.length }} 条 · {{ persistentGapCount }} 个类目连续缺口</span>
     </header>
     <ul class="collector-quality-issue-list">
       <li v-for="row in bsrQualityIssues.slice(0, 5)" :key="`${row.snapshotDate}-${row.sourceName}-${row.category}`">
         <strong>{{ row.category }}</strong>
         <span>{{ row.snapshotDate }} · {{ row.qualityStatus }} · {{ row.actualCount }}/{{ row.expectedCount ?? "-" }}</span>
         <small :title="row.issue ?? undefined">{{ row.issue ?? "-" }}</small>
+        <span v-if="streakDaysFor(row) >= 2" class="collector-gap-streak">连续 {{ streakDaysFor(row) }} 天</span>
       </li>
     </ul>
   </section>

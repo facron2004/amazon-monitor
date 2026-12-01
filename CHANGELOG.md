@@ -16,6 +16,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.0] - 2026-12-02
+
+### Added
+
+- **关键词 partial 率纳入健康评分**：partial 率 ≥25% 扣 10 分、≥50% 扣 20 分，评分悬停明细写出「关键词 partial 率 60%（-20）」；与类目质量、补采率、冷却页等并列，让"关键词采集经常提前收工"直接影响健康分。
+
+
+### Added
+
+- **关键词采集覆盖**：新增 `GET /api/collectors/keyword-coverage?days=7`（组织隔离、OpenAPI 已登记）——统计关键词任务总数与「Partial collection」次数/占比（任务日志里 pipeline 已记录的分页未采完标记）；采集中心健康面板新增「关键词采集覆盖」卡片，显示完整/总数与 partial 占比，有 partial 时警示色。关键词采集是否因时间预算/翻页中断而缩水，一眼可见。
+
+
+### Added
+
+- **类目缺口持续性提示**：采集缺口区块把逐行数据合并为「按类目的连续天数」——同一类目连续多天 partial/empty 时显示「连续 N 天」标签，标题汇总「N 个类目连续缺口」；一次性 partial 与持续性缺口被区分开（纯函数 `qualityGapStreaks`，+2 用例：连续/间隔计数、同日去重与空输入）。
+
 ## [1.14.0] - 2026-12-02
 
 ### Added

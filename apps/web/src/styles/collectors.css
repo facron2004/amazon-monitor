@@ -76,7 +76,7 @@
 
 .collector-quality-issue-list li {
   display: grid;
-  grid-template-columns: 140px 200px minmax(0, 1fr);
+  grid-template-columns: 140px 200px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   font-size: var(--text-xs);
@@ -86,6 +86,14 @@
 .collector-quality-issue-list strong {
   color: var(--apple-label);
   font-weight: 600;
+}
+
+.collector-gap-streak {
+  justify-self: start;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  color: var(--apple-orange-text);
+  background: var(--apple-orange-tint);
 }
 
 .collector-quality-issue-list small {

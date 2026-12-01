@@ -211,6 +211,15 @@ export interface BsrQualityIssuesResponse {
   rows: BsrQualityIssueRow[];
 }
 
+/** Keyword collection coverage over a window (full vs partial page runs). */
+export interface KeywordCoverageSummaryResponse {
+  days: number;
+  jobs: number;
+  /** Jobs whose task log carried the "Partial collection" note. */
+  partialJobs: number;
+  partialRate: number;
+}
+
 /** BSR snapshot quality counts for the collectors health view. */
 export interface BsrQualitySummaryResponse {
   days: number;

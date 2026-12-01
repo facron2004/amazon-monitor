@@ -26,6 +26,7 @@ type OperationalStoreMethods = Pick<
   | "countTaskLogs"
   | "getCollectDurationTrend"
   | "getReviewCriticalPassStats"
+  | "getKeywordCoverageSummary"
   | "getCollectFailureSummary"
   | "saveDailyReport"
   | "getDailyReport"
@@ -265,6 +266,24 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
         })),
         topErrors,
         daily
+      };
+    },
+
+    getKeywordCoverageSummary(days, orgId) {
+      const clampedDays = Math.min(90, Math.max(1, Math.floor(days)));
+      const startDate = isoDateOffset(nowIso().slice(0, 10), -(clampedDays - 1));
+      const row = db
+        .prepare(
+          `SELECT COUNT(*) AS jobs,
+                  SUM(CASE WHEN error_message LIKE '%Partial collection%' THEN 1 ELSE 0 END) AS partial_jobs
+           FROM amazon_collect_task_log
+           WHERE task_type = 'keyword_collect' AND start_time >= ?
+             AND (? IS NULL OR org_id = ?)`
+        )
+        .get(startDate, orgId ?? null, orgId ?? null) as { jobs: number; partial_jobs: number } | undefined;
+      return {
+        jobs: Number(row?.jobs ?? 0),
+        partialJobs: Number(row?.partial_jobs ?? 0)
       };
     },
 

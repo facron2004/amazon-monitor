@@ -347,6 +347,12 @@ export interface BsrStore {
     offset?: number;
   }): BsrSnapshotQuality[];
   /** ok/partial/empty counts of BSR snapshot quality in the window. */
+  /** Keyword collection runs vs partial-page runs in the window. */
+  getKeywordCoverageSummary(
+    days: number,
+    orgId?: number,
+  ): { jobs: number; partialJobs: number };
+
   getBsrQualitySummary(
     days: number,
     orgId?: number,
