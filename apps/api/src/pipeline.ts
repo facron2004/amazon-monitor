@@ -14,6 +14,7 @@ import {
 } from "@amazon-monitor/shared";
 import { PlaywrightAmazonSearchCollector, runLimitedConcurrency, type AmazonSearchCollector } from "./amazon-collector.js";
 import { abortErrorIfSignaled, throwIfAborted } from "./amazon/abort.js";
+import { adsPressureThresholdPoints } from "./amazon/config.js";
 import { createDetailRetryHooks } from "./amazon/detail-retry.js";
 import { buildDailyReportVocSection } from "./report-voc-section.js";
 import type { CollectionPhaseStats } from "./amazon/types.js";
@@ -162,14 +163,30 @@ export async function runCollectionForKeyword(
 
     // Competition mix for the report: today's ads/badges/coupons plus the 7-day
     // ads share so the report can state whether paid placement is growing.
-    const todayCompetition = store.listKeywordCompetition(keyword.id, date, date)[0] ?? null;
+    // Today's mix comes from the in-memory snapshot (the DB rows are written later in
+    // the transaction), while the 7-day history comes from the stored snapshots.
+    const todayCompetition = snapshots.length > 0
+      ? {
+        cardCount: snapshots.length,
+        sponsoredCount: snapshots.filter((snapshot) => snapshot.isSponsored).length,
+        badgeCount: snapshots.filter((snapshot) => Boolean(snapshot.cardBadge)).length,
+        couponCount: snapshots.filter((snapshot) => Boolean(snapshot.couponText)).length
+      }
+      : null;
     const historyStart = shiftIsoDate(date, -7);
     const historyEnd = shiftIsoDate(date, -1);
     const historyCompetition = store.listKeywordCompetition(keyword.id, historyStart, historyEnd);
     const historyCards = historyCompetition.reduce((sum, point) => sum + point.cardCount, 0);
     const historySponsored = historyCompetition.reduce((sum, point) => sum + point.sponsoredCount, 0);
     const previousAdsShare = historyCards > 0 ? Math.round((historySponsored / historyCards) * 100) : null;
-    const competition = todayCompetition ? { ...todayCompetition, previousAdsShare } : null;
+    const recentShares = todayCompetition
+      ? [...store.listKeywordCompetition(keyword.id, shiftIsoDate(date, -2), shiftIsoDate(date, -1))
+        .map((point) => Math.round((point.sponsoredCount / Math.max(1, point.cardCount)) * 100)),
+      Math.round((todayCompetition.sponsoredCount / Math.max(1, todayCompetition.cardCount)) * 100)]
+      : [];
+    const competition = todayCompetition
+      ? { ...todayCompetition, previousAdsShare, recentShares, thresholdPoints: adsPressureThresholdPoints() }
+      : null;
 
     const report = buildDailyReportMarkdown({
       competition,
@@ -206,7 +223,7 @@ export async function runCollectionForKeyword(
       store.deleteAlertsForKeywordDate(keyword.keyword, date, keyword.orgId);
       store.insertAlerts(analysis.alerts, keyword.orgId);
       store.upsertCompetitorsFromSnapshots(snapshots, keyword.orgId);
-      generateKeywordSnapshotDiffEvents(store, keyword, date, snapshots, previous);
+      generateKeywordSnapshotDiffEvents(store, keyword, date, snapshots, previous, competition);
       const vocSection = buildDailyReportVocSection(store, {
       orgId: keyword.orgId,
       asins: snapshots.slice(0, 30).map((snapshot) => snapshot.asin),

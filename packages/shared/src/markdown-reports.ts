@@ -48,7 +48,10 @@ export function buildCategoryReportMarkdown(input: CategoryReportInput): string 
     ...renderCategorySignalLines(newProducts),
     "",
     "## 六、价格与促销",
-    ...renderCategorySignalLines(activitySignals)
+    ...renderCategorySignalLines(activitySignals),
+    "",
+    "## 七、促销密度",
+    ...renderCategoryPromoDensity(input.promoDensity)
   ].join("\n");
 }
 
@@ -108,6 +111,20 @@ function renderCompetition(competition: DailyReportInput["competition"]): string
     `- 广告位：${competition.sponsoredCount}/${competition.cardCount}（${adsShare}%）${trend}`,
     `- 带徽章商品：${competition.badgeCount} 个`,
     `- 带优惠券商品：${competition.couponCount} 个`
+  ];
+}
+
+/** Coupons / deals / badges as a share of the ranking page. */
+function renderCategoryPromoDensity(density: CategoryReportInput["promoDensity"]): string[] {
+  if (!density || density.cardCount <= 0) {
+    return ["- 无榜单快照"];
+  }
+  const share = (count: number) => Math.round((count / density.cardCount) * 100);
+  return [
+    `- 覆盖商品：${density.cardCount} 个`,
+    `- 带优惠券：${density.couponCount} 个（${share(density.couponCount)}%）`,
+    `- 限时 Deal：${density.dealCount} 个（${share(density.dealCount)}%）`,
+    `- 带徽章：${density.badgeCount} 个（${share(density.badgeCount)}%）`
   ];
 }
 

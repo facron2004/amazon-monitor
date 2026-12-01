@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KeywordMarketSizePoint } from "@amazon-monitor/shared";
-import { keywordCompetitionSummary, marketSizeSparklinePoints, marketSizeTrendLabel } from "./marketSizeTrend";
+import { competitionTrendLabel, keywordCompetitionSummary, marketSizeSparklinePoints, marketSizeTrendLabel } from "./marketSizeTrend";
 
 function point(date: string, total: number | null): KeywordMarketSizePoint {
   return { date, total, perPage: 16, pages: 1 };
@@ -58,5 +58,26 @@ describe("keywordCompetitionSummary", () => {
   it("returns null without competition points", () => {
     expect(keywordCompetitionSummary([])).toBeNull();
     expect(keywordCompetitionSummary([{ cardCount: 0, sponsoredCount: 0, badgeCount: 0, couponCount: 0 }])).toBeNull();
+  });
+});
+
+describe("competitionTrendLabel", () => {
+  it("compares the first and newest ads share", () => {
+    const trend = competitionTrendLabel([
+      { cardCount: 16, sponsoredCount: 4 },
+      { cardCount: 0, sponsoredCount: 0 },
+      { cardCount: 16, sponsoredCount: 8 }
+    ]);
+    expect(trend?.label).toBe("广告占比 25% → 50%（+25pt）");
+    expect(trend?.title).toContain("最新一天 50%");
+  });
+
+  it("returns null without enough or without change", () => {
+    expect(competitionTrendLabel([])).toBeNull();
+    expect(competitionTrendLabel([{ cardCount: 16, sponsoredCount: 8 }])).toBeNull();
+    expect(competitionTrendLabel([
+      { cardCount: 16, sponsoredCount: 8 },
+      { cardCount: 16, sponsoredCount: 8 }
+    ])).toBeNull();
   });
 });

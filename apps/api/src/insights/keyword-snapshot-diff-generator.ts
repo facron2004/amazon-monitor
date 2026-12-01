@@ -1,4 +1,5 @@
 import type { InsightEvent, InsightEventInput, KeywordMonitor, SerpSnapshot } from "@amazon-monitor/shared";
+import { adsPressureEvidence } from "@amazon-monitor/shared";
 import type { Store } from "../store.js";
 import { inferAttribution } from "./attribution-engine.js";
 import { loadInsightProductLookups, type InsightBuildContext } from "./insight-build-context.js";
@@ -23,7 +24,14 @@ export function generateKeywordSnapshotDiffEvents(
   keyword: KeywordMonitor,
   date: string,
   snapshots: SerpSnapshot[],
-  previousSnapshots: SerpSnapshot[]
+  previousSnapshots: SerpSnapshot[],
+  competition?: {
+    cardCount: number;
+    sponsoredCount: number;
+    previousAdsShare: number | null;
+    recentShares?: number[];
+    thresholdPoints?: number;
+  } | null
 ): InsightEvent[] {
   const previousByAsin = new Map(previousSnapshots.map((snapshot) => [snapshot.asin, snapshot]));
   const comparableSnapshots = snapshots.filter((snapshot) => previousByAsin.has(snapshot.asin));
@@ -82,6 +90,58 @@ export function generateKeywordSnapshotDiffEvents(
       id: existing?.id ?? input.id,
       orgId: keyword.orgId
     }));
+  }
+
+  // Keyword-level ads pressure: paid placements crowding out the organic list is a
+  // page-wide signal, so the event carries no ASIN (the report has the same numbers).
+  const adsPressure = competition
+    ? adsPressureEvidence({ ...competition, thresholdPoints: competition.thresholdPoints })
+    : null;
+  if (adsPressure) {
+    const existingPressure = store.listInsightEvents({
+      orgId: keyword.orgId,
+      date,
+      keywordId: keyword.id,
+      eventType: "ADS_PRESSURE_RISING",
+      limit: 1
+    })[0];
+    const pressureEvent = buildInsightEvent(context, {
+      eventType: "ADS_PRESSURE_RISING",
+      asin: null,
+      brandName: null,
+      title: null,
+      productUrl: null,
+      imageUrl: null,
+      sourceEventKey: `ads_pressure:${keyword.keyword}`,
+      sourceEventType: "ads_pressure_rising",
+      currentRank: null,
+      previousRank: null,
+      rankChange: null,
+      priceBefore: null,
+      priceAfter: null,
+      priceChangeRate: null,
+      reviewCount: null,
+      reviewCountBefore: null,
+      reviewCountAfter: null,
+      reviewCountChange: null,
+      couponBefore: null,
+      couponAfter: null,
+      dealType: null,
+      priceLowWindow: null,
+      attributionTags: [],
+      evidenceItems: adsPressure.evidenceItems,
+      suggestedAction: adsPressure.suggestedAction,
+      brand: null,
+      competitor: null
+    });
+    if (adsPressure.escalating) {
+      // A three-day climb is stronger evidence than a single-day jump.
+      pressureEvent.eventLevel = "P1";
+    }
+    generated.set(
+      pressureEvent.id,
+      store.upsertInsightEvent({ ...pressureEvent, id: existingPressure?.id ?? pressureEvent.id, orgId: keyword.orgId })
+    );
   }
 
   return [...generated.values()];

@@ -520,7 +520,49 @@ describe("collection pipeline", () => {
     expect(summary[0].resultText).toContain("20,000 results");
 
     db.close();
+
   });
+
+  it("raises an ads-pressure event when paid placements crowd the SERP", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      initSchema(db);
+      const store = createStore(db);
+      const keyword = store.createKeyword({ keyword: "ads pressure", marketplace: "amazon.com" });
+      const day1 = "2026-05-15";
+      const day2 = "2026-05-16";
+      const date = "2026-05-17";
+      const base = [
+        product("B0ADSP0001", "Ads One", 100, null, false),
+        product("B0ADSP0002", "Ads Two", 100, null, false),
+        product("B0ADSP0003", "Ads Three", 100, null, false),
+        product("B0ADSP0004", "Ads Four", 100, null, true)
+      ];
+      const sponsoredCount = (count: number) => base.map((item, index) => ({ ...item, isSponsored: index < count }));
+      const collector = new ControlledAmazonSearchCollector({
+        [day1]: sponsoredCount(1),
+        [day2]: sponsoredCount(2),
+        [date]: sponsoredCount(3)
+      });
+
+      expect(await runCollectionForKeyword(store, keyword.id, day1, { collector })).toMatchObject({ status: "success" });
+      expect(await runCollectionForKeyword(store, keyword.id, day2, { collector })).toMatchObject({ status: "success" });
+      expect(await runCollectionForKeyword(store, keyword.id, date, { collector })).toMatchObject({ status: "success" });
+
+      const events = store.listInsightEvents({ orgId: keyword.orgId, date, eventType: "ADS_PRESSURE_RISING", limit: 10 });
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ keywordId: keyword.id, asin: null, eventLevel: "P1" });
+      expect(JSON.stringify(events[0])).toContain("广告位占比 75%");
+      expect(JSON.stringify(events[0])).toContain("连续 3 天上升");
+
+      // A rerun of the same day upserts the same event instead of duplicating it.
+      expect(await runCollectionForKeyword(store, keyword.id, date, { collector })).toMatchObject({ status: "success" });
+      expect(store.listInsightEvents({ orgId: keyword.orgId, date, eventType: "ADS_PRESSURE_RISING", limit: 10 })).toHaveLength(1);
+    } finally {
+      db.close();
+    }
+  });
+
 
 function product(asin: string, title: string, currentPrice: number, couponText: string | null, isSponsored: boolean): SerpProductInput {
   return {

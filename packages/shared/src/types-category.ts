@@ -175,6 +175,14 @@ export interface CategoryActivityEventInput extends BrandMatrixInput {
   brandMatrix: BrandMatrixSnapshot[];
 }
 
+/** Promo density of the category's ranking page (coupons/deals/badges). */
+export interface CategoryReportPromoDensity {
+  cardCount: number;
+  couponCount: number;
+  dealCount: number;
+  badgeCount: number;
+}
+
 export interface CategoryReportInput {
   date: string;
   category: CategoryMonitor;
@@ -182,6 +190,7 @@ export interface CategoryReportInput {
   brandMatrix: BrandMatrixSnapshot[];
   signals: CategorySignalLog[];
   activityEvents?: CompetitorActivityEvent[];
+  promoDensity?: CategoryReportPromoDensity | null;
 }
 
 export type CategorySnapshotDiffType =

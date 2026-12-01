@@ -105,7 +105,15 @@ describe("Amazon category intelligence business rules", () => {
       ],
       activityEvents: events
     });
-    const report = buildCategoryReportMarkdown({ date: "2026-05-23", category, snapshots: today, brandMatrix, signals, activityEvents: events });
+    const report = buildCategoryReportMarkdown({
+      date: "2026-05-23",
+      category,
+      snapshots: today,
+      brandMatrix,
+      signals,
+      activityEvents: events,
+      promoDensity: { cardCount: 10, couponCount: 3, dealCount: 2, badgeCount: 4 }
+    });
 
     expect(events.map((event) => event.eventType)).toEqual(expect.arrayContaining(["new_entry_top50", "rank_surge", "price_drop", "coupon_start", "review_growth"]));
     expect(events.find((event) => event.eventType === "review_growth" && event.asin === "B0COOLICE1")).toMatchObject({
@@ -127,6 +135,9 @@ describe("Amazon category intelligence business rules", () => {
       "Source event: price_drop; event date: 2026-05-23; BSR path: #60 -> #25; price: $129.99 -> $99.99"
     );
     expect(report).toContain("# Amazon 类目竞品情报日报");
+    expect(report).toContain("## 七、促销密度");
+    expect(report).toContain("带优惠券：3 个（30%）");
+    expect(report).toContain("限时 Deal：2 个（20%）");
     expect(report).toContain("活动事件");
     expect(report).toContain("B0NEWICE01");
     expect(report).toContain("reviews grew from 1000 to 1044, up 44");

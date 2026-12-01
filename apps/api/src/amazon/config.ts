@@ -323,6 +323,11 @@ export function reviewTopPassSampleThreshold(): number {
   return intEnv("AMAZON_REVIEW_TOP_PASS_THRESHOLD", 8, 0, 100);
 }
 
+/** Ads-share rise (percentage points vs the 7-day average) that raises a pressure event. */
+export function adsPressureThresholdPoints(): number {
+  return intEnv("AMAZON_ADS_PRESSURE_THRESHOLD_POINTS", 15, 1, 50);
+}
+
 export function reviewCriticalPages(): number {
   return intEnv("AMAZON_REVIEW_CRITICAL_PAGES", 1, 0, 5);
 }

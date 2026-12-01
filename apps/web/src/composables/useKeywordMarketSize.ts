@@ -1,7 +1,12 @@
 import { computed, ref } from "vue";
 import type { KeywordCompetitionPoint, KeywordMarketSizePoint } from "@amazon-monitor/shared";
 import { keywordApi } from "../api-keywords";
-import { keywordCompetitionSummary, marketSizeSparklinePoints, marketSizeTrendLabel } from "../utils/marketSizeTrend";
+import {
+  competitionTrendLabel,
+  keywordCompetitionSummary,
+  marketSizeSparklinePoints,
+  marketSizeTrendLabel
+} from "../utils/marketSizeTrend";
 
 /**
  * Market-size trend for the selected keyword. Amazon prints the total result
@@ -44,11 +49,23 @@ export function useKeywordMarketSize() {
 
   const trendLabel = computed(() => marketSizeTrendLabel(points.value));
   const competitionLabel = computed(() => keywordCompetitionSummary(competition.value));
+  const competitionTrend = computed(() => competitionTrendLabel(competition.value));
   const sparklinePoints = computed(() => marketSizeSparklinePoints(points.value, 64, 18));
   const latestTotal = computed(() => {
     const known = points.value.filter((point) => typeof point.total === "number");
     return known.length ? known[known.length - 1].total ?? null : null;
   });
 
-  return { points, competition, loading, error, load, trendLabel, competitionLabel, sparklinePoints, latestTotal };
+  return {
+    points,
+    competition,
+    loading,
+    error,
+    load,
+    trendLabel,
+    competitionLabel,
+    competitionTrend,
+    sparklinePoints,
+    latestTotal
+  };
 }

@@ -218,13 +218,23 @@ export async function runCategoryCollectionForMonitor(
       yesterday: previous,
       brandMatrix
     });
+    // Promo density comes from the snapshots collected in this run.
+    const promoDensity = snapshots.length > 0
+      ? {
+        cardCount: snapshots.length,
+        couponCount: snapshots.filter((snapshot) => Boolean(snapshot.couponText)).length,
+        dealCount: snapshots.filter((snapshot) => Boolean(snapshot.dealBadge)).length,
+        badgeCount: snapshots.filter((snapshot) => Boolean(snapshot.cardBadge)).length
+      }
+      : null;
     const report = buildCategoryReportMarkdown({
       date,
       category,
       snapshots,
       brandMatrix,
       signals,
-      activityEvents
+      activityEvents,
+      promoDensity
     });
     // Attach what buyers complain about for the tracked competitors currently in the
     // category (plus the comparison with our own reviews); skipped when no VOC exists.

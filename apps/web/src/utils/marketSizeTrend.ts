@@ -59,3 +59,21 @@ export function keywordCompetitionSummary(
       + `${latest.badgeCount} 个带徽章（Amazon's Choice/Best Seller 等），${latest.couponCount} 个带优惠券`
   };
 }
+
+/** First vs newest ads-share of the window ("广告占比 45% → 50%（+5pt）"). */
+export function competitionTrendLabel(
+  points: readonly { cardCount: number; sponsoredCount: number }[]
+): { label: string; title: string } | null {
+  const known = points.filter((point) => point.cardCount > 0);
+  if (known.length < 2) return null;
+  const shareOf = (point: { cardCount: number; sponsoredCount: number }) =>
+    Math.round((point.sponsoredCount / point.cardCount) * 100);
+  const first = shareOf(known[0]);
+  const last = shareOf(known[known.length - 1]);
+  if (first === last) return null;
+  const delta = last - first;
+  return {
+    label: `广告占比 ${first}% → ${last}%（${delta >= 0 ? "+" : ""}${delta}pt）`,
+    title: `窗口内首个有快照日广告占比 ${first}%，最新一天 ${last}%`
+  };
+}

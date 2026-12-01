@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { defaultZipCode, detailConcurrency, expectedDeliveryLocation, pageDelayMs, searchRetryCount, timeoutMs } from "./config.js";
+import { adsPressureThresholdPoints, defaultZipCode, detailConcurrency, expectedDeliveryLocation, pageDelayMs, searchRetryCount, timeoutMs } from "./config.js";
 
 describe("amazon config env parsing", () => {
   afterEach(() => {
@@ -60,5 +60,14 @@ describe("amazon postal code defaults", () => {
     expect(pattern.test("Toronto M5V 2T6")).toBe(true);
     expect(pattern.test("Toronto M5V2T6")).toBe(true);
     expect(pattern.test("Deliver to Ottawa")).toBe(false);
+  });
+});
+
+describe("adsPressureThresholdPoints", () => {
+  it("defaults to 15 and honours the environment override", () => {
+    expect(adsPressureThresholdPoints()).toBe(15);
+    vi.stubEnv("AMAZON_ADS_PRESSURE_THRESHOLD_POINTS", "25");
+    expect(adsPressureThresholdPoints()).toBe(25);
+    vi.unstubAllEnvs();
   });
 });
