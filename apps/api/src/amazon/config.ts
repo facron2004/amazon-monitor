@@ -323,6 +323,11 @@ export function reviewTopPassSampleThreshold(): number {
   return intEnv("AMAZON_REVIEW_TOP_PASS_THRESHOLD", 8, 0, 100);
 }
 
+/** CR3 rise (percentage points day over day) that raises a brand-concentration signal. */
+export function brandConcentrationThresholdPoints(): number {
+  return intEnv("AMAZON_BRAND_CONCENTRATION_THRESHOLD_POINTS", 10, 1, 50);
+}
+
 /** Ads-share rise (percentage points vs the 7-day average) that raises a pressure event. */
 export function adsPressureThresholdPoints(): number {
   return intEnv("AMAZON_ADS_PRESSURE_THRESHOLD_POINTS", 15, 1, 50);

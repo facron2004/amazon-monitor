@@ -29,6 +29,7 @@ import type { Store } from "./store.js";
 import { isoDate } from "./pipeline.js";
 import { buildDailyReportVocSection } from "./report-voc-section.js";
 import { intEnv } from "./amazon/config.js";
+import { brandConcentrationThresholdPoints } from "./amazon/config.js";
 import { createDetailRetryHooks } from "./amazon/detail-retry.js";
 import type { CollectionPhaseStats } from "./amazon/types.js";
 
@@ -207,6 +208,7 @@ export async function runCategoryCollectionForMonitor(
       yesterday: previous
     });
     const signals = analyzeCategorySignals({
+      brandConcentrationThresholdPoints: brandConcentrationThresholdPoints(),
       category,
       date,
       today: snapshots,

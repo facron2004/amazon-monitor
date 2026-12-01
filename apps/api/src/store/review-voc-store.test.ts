@@ -211,3 +211,52 @@ describe("review VOC summary queries", () => {
     expect(summary?.date).toBe("2026-05-15");
   });
 });
+
+describe("review count", () => {
+  it("counts stored reviews for one product without paging", () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    try {
+      const product = store.createProduct({
+        orgId: 1,
+        marketplace: "amazon.com",
+        sku: "SKU-COUNT",
+        asin: "B0COUNT001",
+        title: "Count product",
+        status: "active"
+      });
+      const other = store.createProduct({
+        orgId: 1,
+        marketplace: "amazon.com",
+        sku: "SKU-OTHER",
+        asin: "B0COUNT002",
+        title: "Other product",
+        status: "active"
+      });
+      expect(store.countProductReviews(product.id)).toBe(0);
+      for (let index = 0; index < 3; index += 1) {
+        store.upsertProductReview({
+          productId: product.id,
+          reviewDate: `2026-11-${20 + index}`,
+          rating: 5,
+          title: `Review ${index}`,
+          body: "Great",
+          externalReviewId: `R${index}`
+        });
+      }
+      store.upsertProductReview({
+        productId: other.id,
+        reviewDate: "2026-11-20",
+        rating: 1,
+        title: "Bad",
+        body: "Broken",
+        externalReviewId: "ROTHER"
+      });
+      expect(store.countProductReviews(product.id)).toBe(3);
+      expect(store.countProductReviews(other.id)).toBe(1);
+    } finally {
+      db.close();
+    }
+  });
+});

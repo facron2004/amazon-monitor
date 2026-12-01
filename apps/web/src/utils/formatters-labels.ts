@@ -80,6 +80,7 @@ export function changeLabel(change: string): string {
     purchases_surge: "月购跃升",
     listing_asset_gained: "Listing 资产升级",
     new_product_breakout: "新品爆发",
+    brand_concentration_surge: "品牌集中度上升",
     price_drop: "降价",
     significant_price_drop: "大幅降价",
     price_rise: "涨价",

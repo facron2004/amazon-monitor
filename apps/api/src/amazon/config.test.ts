@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { adsPressureThresholdPoints, defaultZipCode, detailConcurrency, expectedDeliveryLocation, pageDelayMs, searchRetryCount, timeoutMs } from "./config.js";
+import { adsPressureThresholdPoints, brandConcentrationThresholdPoints, defaultZipCode, detailConcurrency, expectedDeliveryLocation, pageDelayMs, searchRetryCount, timeoutMs } from "./config.js";
 
 describe("amazon config env parsing", () => {
   afterEach(() => {
@@ -68,6 +68,15 @@ describe("adsPressureThresholdPoints", () => {
     expect(adsPressureThresholdPoints()).toBe(15);
     vi.stubEnv("AMAZON_ADS_PRESSURE_THRESHOLD_POINTS", "25");
     expect(adsPressureThresholdPoints()).toBe(25);
+    vi.unstubAllEnvs();
+  });
+});
+
+describe("brandConcentrationThresholdPoints", () => {
+  it("defaults to 10 and honours the environment override", () => {
+    expect(brandConcentrationThresholdPoints()).toBe(10);
+    vi.stubEnv("AMAZON_BRAND_CONCENTRATION_THRESHOLD_POINTS", "20");
+    expect(brandConcentrationThresholdPoints()).toBe(20);
     vi.unstubAllEnvs();
   });
 });

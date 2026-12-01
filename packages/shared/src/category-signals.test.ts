@@ -272,3 +272,66 @@ function distribution(fiveStar: number) {
   const rest = Math.round((100 - fiveStar) / 4);
   return { fiveStar, fourStar: rest, threeStar: rest, twoStar: rest, oneStar: 100 - fiveStar - rest * 3 };
 }
+
+describe("analyzeCategorySignals brand concentration", () => {
+  const page = (brands: string[]) =>
+    brands.map((brand, index) => snapshot({ rank: index + 1, brand }));
+
+  it("reports a CR3 jump as a category-level signal", () => {
+    const yesterday = page(Array.from({ length: 20 }, (_, index) => `Brand${index}`));
+    const today = page([
+      "Acme", "Acme", "Acme", "Acme", "Acme", "Acme", "Breeze", "Breeze", "Coral", "Coral",
+      "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"
+    ]);
+
+    const signals = analyzeCategorySignals({ category, date: "2026-12-03", today, yesterday });
+
+    expect(signals).toContainEqual(
+      expect.objectContaining({
+        signalType: "brand_concentration_surge",
+        alertLevel: "high",
+        asin: null,
+        content: expect.stringContaining("Top20 品牌集中度 CR3")
+      })
+    );
+  });
+
+  it("stays quiet when the concentration is flat", () => {
+    const yesterday = page(Array.from({ length: 20 }, (_, index) => `Brand${index}`));
+    const today = page(Array.from({ length: 20 }, (_, index) => `Brand${index}`));
+    const signals = analyzeCategorySignals({ category, date: "2026-12-03", today, yesterday });
+    expect(signals.some((signal) => signal.signalType === "brand_concentration_surge")).toBe(false);
+  });
+});
+
+describe("analyzeCategorySignals brand concentration threshold", () => {
+  const page = (brands: string[]) => brands.map((brand, index) => snapshot({ rank: index + 1, brand }));
+  const yesterday = page(Array.from({ length: 20 }, (_, index) => `Brand${index}`));
+  // 10 distinct brands + Acme x5 + Breeze x5 -> CR3 50% vs 15% => +35pt.
+  const concentrated = page([
+    "Acme", "Acme", "Acme", "Acme", "Acme", "Breeze", "Breeze", "Breeze", "Breeze", "Breeze",
+    "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10"
+  ]);
+
+  it("respects a custom threshold", () => {
+    const quiet = analyzeCategorySignals({
+      category,
+      date: "2026-12-03",
+      today: concentrated,
+      yesterday,
+      brandConcentrationThresholdPoints: 45
+    });
+    expect(quiet.some((signal) => signal.signalType === "brand_concentration_surge")).toBe(false);
+
+    const fired = analyzeCategorySignals({
+      category,
+      date: "2026-12-03",
+      today: concentrated,
+      yesterday,
+      brandConcentrationThresholdPoints: 30
+    });
+    expect(fired).toContainEqual(
+      expect.objectContaining({ signalType: "brand_concentration_surge", alertLevel: "medium" })
+    );
+  });
+});

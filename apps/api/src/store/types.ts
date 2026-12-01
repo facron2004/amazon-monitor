@@ -1079,6 +1079,8 @@ export interface AdsStore {
 export interface ReviewVocStore {
   upsertProductReview(input: UpsertProductReviewInput): ProductReview;
   listProductReviews(filter?: ReviewVocListFilter): ProductReview[];
+  /** Number of stored reviews for one product (SQL COUNT, no paging). */
+  countProductReviews(productId: number): number;
   getReviewVocSummary(
     productId: number,
     filter?: ReviewVocListFilter,

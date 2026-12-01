@@ -51,7 +51,8 @@ export type CategorySignalType =
   | "rating_share_down"
   | "purchases_surge"
   | "listing_asset_gained"
-  | "new_product_breakout";
+  | "new_product_breakout"
+  | "brand_concentration_surge";
 
 export interface CategorySignalLog {
   id?: number;
@@ -169,7 +170,10 @@ export interface BrandMatrixInput {
   yesterday: BestsellerRankSnapshot[];
 }
 
-export interface CategorySignalInput extends BrandMatrixInput {}
+export interface CategorySignalInput extends BrandMatrixInput {
+  /** CR3 rise (percentage points) that raises a brand-concentration signal. */
+  brandConcentrationThresholdPoints?: number;
+}
 
 export interface CategoryActivityEventInput extends BrandMatrixInput {
   brandMatrix: BrandMatrixSnapshot[];

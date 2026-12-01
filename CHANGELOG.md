@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-02
+
+### Added
+- **Review 计数改为 SQL COUNT（性能）**：Review 采集同步状态里的「已存评论数」不再分页拉取（原实现按 1000 一页循环累计，评论多的商品会多次查询），改为 store 的 `countProductReviews` 单条 `COUNT(*)`；新增 store 用例覆盖空计数、按商品隔离计数。
+- **品牌集中度阈值可配置**：新增 `AMAZON_BRAND_CONCENTRATION_THRESHOLD_POINTS`（默认 10pt，1–50 可调），达到 **2 倍阈值**记为 high——不同类目品牌格局差异大，运营可按需收紧或放宽信号灵敏度；`.env.example` 已补充说明，config 用例覆盖默认值与覆盖值，shared 用例验证自定义阈值下的静默/触发行为。
+- **品牌集中度上升进入行动中心**：新增事件类型 `BRAND_CONCENTRATION_SURGE`（「品牌集中度上升」）——类目信号 `brand_concentration_surge` 现在会生成行动中心事件（无 ASIN，按类目/关键词归属），证据携带两日 CR3 与涨幅，建议复核头部品牌动作并评估差异化策略。生成器新增页面级信号路径（此前无 ASIN 的信号会被直接跳过），配 1 个单元用例断言事件类型、作用域与证据文本。
+
+- **品牌集中度上升信号**：类目信号新增 `brand_concentration_surge` —— Top20 CR3 较前一日上升 ≥10pt 时生成信号（≥20pt 为 high），内容含两日 CR3 与涨幅，显示在类目信号列表与日报信号段；页面级信号不带 ASIN（asin/brand 为空），不参与单品归因。共享 `analyzeCategorySignals` 计算（+2 用例：跃升触发与持平静默），Web 侧补中文标签「品牌集中度上升」。
+
 ## [1.12.0] - 2026-12-02
 
 ### Added

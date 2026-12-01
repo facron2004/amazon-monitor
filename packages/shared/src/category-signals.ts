@@ -1,4 +1,5 @@
 import type { AlertLevel, BestsellerRankSnapshot, CategorySignalInput, CategorySignalLog, CategorySignalType } from "./types.js";
+import { computeBrandConcentration } from "./brand-concentration.js";
 import { roundCurrency } from "./report-formatters.js";
 
 export function analyzeCategorySignals(input: CategorySignalInput): CategorySignalLog[] {
@@ -200,6 +201,33 @@ export function analyzeCategorySignals(input: CategorySignalInput): CategorySign
       price: null,
       previousPrice: previous.currentPrice,
       content: `${previous.asin} dropped from ${input.category.name} Top ${topBoundary(previous.rank)} after ranking #${previous.rank}.`
+    });
+  }
+
+  // Brand concentration jump: a page-level signal (no single ASIN owns it), so the
+  // entry carries the two CR3 values in its content instead of rank/price fields.
+  const top20Cr3 = (snapshotItems: BestsellerRankSnapshot[]): number | null =>
+    computeBrandConcentration(snapshotItems.map((item) => ({ brand: item.brand, rank: item.rank })), [20])[0].cr3;
+  const todayCr3 = top20Cr3(input.today);
+  const yesterdayCr3 = input.yesterday.length > 0 ? top20Cr3(input.yesterday) : null;
+  const concentrationThreshold = input.brandConcentrationThresholdPoints ?? 10;
+  if (todayCr3 !== null && yesterdayCr3 !== null && todayCr3 - yesterdayCr3 >= concentrationThreshold) {
+    const delta = todayCr3 - yesterdayCr3;
+    signals.push({
+      signalDate: input.date,
+      categoryId: input.category.id,
+      categoryName: input.category.name,
+      marketplace: input.category.marketplace,
+      signalType: "brand_concentration_surge",
+      alertLevel: delta >= concentrationThreshold * 2 ? "high" : "medium",
+      asin: null,
+      brand: null,
+      title: null,
+      rank: null,
+      previousRank: null,
+      price: null,
+      previousPrice: null,
+      content: `Top20 品牌集中度 CR3 ${todayCr3}%（前一日 ${yesterdayCr3}%，+${delta}pt）：头部品牌正在挤压货架`
     });
   }
 

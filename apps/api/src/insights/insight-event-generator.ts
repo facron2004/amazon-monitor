@@ -356,7 +356,49 @@ function insightFromPriceLow(
   });
 }
 
-function insightFromSignal(context: CategoryInsightContext, signal: CategorySignalLog): InsightEventInput | null {
+/**
+ * Page-level structure signals (brand concentration) have no single ASIN; the
+ * event carries the CR3 evidence text and the category/keyword scope only.
+ */
+function insightFromStructureSignal(
+  context: CategoryInsightContext,
+  signal: CategorySignalLog
+): InsightEventInput {
+  return buildInsightEvent(context, {
+    eventType: "BRAND_CONCENTRATION_SURGE",
+    asin: null,
+    brandName: null,
+    title: null,
+    productUrl: null,
+    imageUrl: null,
+    sourceEventKey: `signal:${signal.signalType}:${context.date}`,
+    sourceEventType: signal.signalType,
+    currentRank: null,
+    previousRank: null,
+    rankChange: null,
+    priceBefore: null,
+    priceAfter: null,
+    priceChangeRate: null,
+    reviewCount: null,
+    reviewCountBefore: null,
+    reviewCountAfter: null,
+    reviewCountChange: null,
+    couponBefore: null,
+    couponAfter: null,
+    dealType: null,
+    priceLowWindow: null,
+    attributionTags: [],
+    evidenceItems: [signal.content],
+    suggestedAction: "复核头部品牌近期动作（上新/降价/广告），评估自身差异化与货架占位策略。",
+    brand: null,
+    competitor: null
+  });
+}
+
+export function insightFromSignal(context: CategoryInsightContext, signal: CategorySignalLog): InsightEventInput | null {
+  if (signal.signalType === "brand_concentration_surge") {
+    return insightFromStructureSignal(context, signal);
+  }
   if (!signal.asin) {
     return null;
   }

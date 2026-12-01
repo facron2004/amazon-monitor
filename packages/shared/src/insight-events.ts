@@ -37,7 +37,8 @@ export const insightEventTypes = [
   "BRAND_MATRIX_SURGE",
   "BRAND_MATRIX_DROP",
   "CORE_COMPETITOR_RISK",
-  "ADS_PRESSURE_RISING"
+  "ADS_PRESSURE_RISING",
+  "BRAND_CONCENTRATION_SURGE"
 ] as const;
 
 export type InsightEventType = (typeof insightEventTypes)[number];
@@ -112,7 +113,8 @@ export const insightEventTypeLabels: Record<InsightEventType, string> = {
   BRAND_MATRIX_SURGE: "品牌矩阵上攻",
   BRAND_MATRIX_DROP: "品牌矩阵下滑",
   CORE_COMPETITOR_RISK: "核心竞品威胁",
-  ADS_PRESSURE_RISING: "广告位挤压"
+  ADS_PRESSURE_RISING: "广告位挤压",
+  BRAND_CONCENTRATION_SURGE: "品牌集中度上升"
 };
 
 export const attributionTagLabels: Record<AttributionTag, string> = {

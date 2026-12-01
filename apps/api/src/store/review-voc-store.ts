@@ -22,6 +22,7 @@ import type { Store } from "./types.js";
 type ReviewVocStoreMethods = Pick<
   Store,
   "upsertProductReview" | "listProductReviews" | "getReviewVocSummary" | "listReviewVocSummaries"
+  | "countProductReviews"
   | "getProductReviewSyncState" | "upsertProductReviewSyncState"
 >;
 
@@ -108,6 +109,13 @@ export function createReviewVocStore(db: DatabaseSync): ReviewVocStoreMethods {
          WHERE product_id = ? AND review_date = ? AND external_review_id = ? AND title = ? AND body = ?`
       ).get(input.productId, input.reviewDate, input.externalReviewId ?? "", input.title, input.body) as unknown as ProductReviewRow;
       return mapProductReview(row);
+    },
+
+    countProductReviews(productId) {
+      const row = db
+        .prepare(`SELECT COUNT(*) AS total FROM own_product_reviews WHERE product_id = ?`)
+        .get(productId) as { total: number } | undefined;
+      return Number(row?.total ?? 0);
     },
 
     listProductReviews(filter = {}) {

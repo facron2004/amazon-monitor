@@ -229,7 +229,7 @@ export async function runReviewVocCollectionForProduct(
         lastAttemptAt: syncedAt,
         lastSuccessAt: syncStatus === "success" ? syncedAt : null,
         nextDueAt: syncStatus === "success" ? nextDueAt : null,
-        reviewCount: countStoredProductReviews(store, productId),
+        reviewCount: store.countProductReviews(productId),
         syncStatus,
         syncError: syncStatus === "partial" ? "No storable reviews extracted from a page that showed review cards" : null,
         blockedCount: 0,
@@ -366,21 +366,6 @@ export async function runReviewVocCollectionForProduct(
 function resolveLogOrgId(store: Store, productId: number, options: ReviewVocCollectionOptions): number {
   if (options.organizationId !== undefined) return options.organizationId;
   return store.getProduct(productId)?.orgId ?? 1;
-}
-
-/**
- * Stored review rows for one product. `listProductReviews` clamps its limit
- * at 1000, so a single page cannot count a larger history. Pages of exactly
- * that size are summed until a short page, which is the true total.
- */
-function countStoredProductReviews(store: Store, productId: number): number {
-  const pageSize = 1000;
-  let total = 0;
-  for (let offset = 0; ; offset += pageSize) {
-    const page = store.listProductReviews({ productId, limit: pageSize, offset });
-    total += page.length;
-    if (page.length < pageSize) return total;
-  }
 }
 
 /**
