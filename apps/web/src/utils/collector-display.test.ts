@@ -298,3 +298,21 @@ describe("collectorHealthScore with browser reuse", () => {
     expect(result).toEqual({ score: 100, tone: "healthy", breakdown: [] });
   });
 });
+
+describe("collectorHealthScore with BSR quality", () => {
+  const base = {
+    failureRate: 0,
+    criticalTriggerRate: 0,
+    coolingAsinCount: 0,
+    detailShareWarning: null
+  };
+
+  it("penalises partial-heavy category collection", () => {
+    expect(collectorHealthScore({ ...base, bsrQualityOkRate: 40 }).score).toBe(80);
+    expect(collectorHealthScore({ ...base, bsrQualityOkRate: 40 }).breakdown).toContain(
+      "类目采集质量 ok 率 40%（-20）"
+    );
+    expect(collectorHealthScore({ ...base, bsrQualityOkRate: 70 }).score).toBe(90);
+    expect(collectorHealthScore({ ...base, bsrQualityOkRate: 95 }).score).toBe(100);
+  });
+});

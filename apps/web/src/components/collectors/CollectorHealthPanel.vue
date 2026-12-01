@@ -20,7 +20,7 @@ import {
 } from "../../utils/collector-display";
 
 const store = useCollectorsStore();
-const { freshness, queueStats, workerStatus, failedJobs, loadedAt, reviewCriticalStats, failureSummary, failureDays, detailRetries, durationTrend, browserPoolStats } = storeToRefs(store);
+const { freshness, queueStats, workerStatus, failedJobs, loadedAt, reviewCriticalStats, failureSummary, failureDays, detailRetries, durationTrend, browserPoolStats, bsrQuality, bsrQualityIssues } = storeToRefs(store);
 
 const worker = computed(() => workerDisplay(workerStatus.value));
 const activeQueueCount = computed(() =>
@@ -48,13 +48,27 @@ const browserReuseRate = computed(() => {
   const total = stats.launches + stats.reuses;
   return total > 0 ? Math.round((stats.reuses / total) * 100) : null;
 });
+const bsrQualityOkRate = computed(() => {
+  const quality = bsrQuality.value;
+  if (!quality || quality.total <= 0) return null;
+  return Math.round((quality.ok / quality.total) * 100);
+});
 const healthScore = computed(() => collectorHealthScore({
   failureRate: failureRatePercent.value,
   criticalTriggerRate: reviewTotals.value?.rate ?? null,
   coolingAsinCount: coolingAsinCount.value,
   detailShareWarning: detailShareWarning.value,
-  browserReuseRate: browserReuseRate.value
+  browserReuseRate: browserReuseRate.value,
+  bsrQualityOkRate: bsrQualityOkRate.value
 }));
+const bsrQualityTone = computed(() =>
+  bsrQuality.value && (bsrQuality.value.partial > 0 || bsrQuality.value.empty > 0) ? "is-warning" : "is-healthy"
+);
+const bsrQualityLabel = computed(() =>
+  bsrQuality.value
+    ? `ok ${bsrQuality.value.ok} · partial ${bsrQuality.value.partial} · empty ${bsrQuality.value.empty}`
+    : "近 7 天暂无类目采集"
+);
 const healthTone = computed(() => `is-${healthScore.value.tone}`);
 const healthLabel = computed(() => ({ healthy: "良好", warning: "注意", danger: "风险" })[healthScore.value.tone]);
 const healthDetail = computed(() =>
@@ -98,6 +112,14 @@ const oldestWait = computed(() =>
       <div><span>失败任务</span><strong>{{ failedJobs.length }}</strong><small>{{ loadedAt ? `${formatLocalDateTime(loadedAt)} 更新` : "等待刷新" }}</small></div>
     </article>
     <article class="collector-health-card">
+      <div :class="['collector-health-icon', bsrQualityTone]"><Activity :size="18" /></div>
+      <div>
+        <span>类目采集质量</span>
+        <strong>{{ bsrQuality ? bsrQuality.total : 0 }}</strong>
+        <small>{{ bsrQualityLabel }}</small>
+      </div>
+    </article>
+    <article class="collector-health-card">
       <div :class="['collector-health-icon', healthTone]"><strong class="collector-health-score-value">{{ healthScore.score }}</strong></div>
       <div>
         <span>采集健康评分</span>
@@ -115,6 +137,23 @@ const oldestWait = computed(() =>
       </div>
     </article>
   </div>
+
+  <section v-if="bsrQualityIssues.length > 0" class="panel collector-quality-issue-panel">
+    <header class="collector-section-head">
+      <div>
+        <p class="eyebrow">采集缺口</p>
+        <h3>近 7 天类目采集缺口</h3>
+      </div>
+      <span>{{ bsrQualityIssues.length }} 条</span>
+    </header>
+    <ul class="collector-quality-issue-list">
+      <li v-for="row in bsrQualityIssues.slice(0, 5)" :key="`${row.snapshotDate}-${row.sourceName}-${row.category}`">
+        <strong>{{ row.category }}</strong>
+        <span>{{ row.snapshotDate }} · {{ row.qualityStatus }} · {{ row.actualCount }}/{{ row.expectedCount ?? "-" }}</span>
+        <small :title="row.issue ?? undefined">{{ row.issue ?? "-" }}</small>
+      </li>
+    </ul>
+  </section>
 
   <section v-if="failureRows.length > 0" class="panel collector-failure-panel">
     <header class="collector-section-head">

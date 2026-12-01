@@ -6,6 +6,8 @@ import type {
   DetailRetryState,
   ReviewCriticalPassStat,
   CollectFailureSummary,
+  BsrQualitySummaryResponse,
+  BsrQualityIssueRow,
   CollectJob,
   CollectTaskLog,
   CollectionFreshness,
@@ -35,6 +37,8 @@ export const useCollectorsStore = defineStore("collectors", () => {
   const failureSummary = ref<CollectFailureSummary | null>(null);
   const failureDays = ref(7);
   const browserPoolStats = ref<BrowserPoolStats | null>(null);
+  const bsrQuality = ref<BsrQualitySummaryResponse | null>(null);
+  const bsrQualityIssues = ref<BsrQualityIssueRow[]>([]);
   const logsTotal = ref(0);
   const logsLimit = ref(50);
   const logsOffset = ref(0);
@@ -106,7 +110,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
 
   async function loadCenter(initialLoad: boolean): Promise<void> {
     try {
-      const [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextQueueStats, nextWorkerStatus, nextTargets] = await Promise.allSettled([
+      const [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextBsrQuality, nextBsrIssues, nextQueueStats, nextWorkerStatus, nextTargets] = await Promise.allSettled([
         collectApi.listJobs(200, 0),
         collectApi.listLogsPage(logsLimit.value, logsOffset.value),
         collectApi.fetchFreshness(),
@@ -114,6 +118,8 @@ export const useCollectorsStore = defineStore("collectors", () => {
         collectApi.failureSummary(failureDays.value),
         collectApi.detailRetries({ limit: 20 }),
         collectApi.browserPool(),
+        collectApi.bsrQualitySummary(7),
+        collectApi.bsrQualityIssues(7),
         collectApi.fetchQueueStats(),
         collectApi.fetchWorkerStatus(),
         loadTargets()
@@ -130,10 +136,12 @@ export const useCollectorsStore = defineStore("collectors", () => {
       failureSummary.value = nextFailures.status === "fulfilled" ? nextFailures.value : null;
       if (nextDetailRetries.status === "fulfilled") detailRetries.value = nextDetailRetries.value.states;
       browserPoolStats.value = nextBrowserPool.status === "fulfilled" ? nextBrowserPool.value : null;
+      bsrQuality.value = nextBsrQuality.status === "fulfilled" ? nextBsrQuality.value : null;
+      bsrQualityIssues.value = nextBsrIssues.status === "fulfilled" ? nextBsrIssues.value.rows : [];
       if (nextQueueStats.status === "fulfilled") queueStats.value = nextQueueStats.value;
       if (nextWorkerStatus.status === "fulfilled") workerStatus.value = nextWorkerStatus.value;
 
-      const failures = [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextQueueStats, nextWorkerStatus, nextTargets]
+      const failures = [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextBsrQuality, nextBsrIssues, nextQueueStats, nextWorkerStatus, nextTargets]
         .filter((item) => item.status === "rejected");
       if (failures.length > 0) {
         const first = failures[0] as PromiseRejectedResult;
@@ -267,6 +275,8 @@ export const useCollectorsStore = defineStore("collectors", () => {
     durationTrend,
     detailRetries,
     browserPoolStats,
+    bsrQuality,
+    bsrQualityIssues,
     reviewCriticalStats,
     failureSummary,
     failureDays,

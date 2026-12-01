@@ -5954,6 +5954,41 @@
         }
       }
     },
+    "/collectors/bsr-quality-issues": {
+      "get": {
+        "summary": "Category/date rows with partial or empty BSR quality",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 90, "default": 7 }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 20 }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Gap rows with issue text" }
+        }
+      }
+    },
+    "/collectors/bsr-quality-summary": {
+      "get": {
+        "summary": "BSR snapshot quality counts (ok / partial / empty) for the window",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 90, "default": 7 }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Quality status counts for the organization" }
+        }
+      }
+    },
     "/collectors/failure-summary": {
       "get": {
         "summary": "Recent collection failures grouped by task type and error message",

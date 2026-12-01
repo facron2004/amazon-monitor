@@ -2,6 +2,8 @@ import type {
   CollectDurationTrendResponse,
   CollectJob,
   ReviewCriticalPassStatsResponse,
+  BsrQualitySummaryResponse,
+  BsrQualityIssuesResponse,
   CollectFailureSummaryResponse,
   CollectTaskLog,
   CollectTaskLogListResponse,
@@ -35,6 +37,8 @@ export const collectApi = {
   fetchFreshness: () => request<CollectionFreshness[]>("/collectors/freshness"),
   fetchQueueStats: () => request<QueueStats>("/collectors/queue-stats"),
   browserPool: () => request<BrowserPoolStats>("/collectors/browser-pool"),
+  bsrQualitySummary: (days = 7) => request<BsrQualitySummaryResponse>(`/collectors/bsr-quality-summary?days=${days}`),
+  bsrQualityIssues: (days = 7) => request<BsrQualityIssuesResponse>(`/collectors/bsr-quality-issues?days=${days}`),
   failureSummary: (days = 7) =>
     request<CollectFailureSummaryResponse>(`/collectors/failure-summary?days=${days}`),
   reviewCriticalStats: (days = 30) =>

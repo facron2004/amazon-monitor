@@ -410,6 +410,8 @@ export interface CollectorHealthInput {
   detailShareWarning: string | null;
   /** Browser pool reuse rate in percent (0-100), null before any acquisition. */
   browserReuseRate?: number | null;
+  /** Share of category BSR snapshots collected without gaps, null when unknown. */
+  bsrQualityOkRate?: number | null;
 }
 
 export interface CollectorHealthScore {
@@ -454,6 +456,13 @@ export function collectorHealthScore(input: CollectorHealthInput): CollectorHeal
   if (input.browserReuseRate !== null && input.browserReuseRate !== undefined && input.browserReuseRate < 50) {
     score -= 5;
     breakdown.push(`浏览器复用率 ${input.browserReuseRate}%（-5）`);
+  }
+  if (input.bsrQualityOkRate !== null && input.bsrQualityOkRate !== undefined) {
+    const penalty = input.bsrQualityOkRate < 50 ? 20 : input.bsrQualityOkRate < 80 ? 10 : 0;
+    if (penalty > 0) {
+      score -= penalty;
+      breakdown.push(`类目采集质量 ok 率 ${input.bsrQualityOkRate}%（-${penalty}）`);
+    }
   }
 
   const clamped = Math.max(0, Math.min(100, score));

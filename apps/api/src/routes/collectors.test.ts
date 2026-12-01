@@ -490,4 +490,95 @@ describe("collector routes", () => {
 
     db.close();
   });
+  it("summarises BSR snapshot quality for the window", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const today = new Date().toISOString().slice(0, 10);
+    const categories = ["Ice Makers", "Blenders", "Grills"].map((name) =>
+      store.createCategoryMonitor({
+        name,
+        marketplace: "amazon.com",
+        categoryUrl: `https://www.amazon.com/Best-Sellers/zgbs/home-garden/${encodeURIComponent(name)}`,
+        crawlTopN: 100
+      })
+    );
+    const quality = (index: number, status: "ok" | "partial" | "empty") => {
+      const category = categories[index];
+      store.recordBsrSnapshotQuality({
+        snapshotDate: today,
+        sourceType: "category_bestseller",
+        sourceId: category.id,
+        sourceName: category.name,
+        marketplace: "amazon.com",
+        category: category.name,
+        expectedCount: 100,
+        actualCount: status === "ok" ? 100 : 90,
+        uniqueAsinCount: status === "ok" ? 100 : 90,
+        uniqueRankCount: status === "ok" ? 100 : 90,
+        minRank: 1,
+        maxRank: status === "ok" ? 100 : 90,
+        qualityStatus: status,
+        issue: status === "ok" ? null : "Missing ranks"
+      });
+    };
+    quality(0, "ok");
+    quality(1, "ok");
+    quality(2, "partial");
+
+    const response = await api.get("/api/collectors/bsr-quality-summary?days=7").expect(200);
+    expect(response.body).toEqual({ days: 7, ok: 2, partial: 1, empty: 0, total: 3 });
+
+    db.close();
+  });
+
+  it("lists the concrete category gaps behind the quality summary", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const today = new Date().toISOString().slice(0, 10);
+    const category = store.createCategoryMonitor({
+      name: "Ice Makers",
+      marketplace: "amazon.com",
+      categoryUrl: "https://www.amazon.com/Best-Sellers/zgbs/home-garden/1",
+      crawlTopN: 100
+    });
+    store.recordBsrSnapshotQuality({
+      snapshotDate: today,
+      sourceType: "category_bestseller",
+      sourceId: category.id,
+      sourceName: category.name,
+      marketplace: "amazon.com",
+      category: category.name,
+      expectedCount: 100,
+      actualCount: 90,
+      uniqueAsinCount: 90,
+      uniqueRankCount: 90,
+      minRank: 1,
+      maxRank: 90,
+      qualityStatus: "partial",
+      issue: "Missing ranks: 91-100"
+    });
+
+    const response = await api.get("/api/collectors/bsr-quality-issues?days=7").expect(200);
+    expect(response.body.days).toBe(7);
+    expect(response.body.rows).toEqual([
+      expect.objectContaining({
+        category: "Ice Makers",
+        qualityStatus: "partial",
+        issue: "Missing ranks: 91-100",
+        actualCount: 90,
+        expectedCount: 100
+      })
+    ]);
+
+    db.close();
+  });
+
 });

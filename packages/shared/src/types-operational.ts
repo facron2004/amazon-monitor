@@ -194,6 +194,32 @@ export interface CollectDurationTrendPoint {
   avgDetailMs: number | null;
 }
 
+/** One category/date with a collection gap (partial or empty quality). */
+export interface BsrQualityIssueRow {
+  snapshotDate: string;
+  sourceType: string;
+  category: string;
+  sourceName: string;
+  qualityStatus: string;
+  issue: string | null;
+  actualCount: number;
+  expectedCount: number | null;
+}
+
+export interface BsrQualityIssuesResponse {
+  days: number;
+  rows: BsrQualityIssueRow[];
+}
+
+/** BSR snapshot quality counts for the collectors health view. */
+export interface BsrQualitySummaryResponse {
+  days: number;
+  ok: number;
+  partial: number;
+  empty: number;
+  total: number;
+}
+
 /** Failure overview for the collectors health view. */
 export interface CollectFailureTypeRow {
   taskType: string;

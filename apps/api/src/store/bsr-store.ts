@@ -10,7 +10,7 @@ import {
   upsertBsrSnapshotQuality,
   upsertBsrSnapshotQualityForScope
 } from "./migrations.js";
-import { buildWhere, clampLimit, clampOffset, whereEq, withTransaction } from "./sql-utils.js";
+import { buildWhere, clampLimit, clampOffset, whereEq, whereGte, whereLte, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
 type BsrStoreMethods = Pick<
@@ -19,6 +19,7 @@ type BsrStoreMethods = Pick<
   | "listBsrRankHistory"
   | "listBsrRankChanges"
   | "listBsrSnapshotQuality"
+  | "getBsrQualitySummary"
   | "recordBsrSnapshotQuality"
   | "replaceCompetitorActionInsights"
   | "listCompetitorActionInsights"
@@ -141,10 +142,37 @@ export function createBsrStore(db: DatabaseSync): BsrStoreMethods {
       return filter.limit ? changes.slice(offset, offset + clampLimit(filter.limit)) : changes;
     },
 
+    getBsrQualitySummary(days, orgId) {
+      const clampedDays = Math.min(90, Math.max(1, Math.floor(days)));
+      const startDate = new Date(Date.now() - (clampedDays - 1) * 86_400_000).toISOString().slice(0, 10);
+      const { sql: where, params } = buildWhere(
+        sourceOwnershipClause("q", orgId),
+        whereGte("q.snapshot_date", startDate)
+      );
+      const rows = db
+        .prepare(
+          `SELECT q.quality_status AS status, COUNT(*) AS total
+           FROM amazon_bsr_snapshot_quality q ${where}
+           GROUP BY q.quality_status`
+        )
+        .all(...params) as unknown as Array<{ status: string; total: number }>;
+      const summary = { ok: 0, partial: 0, empty: 0, total: 0 };
+      for (const row of rows) {
+        const count = Number(row.total ?? 0);
+        summary.total += count;
+        if (row.status === "ok") summary.ok += count;
+        else if (row.status === "partial") summary.partial += count;
+        else if (row.status === "empty") summary.empty += count;
+      }
+      return summary;
+    },
+
     listBsrSnapshotQuality(filter = {}) {
       const { sql: where, params } = buildWhere(
         sourceOwnershipClause("q", filter.orgId),
         whereEq("q.snapshot_date", filter.date),
+        whereGte("q.snapshot_date", filter.startDate),
+        whereLte("q.snapshot_date", filter.endDate),
         whereEq("q.source_type", filter.sourceType),
         whereEq("q.source_id", filter.sourceId),
         whereEq("q.category", filter.category),

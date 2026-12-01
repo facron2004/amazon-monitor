@@ -16,6 +16,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-02
+
+### Added
+
+- **类目采集缺口明细**：新增 `GET /api/collectors/bsr-quality-issues?days=7&limit=20`（组织隔离、OpenAPI 已登记）——返回 partial/empty 的具体行：日期、类目、实际/期望数量与缺口原因（如 `Missing ranks: 91-100`）；采集中心新增「近 7 天类目采集缺口」区块，最多展示 5 条，点击悬停看完整 issue，质量卡片从"有多少缺口"下钻到"缺在哪"。
+
+
+### Added
+
+- **类目采集质量纳入健康评分**：健康评分新增扣分项——近 7 天类目采集 ok 率 <80% 扣 10 分、<50% 扣 20 分；数据来自上一轮的质量汇总接口，评分悬停明细会列出「类目采集质量 ok 率 40%（-20）」这样的具体原因。
+
+
+### Added
+
+- **类目采集质量可视化**：新增 `GET /api/collectors/bsr-quality-summary?days=7`（组织隔离、OpenAPI 已登记）——按窗口统计榜单快照质量的 `ok/partial/empty` 数量（按类目监测项聚合）；采集中心健康面板新增「类目采集质量」卡片，有 partial/empty 时显示警示色，悬停/文案直接给出三类计数。store 侧补 `getBsrQualitySummary`（单条 GROUP BY 查询）与质量列表的日期区间过滤（`startDate/endDate`）。
+
 ## [1.13.0] - 2026-12-02
 
 ### Added

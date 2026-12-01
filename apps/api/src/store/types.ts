@@ -337,6 +337,8 @@ export interface BsrStore {
   listBsrSnapshotQuality(filter?: {
     orgId?: number;
     date?: string;
+    startDate?: string;
+    endDate?: string;
     sourceType?: BsrSourceType;
     sourceId?: number;
     category?: string;
@@ -344,6 +346,11 @@ export interface BsrStore {
     limit?: number;
     offset?: number;
   }): BsrSnapshotQuality[];
+  /** ok/partial/empty counts of BSR snapshot quality in the window. */
+  getBsrQualitySummary(
+    days: number,
+    orgId?: number,
+  ): { ok: number; partial: number; empty: number; total: number };
   recordBsrSnapshotQuality(
     input: Omit<BsrSnapshotQuality, "id" | "createdAt">,
   ): void;

@@ -142,6 +142,34 @@ export function registerCollectorRoutes(
     response.json({ days, byType: summary.byType, topErrors: summary.topErrors, daily: summary.daily });
   });
 
+  // Concrete gap rows (partial/empty) behind the quality card.
+  app.get("/api/collectors/bsr-quality-issues", (request, response) => {
+    const context = requireSessionContext(request);
+    const days = Math.min(90, Math.max(1, Math.floor(optionalNumber(request.query.days) ?? 7)));
+    const limit = Math.min(50, Math.max(1, Math.floor(optionalNumber(request.query.limit) ?? 20)));
+    const startDate = new Date(Date.now() - (days - 1) * 86_400_000).toISOString().slice(0, 10);
+    const rows = store.listBsrSnapshotQuality({ orgId: context.organization.id, startDate, limit })
+      .filter((row) => row.qualityStatus === "partial" || row.qualityStatus === "empty")
+      .map((row) => ({
+        snapshotDate: row.snapshotDate,
+        sourceType: row.sourceType,
+        category: row.category,
+        sourceName: row.sourceName,
+        qualityStatus: row.qualityStatus,
+        issue: row.issue,
+        actualCount: row.actualCount,
+        expectedCount: row.expectedCount
+      }));
+    response.json({ days, rows });
+  });
+
+  // Category BSR quality: ok/partial/empty counts for the recent window.
+  app.get("/api/collectors/bsr-quality-summary", (request, response) => {
+    const context = requireSessionContext(request);
+    const days = Math.min(90, Math.max(1, Math.floor(optionalNumber(request.query.days) ?? 7)));
+    response.json({ days, ...store.getBsrQualitySummary(days, context.organization.id) });
+  });
+
   // Review collection quality: per-marketplace trigger rate of the critical pass.
   app.get("/api/collectors/review-critical-stats", (request, response) => {
     const context = requireSessionContext(request);
