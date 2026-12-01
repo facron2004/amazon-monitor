@@ -14,6 +14,8 @@ import {
 } from "@amazon-monitor/shared";
 import { PlaywrightAmazonSearchCollector, runLimitedConcurrency, type AmazonSearchCollector } from "./amazon-collector.js";
 import { abortErrorIfSignaled, throwIfAborted } from "./amazon/abort.js";
+import { createDetailRetryHooks } from "./amazon/detail-retry.js";
+import { buildDailyReportVocSection } from "./report-voc-section.js";
 import type { CollectionPhaseStats } from "./amazon/types.js";
 import { intEnv } from "./amazon/config.js";
 import { resolveCollectionDataSource } from "./collection-provenance.js";
@@ -75,7 +77,10 @@ export async function runCollectionForKeyword(
       deadlineAt: options.deadlineAt,
       onPhaseStats: (stats) => {
         phaseStats.value = stats;
-      }
+      },
+      // Detail pages that keep failing for one ASIN get a cooldown instead of a
+      // fresh page load on every run.
+      detailRetry: createDetailRetryHooks(store, { orgId: keyword.orgId, forceRefresh: options.forceRefresh })
     });
     ensureCollectionActive(options);
     const t1 = Date.now();
@@ -190,7 +195,12 @@ export async function runCollectionForKeyword(
       store.insertAlerts(analysis.alerts, keyword.orgId);
       store.upsertCompetitorsFromSnapshots(snapshots, keyword.orgId);
       generateKeywordSnapshotDiffEvents(store, keyword, date, snapshots, previous);
-      store.saveDailyReport(date, keyword.keyword, report, keyword.orgId);
+      const vocSection = buildDailyReportVocSection(store, {
+      orgId: keyword.orgId,
+      asins: snapshots.slice(0, 30).map((snapshot) => snapshot.asin),
+      date
+    });
+    store.saveDailyReport(date, keyword.keyword, vocSection ? `${report}\n${vocSection}` : report, keyword.orgId);
     }, () => ensureCollectionActive(options));
 
     ensureCollectionActive(options);

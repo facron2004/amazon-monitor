@@ -89,4 +89,17 @@ CREATE TABLE IF NOT EXISTS amazon_category_daily_report (
   updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(report_date, category_id)
 );
+CREATE TABLE IF NOT EXISTS amazon_detail_retry_state (
+  org_id INTEGER NOT NULL DEFAULT 1,
+  marketplace TEXT NOT NULL,
+  asin TEXT NOT NULL,
+  consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  last_failed_at TEXT,
+  next_retry_at TEXT,
+  last_error TEXT,
+  recovered_count INTEGER NOT NULL DEFAULT 0,
+  last_recovered_at TEXT,
+  updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (org_id, marketplace, asin)
+);
 `;

@@ -22,6 +22,7 @@ import { createCategorySnapshotStore } from "./store/category-snapshot-store.js"
 import { createCommerceStoreStore } from "./store/commerce-store-store.js";
 import { createCompetitorStore } from "./store/competitor-store.js";
 import { createCompetitorVocStore } from "./store/competitor-voc-store.js";
+import { createDetailRetryStore } from "./store/detail-retry-store.js";
 import { loadCategorySnapshotContexts } from "./store/category-snapshot-context.js";
 import { createDashboardStore } from "./store/dashboard-store.js";
 import { createDataSourceStore } from "./store/data-source-store.js";
@@ -108,6 +109,7 @@ export function createStore(db: DatabaseSync): Store {
     ...createKeywordSnapshotStore(db),
     ...createCompetitorStore(db),
     ...createCompetitorVocStore(db),
+    ...createDetailRetryStore(db),
     ...createDashboardStore(db),
     ...categorySnapshotStore,
     ...createCategoryPriceStore(db, categorySnapshotStore),

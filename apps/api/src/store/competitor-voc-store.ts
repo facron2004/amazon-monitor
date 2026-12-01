@@ -6,7 +6,7 @@ import type {
   UpsertCompetitorReviewSampleInput,
   UpsertCompetitorReviewSyncStateInput
 } from "@amazon-monitor/shared";
-import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, whereGte, whereLte, withTransaction } from "./sql-utils.js";
+import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, whereGte, whereIn, whereLte, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
 interface CompetitorReviewSampleRow {
@@ -139,6 +139,7 @@ export function createCompetitorVocStore(db: DatabaseSync): CompetitorVocStoreMe
       const { sql: where, params } = buildWhere(
         whereEq("org_id", filter.orgId),
         whereEq("asin", filter.asin),
+        whereIn("asin", filter.asins),
         whereEq("marketplace", filter.marketplace),
         whereEq("snapshot_date", filter.date),
         whereGte("review_date", filter.startDate),

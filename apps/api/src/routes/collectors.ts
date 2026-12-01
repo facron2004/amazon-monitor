@@ -6,7 +6,7 @@ import { selectCompetitorVocTargets } from "../competitor-voc-pipeline.js";
 import { ts } from "../log.js";
 import { isoDate } from "../pipeline.js";
 import type { Store } from "../store.js";
-import { asyncHandler } from "./http-utils.js";
+import { asyncHandler, optionalNumber, optionalString } from "./http-utils.js";
 import {
   collectorRunSchema,
   paginationQuerySchema,
@@ -107,6 +107,40 @@ export function registerCollectorRoutes(
   app.get("/api/collectors/freshness", (request, response) => {
     const context = requireSessionContext(request);
     response.json(store.getCollectionFreshness(context.organization.id));
+  });
+
+  // Detail pages that are cooling down after repeated failures: the collection
+  // analogue of "these pages will be skipped this run".
+  app.delete("/api/collectors/detail-retries/:asin", (request, response) => {
+    const context = requireSessionContext(request);
+    const asin = String(request.params.asin ?? "").trim().toUpperCase();
+    const marketplace = optionalString(request.query.marketplace)?.trim();
+    if (!/^[A-Z0-9]{10}$/.test(asin)) {
+      response.status(400).json({ message: "invalid asin" });
+      return;
+    }
+    if (!marketplace) {
+      response.status(400).json({ message: "marketplace is required" });
+      return;
+    }
+    // Idempotent: releasing an ASIN that is not cooling down is a no-op.
+    store.clearDetailRetryState(context.organization.id, marketplace, asin);
+    response.status(204).end();
+  });
+
+  app.get("/api/collectors/detail-retries", (request, response) => {
+    const context = requireSessionContext(request);
+    const limit = Math.min(100, Math.max(1, Math.floor(optionalNumber(request.query.limit) ?? 20)));
+    const coolingDownOnly = String(request.query.coolingDownOnly ?? "") === "true";
+    response.json({
+      coolingDownOnly,
+      limit,
+      states: store.listDetailRetryStates({
+        orgId: context.organization.id,
+        coolingDownOnly,
+        limit
+      })
+    });
   });
 
   app.get("/api/collectors/queue-stats", (request, response) => {

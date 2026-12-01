@@ -20,6 +20,7 @@ import {
   validateQuery,
 } from "./validation.js";
 import {
+  buildReviewThemes,
   hasBusinessCapability,
   isoDate,
   isAllowedAmazonHost,
@@ -316,8 +317,23 @@ export function registerCompetitorRoutes(app: Express, store: Store): void {
       limit,
       offset
     });
+    // "What do buyers complain about them" is only actionable next to "what do
+    // buyers complain about us", so the same lexicon runs over our own reviews.
+    const ninetyDaysAgo = new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10);
+    const ownReviews = store.listProductReviews({ orgId: organizationId, startDate: ninetyDaysAgo, limit: 500 });
     response.setHeader("Cache-Control", "private, max-age=30, stale-while-revalidate=60");
-    response.json({ asin, marketplace: competitor.marketplace, limit, offset, samples });
+    response.json({
+      asin,
+      marketplace: competitor.marketplace,
+      limit,
+      offset,
+      samples,
+      themes: buildReviewThemes(samples),
+      ownThemes: buildReviewThemes(
+        ownReviews.map((review) => ({ title: review.title, body: review.body, rating: review.rating }))
+      ),
+      ownReviewCount: ownReviews.length
+    });
   });
 
   app.get("/api/competitors/:asin/link", (request, response) => {

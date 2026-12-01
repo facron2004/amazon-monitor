@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BestsellerRankSnapshot } from "@amazon-monitor/shared";
-import { preserveKnownCommercialFields, validPromoText } from "./category-pipeline-helpers.js";
+import { buildCompetitorVocSection, preserveKnownCommercialFields, validPromoText } from "./category-pipeline-helpers.js";
 
 // ── 工具:构造最小可用的 BestsellerRankSnapshot ─────────────────────────────
 function makeSnapshot(overrides: Partial<BestsellerRankSnapshot> = {}): BestsellerRankSnapshot {
@@ -228,5 +228,22 @@ describe("preserveKnownCommercialFields - cross-ASIN", () => {
     const [result] = preserveKnownCommercialFields(today, previous);
 
     expect(result.couponText).toBe("Save $2 with coupon");
+  });
+});
+
+describe("buildCompetitorVocSection", () => {
+  it("renders the coverage line and up to five themes", () => {
+    const themes = Array.from({ length: 7 }, (_, index) => ({
+      key: `theme-${index}`,
+      label: `问题 ${index}`,
+      count: 7 - index,
+      negativeCount: 7 - index
+    }));
+    const section = buildCompetitorVocSection({ themes, sampleCount: 42, asinCount: 9 });
+    expect(section).toContain("## 竞品口碑（近期评论）");
+    expect(section).toContain("覆盖竞品 ASIN：9 个 · 评论样本：42 条");
+    expect(section).toContain("问题 0：7 条提及（差评 7 条）");
+    expect(section).toContain("问题 4：3 条提及（差评 3 条）");
+    expect(section).not.toContain("问题 5");
   });
 });

@@ -3,6 +3,7 @@ import { defineStore } from "pinia";
 import type {
   CategoryMonitor,
   CollectDurationTrendPoint,
+  DetailRetryState,
   CollectJob,
   CollectTaskLog,
   CollectionFreshness,
@@ -26,6 +27,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
   const jobs = ref<CollectJob[]>([]);
   const logs = ref<CollectTaskLog[]>([]);
   const durationTrend = ref<CollectDurationTrendPoint[]>([]);
+  const detailRetries = ref<DetailRetryState[]>([]);
   const logsTotal = ref(0);
   const logsLimit = ref(50);
   const logsOffset = ref(0);
@@ -202,6 +204,16 @@ export const useCollectorsStore = defineStore("collectors", () => {
     query.value = "";
   }
 
+  async function loadDetailRetries(): Promise<void> {
+    try {
+      const response = await collectApi.detailRetries({ limit: 20 });
+      detailRetries.value = response.states;
+    } catch {
+      // Secondary readout: a failed fetch must not break the collectors view.
+      detailRetries.value = [];
+    }
+  }
+
   async function loadDurationTrend(days = 7): Promise<void> {
     try {
       const response = await collectApi.durationTrend(days);
@@ -217,6 +229,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
     jobs,
     logs,
     durationTrend,
+    detailRetries,
     logsTotal,
     logsLimit,
     logsOffset,
@@ -246,6 +259,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
     restartWorker,
     goToLogsPage,
     loadDurationTrend,
+    loadDetailRetries,
     clearFilters
   };
 });

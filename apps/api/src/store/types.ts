@@ -47,6 +47,7 @@ import type {
   CollectTaskLog,
   CompetitorReviewSample,
   CompetitorReviewSyncState,
+  DetailRetryState,
   UpsertCompetitorReviewSampleInput,
   UpsertCompetitorReviewSyncStateInput,
   CollectionFreshness,
@@ -590,6 +591,7 @@ export interface OperationalStore {
   listCompetitorReviewSamples(filter?: {
     orgId?: number;
     asin?: string;
+    asins?: readonly string[];
     marketplace?: string;
     date?: string;
     startDate?: string;
@@ -612,6 +614,37 @@ export interface OperationalStore {
     orgId?: number,
   ): CollectTaskLog[];
   countTaskLogs(orgId?: number): number;
+  getDetailRetryState(
+    orgId: number,
+    marketplace: string,
+    asin: string,
+  ): DetailRetryState | null;
+  recordDetailFailure(input: {
+    orgId?: number;
+    marketplace: string;
+    asin: string;
+    error: string | null;
+    nextRetryAt?: string | null;
+  }): DetailRetryState;
+  clearDetailRetryState(
+    orgId: number,
+    marketplace: string,
+    asin: string,
+  ): void;
+  /** Record that a previously failing ASIN succeeded after its cooldown. */
+  markDetailRetryRecovered(
+    orgId: number,
+    marketplace: string,
+    asin: string,
+  ): boolean;
+  /** Retry memory rows, newest first (optionally only ones still cooling down). */
+  listDetailRetryStates(filter?: {
+    orgId?: number;
+    coolingDownOnly?: boolean;
+    limit?: number;
+    offset?: number;
+  }): DetailRetryState[];
+
   /** Per-day averages of the measured list/detail phase times. */
   getCollectDurationTrend(
     days: number,

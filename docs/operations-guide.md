@@ -223,6 +223,10 @@ $env:AMAZON_COLLECT_PROXIES="http://user:pass@host:port"
 #   AMAZON_BROWSER_REUSE=true
 #   AMAZON_BROWSER_IDLE_MS=60000
 #
+# 详情页失败冷却：同一 ASIN 连续失败 N 次后，冷却期内不再打开它的详情页（成功一次即清除）：
+#   AMAZON_DETAIL_RETRY_FAILURES=2
+#   AMAZON_DETAIL_RETRY_COOLDOWN_HOURS=24
+#
 # 某站点多次设置失败后会进入冷却（默认 5 分钟），冷却期内新的采集任务跳过 ZIP 设置；
 # 用 AMAZON_ZIP_COOLDOWN_MS 调整（0 = 每次都重试）。
 

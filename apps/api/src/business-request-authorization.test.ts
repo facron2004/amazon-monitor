@@ -7,7 +7,8 @@ const collectionOperations: readonly BusinessRequest[] = [
   { method: "POST", path: "/api/collectors/run" },
   { method: "POST", path: "/api/categories/collect/run" },
   { method: "POST", path: "/api/categories/12/collect" },
-  { method: "POST", path: "/api/data-sources/12/sync" }
+  { method: "POST", path: "/api/data-sources/12/sync" },
+  { method: "DELETE", path: "/api/collectors/detail-retries/B0COOLDOWN" }
 ];
 
 const collectionRoles: readonly UserRole[] = ["admin", "manager", "operator"];

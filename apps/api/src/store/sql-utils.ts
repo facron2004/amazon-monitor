@@ -48,6 +48,12 @@ export function whereEq(column: string, value: unknown): WhereBuilder | null {
   return { clause: `${column} = ?`, param: value as SQLInputValue };
 }
 
+export function whereIn(column: string, values: readonly string[] | undefined | null): WhereBuilder | null {
+  if (!values || values.length === 0) return null;
+  const placeholders = values.map(() => "?").join(", ");
+  return { clause: `${column} IN (${placeholders})`, params: values.map((value) => value as SQLInputValue) };
+}
+
 export function whereMarketplace(column: string, value: unknown): WhereBuilder | null {
   if (value === undefined || value === null) return null;
   return {

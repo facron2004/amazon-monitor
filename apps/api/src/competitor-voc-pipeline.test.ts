@@ -212,3 +212,26 @@ describe("competitor review queue job", () => {
     }
   });
 });
+
+describe("competitor review sample queries", () => {
+  it("filters collected samples by an ASIN list", () => {
+    const { db, store } = setup();
+    try {
+      for (const asin of ["B0FILTER001", "B0FILTER002"]) {
+        store.replaceCompetitorReviewSamples({
+          orgId: 1,
+          marketplace: "amazon.com",
+          asin,
+          snapshotDate: "2026-12-01",
+          samples: [{ reviewDate: "2026-11-30", rating: 1, title: asin, body: "leaks" }]
+        });
+      }
+      expect(store.listCompetitorReviewSamples({ orgId: 1, asins: ["B0FILTER001"] }).map((item) => item.asin)).toEqual([
+        "B0FILTER001"
+      ]);
+      expect(store.listCompetitorReviewSamples({ orgId: 1, asins: [] })).toHaveLength(2);
+    } finally {
+      db.close();
+    }
+  });
+});

@@ -8,6 +8,7 @@ import type {
   WorkerStatus
 } from "@amazon-monitor/shared";
 import { request } from "./api-base";
+import type { DetailRetryStatesResponse } from "./api-types";
 
 export type CollectorRunTaskType = "all" | "keyword" | "category" | "review_voc" | "competitor_voc";
 
@@ -32,6 +33,16 @@ export const collectApi = {
   fetchFreshness: () => request<CollectionFreshness[]>("/collectors/freshness"),
   fetchQueueStats: () => request<QueueStats>("/collectors/queue-stats"),
   durationTrend: (days = 7) => request<CollectDurationTrendResponse>(`/collectors/duration-trend?days=${days}`),
+  releaseDetailRetry: (asin: string, marketplace: string) =>
+    request<void>(`/collectors/detail-retries/${encodeURIComponent(asin)}?marketplace=${encodeURIComponent(marketplace)}`, {
+      method: "DELETE"
+    }),
+  detailRetries: (options: { limit?: number; coolingDownOnly?: boolean } = {}) => {
+    const params = new URLSearchParams();
+    params.set("limit", String(options.limit ?? 20));
+    if (options.coolingDownOnly) params.set("coolingDownOnly", "true");
+    return request<DetailRetryStatesResponse>(`/collectors/detail-retries?${params.toString()}`);
+  },
   fetchWorkerStatus: () => request<WorkerStatus>("/collectors/worker-status"),
   restartWorker: () => request<{ started: boolean; pid: number | null }>("/collectors/worker-restart", { method: "POST" })
 };

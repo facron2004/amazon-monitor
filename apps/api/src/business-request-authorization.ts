@@ -13,8 +13,16 @@ const collectionWritePaths: readonly RegExp[] = [
   /^\/api\/data-sources\/\d+\/sync$/
 ];
 
+/** Deleting collection state (e.g. releasing a detail-page cooldown) is a collection write. */
+const collectionDeletePaths: readonly RegExp[] = [
+  /^\/api\/collectors\/detail-retries\/[A-Za-z0-9]+$/
+];
+
 export function requiredBusinessCapability(request: BusinessRequest): BusinessCapability | null {
   if (request.method === "POST" && collectionWritePaths.some((path) => path.test(request.path))) {
+    return "manage_collection";
+  }
+  if (request.method === "DELETE" && collectionDeletePaths.some((path) => path.test(request.path))) {
     return "manage_collection";
   }
   return null;

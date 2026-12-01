@@ -12,6 +12,8 @@ import type {
   InsightEvent,
   InsightReviewResult,
   CompetitorReviewSample,
+  DetailRetryState,
+  ReviewTheme,
   KeywordMonitor,
   KeywordSerpSummary,
   SerpSnapshot,
@@ -22,12 +24,23 @@ import type {
   CompetitorTierFilter,
 } from "./constants/competitors";
 
+export interface DetailRetryStatesResponse {
+  coolingDownOnly: boolean;
+  limit: number;
+  states: DetailRetryState[];
+}
+
 export interface CompetitorReviewSamplesResponse {
   asin: string;
   marketplace: string;
   limit: number;
   offset: number;
   samples: CompetitorReviewSample[];
+  /** Complaint themes of the competitor's collected reviews. */
+  themes: ReviewTheme[];
+  /** Complaint themes of our own reviews from the last 90 days. */
+  ownThemes: ReviewTheme[];
+  ownReviewCount: number;
 }
 
 export interface KeywordDetail {

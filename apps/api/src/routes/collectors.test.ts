@@ -314,4 +314,35 @@ describe("collector routes", () => {
 
     db.close();
   });
+
+  it("exposes the detail-page retry memory for cooling-down ASINs", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const future = new Date(Date.now() + 3_600_000).toISOString();
+    store.recordDetailFailure({ orgId: 1, marketplace: "amazon.com", asin: "B0COOL0001", error: "timeout", nextRetryAt: future });
+    store.recordDetailFailure({ orgId: 1, marketplace: "amazon.com", asin: "B0COOL0002", error: "still failing" });
+
+    const all = await api.get("/api/collectors/detail-retries?limit=10").expect(200);
+    expect(all.body.states.map((row: { asin: string }) => row.asin).sort()).toEqual(["B0COOL0001", "B0COOL0002"]);
+
+    const cooling = await api.get("/api/collectors/detail-retries?limit=10&coolingDownOnly=true").expect(200);
+    expect(cooling.body.coolingDownOnly).toBe(true);
+    expect(cooling.body.states).toEqual([
+      expect.objectContaining({ asin: "B0COOL0001", consecutiveFailures: 1, nextRetryAt: future })
+    ]);
+
+    // Releasing the cooldown is an explicit operator action (manage_collection).
+    await api.delete("/api/collectors/detail-retries/B0COOL0001?marketplace=amazon.com").expect(204);
+    const afterRelease = await api.get("/api/collectors/detail-retries?limit=10&coolingDownOnly=true").expect(200);
+    expect(afterRelease.body.states).toEqual([]);
+    expect(store.getDetailRetryState(1, "amazon.com", "B0COOL0001")).toBeNull();
+    await api.delete("/api/collectors/detail-retries/NOTANASIN?marketplace=amazon.com").expect(400);
+    await api.delete("/api/collectors/detail-retries/B0COOL0001").expect(400);
+
+    db.close();
+  });
 });

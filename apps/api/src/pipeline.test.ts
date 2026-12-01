@@ -471,8 +471,10 @@ describe("collection pipeline", () => {
     initSchema(db);
     const store = createStore(db);
     const keyword = store.createKeyword({ keyword: "countertop ice maker", marketplace: "amazon.com", crawlPages: 1, status: "enabled" });
+    let capturedRetry: { shouldSkip(asin: string, marketplace: string): string | null } | undefined;
     const collector: AmazonSearchCollector = {
       async collect(_keyword, _date, options) {
+        capturedRetry = options?.detailRetry;
         options?.onPhaseStats?.({ pageCount: 1, cardCount: 16, detailCount: 15, listMs: 1_700, detailMs: 21_400 });
         return [{
           pageNo: 1,
@@ -492,6 +494,19 @@ describe("collection pipeline", () => {
       cardCount: 16,
       detailCount: 15
     });
+
+    // The pipeline hands the collector a store-backed retry memory, so a page that
+    // keeps failing is skipped on the next run instead of being re-loaded.
+    expect(capturedRetry).toBeTruthy();
+    expect(capturedRetry!.shouldSkip("B0SUMMARY01", "amazon.com")).toBeNull();
+    store.recordDetailFailure({
+      orgId: keyword.orgId,
+      marketplace: "amazon.com",
+      asin: "B0SUMMARY01",
+      error: "timeout",
+      nextRetryAt: new Date(Date.now() + 3_600_000).toISOString()
+    });
+    expect(capturedRetry!.shouldSkip("B0SUMMARY01", "amazon.com")).toContain("cooling down");
 
     const summary = store.listKeywordSerpSummaries({ keywordId: keyword.id, date: "2026-05-18" });
     expect(summary).toHaveLength(1);

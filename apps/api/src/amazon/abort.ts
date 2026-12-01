@@ -2,6 +2,8 @@ export interface AbortableCollectOptions {
   signal?: AbortSignal;
   /** Receives the phase split of the finished job (list vs detail work). */
   onPhaseStats?: (stats: import("./types.js").CollectionPhaseStats) => void;
+  /** Per-ASIN detail retry memory (skips pages that keep failing). */
+  detailRetry?: import("./detail-retry.js").DetailRetryHooks;
   /** Revisit product detail pages even when this worker already cached them for the date. */
   forceRefresh?: boolean;
   /**

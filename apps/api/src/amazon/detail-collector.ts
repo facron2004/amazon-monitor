@@ -98,6 +98,11 @@ export function collectBestSellerDetailBatch(
       // Amazon is throttling detail pages; keep the list-page data and stop probing.
       return product;
     }
+    const retrySkip = options.detailRetry?.shouldSkip(product.asin, category.marketplace);
+    if (retrySkip) {
+      console.log(`[Collector] Detail page skipped for ASIN ${product.asin}: ${retrySkip}`);
+      return product;
+    }
     try {
       throwIfAborted(options.signal);
       if (!hasCollectionBudget(options.deadlineAt, DETAIL_PAGE_BUDGET_MS)) {
@@ -107,10 +112,12 @@ export function collectBestSellerDetailBatch(
         collectBestSellerProductDetails(page, category, product, pageNo, date, options)
       );
       detailBreaker.recordSuccess();
+      options.detailRetry?.recordSuccess(product.asin, category.marketplace);
       detailCache?.set(detailCacheKey(date, category.marketplace, product.asin), pickBestSellerDetail(enrichedProduct));
       return enrichedProduct;
     } catch (error) {
       throwIfAborted(options.signal);
+      options.detailRetry?.recordFailure(product.asin, category.marketplace, firstErrorLine(error));
       if (detailBreaker.recordFailure()) {
         console.warn(
           `[Collector] Detail collection stopped for category "${category.name}" after ${detailBreaker.threshold} ` +
@@ -208,6 +215,11 @@ export async function collectPageProductDetailRanks(
       // Detail reads are failing back to back; keep the SERP card data intact.
       return;
     }
+    const retrySkip = options.detailRetry?.shouldSkip(product.asin, keyword.marketplace);
+    if (retrySkip) {
+      console.log(`[Collector] Detail page skipped for ASIN ${product.asin}: ${retrySkip}`);
+      return;
+    }
     try {
       throwIfAborted(options.signal);
       if (!hasCollectionBudget(options.deadlineAt, DETAIL_PAGE_BUDGET_MS)) {
@@ -243,6 +255,7 @@ export async function collectPageProductDetailRanks(
         details.set(product, detail);
         collectedCount += 1;
         detailBreaker.recordSuccess();
+        options.detailRetry?.recordSuccess(product.asin, keyword.marketplace);
       } finally {
         if (inFlight?.get(key) === request) inFlight.delete(key);
       }
@@ -251,6 +264,7 @@ export async function collectPageProductDetailRanks(
       if (error instanceof Error && error.message.includes("Amazon blocked collection")) {
         throw error;
       }
+      options.detailRetry?.recordFailure(product.asin, keyword.marketplace, firstErrorLine(error));
       if (detailBreaker.recordFailure()) {
         console.warn(
           `[Collector] Detail collection stopped for keyword "${keyword.keyword}" after ${detailBreaker.threshold} ` +

@@ -16,6 +16,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-02
+
+
+### Added
+
+- **日报竞品口碑统一到两条链路（含我方对比）**：把上一轮的日报小节抽成共享模块 `buildDailyReportVocSection`，**关键词日报**同样追加「竞品口碑（近期评论）」小节（近 14 天、最多 500 条样本、TOP30 ASIN）；并在其后追加「我方对比」小节，用 `compareReviewThemes` 输出「竞品问题更集中：漏水 ×2（我方 0）」/「我方问题更集中：噪音 ×2（竞品 0）」两类结论（差异不足 2 条时明确写"暂无可执行结论"）。没有任何竞品评论样本时整段不出现。
+
+- **类目日报加入竞品口碑**：类目采集在生成日报后，会用共享词表归纳「当前榜内 TOP30 ASIN 对应的竞品评论」（近 14 天、最多 500 条样本），并在日报末尾追加「竞品口碑（近期评论）」小节——覆盖 ASIN 数/样本数 + 提及最多的 5 个问题主题（含差评条数）；没有竞品评论样本时整段跳过，不产生空段落。新增共享 `whereIn` 过滤与 `listCompetitorReviewSamples({ asins })` 支持，便于按类目 ASIN 批量取数。
+
+- **冷却恢复统计**：详情页在冷却后首次成功读取时不再直接删除记忆，而是清零失败计数并累加 `recovered_count` / `last_recovered_at`（新增列 + 存量库 ensureColumn）；采集中心冷却面板新增「近期恢复（7 天）」列表，显示 ASIN、站点、恢复次数与最近恢复时间（`recentlyRecoveredStates` 纯函数 + 用例）。这样能区分"页面只是临时限流"与"页面确实坏掉"。
+
+- **手动解除详情冷却**：新增 `DELETE /api/collectors/detail-retries/:asin?marketplace=`（幂等，要求 `manage_collection` 权限并纳入请求授权矩阵与 OpenAPI），采集中心冷却面板每行新增「解除」按钮（无写权限时隐藏），成功后即时从列表移除并提示——误判或页面已恢复时可以手动解除，不必等冷却到期。
+
+- **详情页冷却可视化**：新增 `GET /api/collectors/detail-retries`（组织隔离、`coolingDownOnly`、`limit`，OpenAPI 已登记），采集中心新增「详情页重试记忆」面板——列出冷却中的 ASIN、站点、连续失败次数、剩余冷却时间（"3 小时后重试"/"25 分钟后重试"/"可重试"）与最近错误；冷却到期后自动从列表消失。运营可以直接看到"这一轮有哪些详情页被跳过、为什么"。
+
+- **详情页失败冷却（性能）**：新增 `amazon_detail_retry_state` 表与 `AMAZON_DETAIL_RETRY_FAILURES`（默认 2）/`AMAZON_DETAIL_RETRY_COOLDOWN_HOURS`（默认 24h）——同一 ASIN 的详情页连续失败达到阈值后，在冷却期内直接跳过该 ASIN 的详情页，成功一次即清除记忆，`forceRefresh` 可绕过。关键词与类目（含榜单详情）两条链路都生效；采集器通过 `DetailRetryHooks` 与 store 解耦，记录失败绝不影响主采集流程。此前每个任务都会对已损坏/被限制的详情页重复付一次页面加载成本。
+
+- **竞品评论主题归纳**：竞品抽屉的「买家评论」区新增高频问题标签（漏水 / 噪音 / 制冷结冰 / 故障耐用性 / 出冰质量 / 尺寸容量 / 清洁卫生 / 到货包装 / 客服售后），按「提及数 → 差评数」排序取前 3，标签悬停显示「N 条提及，其中差评 M 条」，**点击标签即可筛选评论列表**（再次点击或切换竞品自动清除筛选）。词表是中英双语、可解释的关键词规则（不做黑盒分类），一条评论可命中多个主题；词表已下沉到 `packages/shared`（`buildReviewThemes` 等，前后端共用，shared 新增 6 个用例）。
+
+- **对照差额提示**：共享包新增 `compareReviewThemes`（只报「赢的一方至少 2 条提及」的差异，按差幅排序取前 3），竞品抽屉在两条主题行下方显示一行结论：竞品问题更集中时给出「漏水 ×5（我方 1）」，我方更集中时以蓝色显示「我方差评更集中：…」；双方差异不足 2 条时不提示，避免单条评论冒充风险。
+
+- **我方 vs 竞品问题对照**：`GET /api/competitors/:asin/reviews` 的响应新增 `themes`（该竞品评论主题）、`ownThemes` 与 `ownReviewCount`（我方近 90 天自有商品评论用同一词表归纳）；竞品抽屉在竞品标签下方显示「我方近 90 天（N 条）」及问题标签，无样本时提示先采集/导入 Review VOC，让「他们的问题」和「我们的问题」可以直接对照。
+
 ## [1.6.0] - 2026-12-01
 
 ### Added
@@ -78,8 +101,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **总览首屏请求瀑布**：`overview` 视图加载把 `keywords.setKeywords(await dashboard.loadOverview())` 写成 `Promise.all` 数组的第一个元素，导致另外三个请求要等它整个 RTT 结束才发出，首屏白白多一轮往返。
 - **超大静态资源**：空状态插图 `operations-empty-state.png` 是 966KB 的 1586×992 图，实际只显示 72×46px；站点图标 `project-icon.png` 是 1.6MB 的 1254×1254 图。改为 1.2KB WebP（保留 PNG 回退）与 128×128 PNG 图标，首屏少下约 2.5MB。
 - **后台轮询不判可见性**：顶栏 worker 状态每 5s 轮询、且不判断 `document.visibilityState`，窗口最小化后仍持续压到 API 的单条同步 SQLite 连接上。
-
-### Fixed
 
 - **依赖安全升级**：`npm audit --omit=dev --audit-level=high` 由 6 个漏洞（含 1 个 critical：cross-spawn 的 Windows 批处理命令注入）降为 **0 漏洞**——升级 body-parser / cross-spawn / fast-uri / hono / @hono/node-server / zod 到修复版本，`package-lock.json` 同步更新；`audit:production` 闸门恢复通过。
 - **发布闸门的偶发超时**：浏览器测试中的详情页 worker 用例（默认 5s）与 ZIP 校验用例（20s）在并行/高负载下会超时，现分别提升到 20s / 30s；浏览器套件单独与整链运行均稳定通过（32 用例）。

@@ -154,6 +154,21 @@ export interface CollectTaskLog {
   detailCount?: number | null;
 }
 
+/** Per-ASIN detail-page retry memory (repeated failures get a cooldown). */
+export interface DetailRetryState {
+  orgId: number;
+  marketplace: string;
+  asin: string;
+  consecutiveFailures: number;
+  lastFailedAt: string | null;
+  nextRetryAt: string | null;
+  lastError: string | null;
+  /** How many times this ASIN recovered after a cooldown (success after failures). */
+  recoveredCount: number;
+  lastRecoveredAt: string | null;
+  updatedAt: string;
+}
+
 /** One day of measured collection phase times (list vs detail work). */
 export interface CollectDurationTrendPoint {
   date: string;

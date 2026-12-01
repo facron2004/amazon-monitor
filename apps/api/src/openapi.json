@@ -5923,6 +5923,49 @@
         }
       }
     },
+    "/collectors/detail-retries/{asin}": {
+      "delete": {
+        "summary": "Release a detail-page retry cooldown for one ASIN",
+        "parameters": [
+          {
+            "name": "asin",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Z0-9]{10}$" }
+          },
+          {
+            "name": "marketplace",
+            "in": "query",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "Cooldown cleared (idempotent)" },
+          "400": { "description": "Invalid ASIN or missing marketplace" }
+        }
+      }
+    },
+    "/collectors/detail-retries": {
+      "get": {
+        "summary": "List detail-page retry memory (cooling-down ASINs)",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 }
+          },
+          {
+            "name": "coolingDownOnly",
+            "in": "query",
+            "schema": { "type": "boolean", "default": false }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Per-ASIN detail retry state rows" }
+        }
+      }
+    },
     "/collectors/duration-trend": {
       "get": {
         "summary": "Get per-day collection phase timings",

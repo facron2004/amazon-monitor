@@ -26,7 +26,9 @@ import { generateInsightEvents } from "./insights/insight-event-generator.js";
 import { evaluateDueInsightEventReviews } from "./insights/review-evaluator.js";
 import type { Store } from "./store.js";
 import { isoDate } from "./pipeline.js";
+import { buildDailyReportVocSection } from "./report-voc-section.js";
 import { intEnv } from "./amazon/config.js";
+import { createDetailRetryHooks } from "./amazon/detail-retry.js";
 import type { CollectionPhaseStats } from "./amazon/types.js";
 
 /**
@@ -133,7 +135,8 @@ export async function runCategoryCollectionForMonitor(
       deadlineAt: options.deadlineAt,
       onPhaseStats: (stats) => {
         phaseStats.value = stats;
-      }
+      },
+      detailRetry: createDetailRetryHooks(store, { orgId: category.orgId, forceRefresh: options.forceRefresh })
     });
     ensureCollectionActive(options);
     const t1 = Date.now();
@@ -223,6 +226,14 @@ export async function runCategoryCollectionForMonitor(
       signals,
       activityEvents
     });
+    // Attach what buyers complain about for the tracked competitors currently in the
+    // category (plus the comparison with our own reviews); skipped when no VOC exists.
+    const vocSection = buildDailyReportVocSection(store, {
+      orgId: category.orgId,
+      asins: snapshots.slice(0, 30).map((snapshot) => snapshot.asin),
+      date
+    });
+    const reportWithCompetitorVoc = vocSection ? `${report}\n${vocSection}` : report;
 
     ensureCollectionActive(options);
 
@@ -255,7 +266,7 @@ export async function runCategoryCollectionForMonitor(
       store.replaceBrandMatrix(category.id, date, brandMatrix);
       store.replaceCategorySignals(category.id, date, signals);
       store.replaceCategoryActivityEvents(category.id, date, activityEvents);
-      store.saveCategoryReport(date, category.id, report);
+      store.saveCategoryReport(date, category.id, reportWithCompetitorVoc);
       generateInsightEvents(store, date, {
         categoryId: category.id,
         orgId: category.orgId,

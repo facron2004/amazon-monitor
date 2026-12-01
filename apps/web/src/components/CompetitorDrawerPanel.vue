@@ -80,7 +80,13 @@ const {
   samples: reviewSamples,
   visibleSamples: visibleReviewSamples,
   negativeCount: negativeReviewCount,
+  reviewThemes: reviewThemes,
+  ownThemes: ownReviewThemes,
+  ownReviewCount: ownReviewsCount,
+  themeComparison: reviewThemeComparison,
   showNegativeOnly: showNegativeReviewsOnly,
+  selectedThemeKey: selectedReviewThemeKey,
+  toggleTheme: toggleReviewTheme,
   loading: reviewSamplesLoading,
   error: reviewSamplesError,
   load: loadReviewSamples
@@ -212,6 +218,35 @@ function updateWatchLevel(value: unknown): void {
             只看差评
           </button>
         </div>
+        <div v-if="reviewThemes.length > 0" class="competitor-review-themes">
+          <button
+            v-for="theme in reviewThemes"
+            :key="theme.key"
+            type="button"
+            class="review-theme"
+            :class="{ active: selectedReviewThemeKey === theme.key }"
+            :title="`${theme.count} 条提及，其中差评 ${theme.negativeCount} 条（点击筛选）`"
+            @click="toggleReviewTheme(theme.key)"
+          >{{ theme.label }} ×{{ theme.count }}</button>
+        </div>
+        <div v-if="ownReviewThemes.length > 0" class="competitor-review-themes is-own">
+          <small class="review-themes-label">我方近 90 天（{{ ownReviewsCount }} 条）</small>
+          <span
+            v-for="theme in ownReviewThemes"
+            :key="`own-${theme.key}`"
+            class="review-theme is-own"
+            :title="`${theme.count} 条提及，其中差评 ${theme.negativeCount} 条`"
+          >{{ theme.label }} ×{{ theme.count }}</span>
+        </div>
+        <p v-else class="review-themes-empty">
+          <small>我方近 90 天暂无评论样本，可先在 Review VOC 中采集/导入</small>
+        </p>
+        <p v-if="reviewThemeComparison.gaps.length > 0" class="review-themes-gap">
+          <small>竞品问题更集中：{{ reviewThemeComparison.gaps.map((gap) => `${gap.label} ×${gap.competitorCount}（我方 ${gap.ownCount}）`).join(" · ") }}</small>
+        </p>
+        <p v-else-if="reviewThemeComparison.advantages.length > 0" class="review-themes-gap is-own">
+          <small>我方问题更集中：{{ reviewThemeComparison.advantages.map((gap) => `${gap.label} ×${gap.ownCount}（竞品 ${gap.competitorCount}）`).join(" · ") }}</small>
+        </p>
         <ul class="competitor-review-list">
           <li v-for="sample in visibleReviewSamples.slice(0, 8)" :key="`${sample.reviewDate}-${sample.title}`">
             <div class="competitor-review-head">

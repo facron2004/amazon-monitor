@@ -98,6 +98,8 @@ export function initSchema(db: DatabaseSync): void {
   ensureColumn(db, "amazon_collect_job_queue", "lease_expires_at", "TEXT");
   ensureColumn(db, "amazon_collect_job_queue", "next_attempt_at", "TEXT");
   ensureColumn(db, "amazon_collect_task_log", "org_id", "INTEGER NOT NULL DEFAULT 1");
+  ensureColumn(db, "amazon_detail_retry_state", "recovered_count", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "amazon_detail_retry_state", "last_recovered_at", "TEXT");
   ensureColumn(db, "amazon_collect_task_log", "list_ms", "INTEGER");
   ensureColumn(db, "amazon_collect_task_log", "detail_ms", "INTEGER");
   ensureColumn(db, "amazon_collect_task_log", "card_count", "INTEGER");
@@ -157,6 +159,8 @@ export function initSchema(db: DatabaseSync): void {
   ensureColumn(db, "amazon_collect_job_queue", "lease_expires_at", "TEXT");
   ensureColumn(db, "amazon_collect_job_queue", "next_attempt_at", "TEXT");
   ensureColumn(db, "amazon_collect_task_log", "org_id", "INTEGER NOT NULL DEFAULT 1");
+  ensureColumn(db, "amazon_detail_retry_state", "recovered_count", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "amazon_detail_retry_state", "last_recovered_at", "TEXT");
   ensureColumn(db, "amazon_collect_task_log", "list_ms", "INTEGER");
   ensureColumn(db, "amazon_collect_task_log", "detail_ms", "INTEGER");
   ensureColumn(db, "amazon_collect_task_log", "card_count", "INTEGER");

@@ -385,6 +385,14 @@ describe("competitor routes", () => {
       expect(paged.body.samples).toHaveLength(1);
       expect(paged.body.samples[0].title).toBe("Great");
 
+      const themed = await api.get("/api/competitors/B0REVIEW01/reviews").expect(200);
+      expect(themed.body.themes).toEqual(
+        expect.arrayContaining([expect.objectContaining({ key: "leak", label: "漏水", count: 1 })])
+      );
+      // No own-product reviews in this org yet: the comparison side stays empty.
+      expect(themed.body.ownThemes).toEqual([]);
+      expect(themed.body.ownReviewCount).toBe(0);
+
       await api.get("/api/competitors/NOTANASIN/reviews").expect(400);
       await api.get("/api/competitors/B0UNKNOWN1/reviews").expect(404);
     } finally {

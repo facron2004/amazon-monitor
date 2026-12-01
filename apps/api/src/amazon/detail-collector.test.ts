@@ -630,6 +630,57 @@ describe("detail collector brand enrichment", () => {
     expect(result.products[0]).toMatchObject({ rating: null, reviewCount: null });
   });
 
+  it("skips a detail page whose ASIN is cooling down after failures", async () => {
+    const page = createMockDetailPage(createDetailPayload({ reviewCount: 999 }));
+    const context = createMockContext([page]);
+    const hooks = {
+      shouldSkip: vi.fn(() => "cooldown"),
+      recordFailure: vi.fn(),
+      recordSuccess: vi.fn()
+    };
+    const product = createSerpProduct({ asin: "B0COOLDOWN1", reviewCount: null });
+
+    const result = await collectPageProductDetailRanks(
+      context, createKeywordMonitor(), [product], 1, "2026-06-16", 1, new Map(), { detailRetry: hooks }
+    );
+
+    expect(hooks.shouldSkip).toHaveBeenCalledWith("B0COOLDOWN1", "amazon.com");
+    expect(result.collectedCount).toBe(0);
+    expect(result.products[0].reviewCount).toBeNull();
+    expect(hooks.recordSuccess).not.toHaveBeenCalled();
+    expect(hooks.recordFailure).not.toHaveBeenCalled();
+  });
+
+  it("records detail failures and successes for the retry memory", async () => {
+    const failingPage = createMockDetailPage(createDetailPayload({}));
+    failingPage.evaluate = vi.fn(async () => {
+      throw new Error("detail read failed");
+    }) as unknown as typeof failingPage.evaluate;
+    const failingContext = createMockContext([failingPage]);
+    const failureHooks = {
+      shouldSkip: vi.fn(() => null),
+      recordFailure: vi.fn(),
+      recordSuccess: vi.fn()
+    };
+    await collectPageProductDetailRanks(
+      failingContext, createKeywordMonitor(), [createSerpProduct({ asin: "B0FAILRETRY" })], 1, "2026-06-17", 1, new Map(),
+      { detailRetry: failureHooks }
+    );
+    expect(failureHooks.recordFailure).toHaveBeenCalledWith("B0FAILRETRY", "amazon.com", expect.stringContaining("detail read failed"));
+
+    const okContext = createMockContext([createMockDetailPage(createDetailPayload({ reviewCount: 7 }))]);
+    const okHooks = {
+      shouldSkip: vi.fn(() => null),
+      recordFailure: vi.fn(),
+      recordSuccess: vi.fn()
+    };
+    await collectPageProductDetailRanks(
+      okContext, createKeywordMonitor(), [createSerpProduct({ asin: "B0OKRETRY01" })], 1, "2026-06-18", 1, new Map(),
+      { detailRetry: okHooks }
+    );
+    expect(okHooks.recordSuccess).toHaveBeenCalledWith("B0OKRETRY01", "amazon.com");
+  });
+
   it("drops invalid original prices that are not above the current price", async () => {
     const page = createMockDetailPage(
       createDetailPayload({

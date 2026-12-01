@@ -635,6 +635,33 @@
   border-bottom: none;
 }
 
+/* Detail-page retry memory: recent recoveries under the cooldown table. */
+.collector-retry-recovered {
+  margin-top: 10px;
+}
+
+.collector-retry-recovered h4 {
+  margin: 0 0 6px;
+  color: var(--apple-label);
+  font-size: var(--text-xs);
+}
+
+.collector-retry-recovered ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.collector-retry-recovered li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-xs);
+  color: var(--apple-label-secondary);
+}
+
 /* Competitor review samples in the drawer. */
 .competitor-review-head {
   display: flex;
@@ -660,6 +687,51 @@
 .review-stars {
   color: var(--apple-orange-text);
   letter-spacing: 0.05em;
+}
+
+.competitor-review-themes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+
+.review-theme {
+  padding: 1px 7px;
+  font-size: var(--text-xs);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--apple-orange-text);
+  background: var(--apple-orange-tint);
+  cursor: pointer;
+}
+
+.review-theme.active {
+  border-color: var(--apple-orange-border);
+}
+
+.review-theme.is-own {
+  color: var(--apple-label-secondary);
+  background: var(--apple-canvas-sunken);
+  cursor: default;
+}
+
+.review-themes-label {
+  align-self: center;
+  color: var(--apple-label-tertiary);
+}
+
+.review-themes-gap {
+  margin: 2px 0 6px;
+  color: var(--apple-orange-text);
+}
+
+.review-themes-gap.is-own {
+  color: var(--apple-blue);
+}
+
+.review-themes-empty {
+  margin: 2px 0 6px;
 }
 
 .review-snippet {

@@ -45,6 +45,7 @@ export {
 export * from "./insight-events.js";
 export * from "./insight-event-derived-filters.js";
 export * from "./review-schedule.js";
+export * from "./review-themes.js";
 export * from "./strategy-tags.js";
 export {
   assertAmazonUrl,

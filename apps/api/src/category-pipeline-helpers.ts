@@ -1,3 +1,4 @@
+import type { ReviewTheme } from "@amazon-monitor/shared";
 import {
   describeRankCoverageGaps,
   estimateFinalPrice,
@@ -141,4 +142,23 @@ export function validPromoText(value: string | null | undefined): string | null 
     return text;
   }
   return text.toLowerCase() === "deal" ? text : null;
+}
+
+/**
+ * Markdown block appended to the category daily report: what buyers complain about
+ * for the tracked competitors currently in the category (review VOC collection).
+ * Empty themes mean "no competitor reviews collected yet", so the caller skips the
+ * whole block instead of printing an empty section.
+ */
+export function buildCompetitorVocSection(input: {
+  themes: readonly ReviewTheme[];
+  sampleCount: number;
+  asinCount: number;
+}): string {
+  const lines = ["", "## 竞品口碑（近期评论）", ""];
+  lines.push(`- 覆盖竞品 ASIN：${input.asinCount} 个 · 评论样本：${input.sampleCount} 条`);
+  for (const theme of input.themes.slice(0, 5)) {
+    lines.push(`- ${theme.label}：${theme.count} 条提及（差评 ${theme.negativeCount} 条）`);
+  }
+  return lines.join("\n");
 }

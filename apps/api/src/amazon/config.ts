@@ -91,6 +91,19 @@ export function searchStablePasses(): number {
  * disabled when a proxy pool hands out a different egress per launch, because a
  * reused browser would silently keep the previous proxy.
  */
+/**
+ * Detail-page retry memory: after this many consecutive failures for one ASIN,
+ * skip its detail page for the cooldown window instead of paying the page load
+ * again on every collection run.
+ */
+export function detailRetryFailureThreshold(): number {
+  return intEnv("AMAZON_DETAIL_RETRY_FAILURES", 2, 1, 20);
+}
+
+export function detailRetryCooldownHours(): number {
+  return intEnv("AMAZON_DETAIL_RETRY_COOLDOWN_HOURS", 24, 1, 720);
+}
+
 export function browserReuseEnabled(): boolean {
   if (process.env.AMAZON_BROWSER_REUSE === "false") return false;
   if (process.env.AMAZON_COLLECT_PROXIES?.trim()) return false;

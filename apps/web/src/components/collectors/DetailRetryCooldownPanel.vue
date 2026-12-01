@@ -1,0 +1,90 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import { storeToRefs } from "pinia";
+import { ElButton, ElMessage } from "element-plus";
+import { collectApi } from "../../api-collect";
+import { useWriteAccess } from "../../composables/useWriteAccess";
+import { useCollectorsStore } from "../../stores/collectors";
+import { detailCooldownLabel, detailRetryFailureLabel, recentlyRecoveredStates } from "../../utils/detail-retry";
+import { formatLocalDateTime } from "../../utils/formatters";
+
+const store = useCollectorsStore();
+const { detailRetries } = storeToRefs(store);
+
+const { canWrite } = useWriteAccess("manage_collection");
+const releasingAsin = ref<string | null>(null);
+
+const cooling = computed(() =>
+  detailRetries.value.filter((state) => detailCooldownLabel(state) !== "可重试")
+);
+const recovered = computed(() => recentlyRecoveredStates(detailRetries.value));
+
+async function releaseCooldown(state: { asin: string; marketplace: string }): Promise<void> {
+  if (!canWrite.value) return;
+  releasingAsin.value = state.asin;
+  try {
+    await collectApi.releaseDetailRetry(state.asin, state.marketplace);
+    detailRetries.value = detailRetries.value.filter(
+      (item) => !(item.asin === state.asin && item.marketplace === state.marketplace)
+    );
+    ElMessage.success(`${state.asin} 的详情页冷却已解除`);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "解除冷却失败");
+  } finally {
+    releasingAsin.value = null;
+  }
+}
+
+onMounted(() => {
+  void store.loadDetailRetries();
+});
+</script>
+
+<template>
+  <section class="panel collector-table-panel">
+    <header class="collector-section-head">
+      <div>
+        <p class="eyebrow">详情页冷却</p>
+        <h3>详情页重试记忆</h3>
+      </div>
+      <span>{{ cooling.length }} 个 ASIN 冷却中</span>
+    </header>
+    <div v-if="cooling.length" class="table-wrap collector-table-wrap">
+      <table>
+        <thead>
+          <tr><th>ASIN</th><th>站点</th><th>失败</th><th>冷却</th><th>最近错误</th><th v-if="canWrite">操作</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="state in cooling" :key="`${state.marketplace}:${state.asin}`">
+            <td><strong>{{ state.asin }}</strong></td>
+            <td>{{ state.marketplace }}</td>
+            <td>{{ detailRetryFailureLabel(state) }}</td>
+            <td>{{ detailCooldownLabel(state) }}</td>
+            <td class="collector-error-cell">
+              <span :title="state.lastError ?? undefined">{{ state.lastError ?? "-" }}</span>
+            </td>
+            <td v-if="canWrite">
+              <ElButton
+                size="small"
+                :loading="releasingAsin === state.asin"
+                @click="releaseCooldown(state)"
+              >解除</ElButton>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div v-else class="empty-state collector-empty-state">
+      <p>当前没有冷却中的详情页；连续失败的详情页会自动进入冷却，避免每次任务重复加载。</p>
+    </div>
+    <div v-if="recovered.length" class="collector-retry-recovered">
+      <h4>近期恢复（7 天）</h4>
+      <ul>
+        <li v-for="state in recovered" :key="`recovered-${state.marketplace}:${state.asin}`">
+          <strong>{{ state.asin }}</strong>
+          <span>{{ state.marketplace }} · 恢复 {{ state.recoveredCount }} 次 · {{ formatLocalDateTime(state.lastRecoveredAt) }}</span>
+        </li>
+      </ul>
+    </div>
+  </section>
+</template>

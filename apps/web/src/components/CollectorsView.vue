@@ -8,6 +8,7 @@ import { useCollectorsStore } from "../stores/collectors";
 import CollectorHealthPanel from "./collectors/CollectorHealthPanel.vue";
 import CollectorJobsTable from "./collectors/CollectorJobsTable.vue";
 import CollectorTaskLogs from "./collectors/CollectorTaskLogs.vue";
+import DetailRetryCooldownPanel from "./collectors/DetailRetryCooldownPanel.vue";
 import { useWriteAccess } from "../composables/useWriteAccess";
 import { summarizeCollectorError } from "../utils/collector-error-display";
 import ReadOnlyNotice from "./ReadOnlyNotice.vue";
@@ -106,6 +107,7 @@ function showFailures(): void {
 
     <CollectorJobsTable />
     <CollectorTaskLogs />
+    <DetailRetryCooldownPanel />
   </section>
 </template>
 
