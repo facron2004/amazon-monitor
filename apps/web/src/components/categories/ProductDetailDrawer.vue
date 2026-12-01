@@ -3,9 +3,11 @@ import { computed } from "vue";
 import { storeToRefs } from "pinia";
 import { ExternalLink, X } from "@lucide/vue";
 import { useCategoryStore } from "../../stores/category";
-import { formatCount, formatMoney, iceTypeLabel, imgFallback } from "../../utils/formatters";
+import { formatCompactCount, formatCount, iceTypeLabel, imgFallback } from "../../utils/formatters";
+import ListingAssetChips from "../ListingAssetChips.vue";
 import PriceTimelineCard from "../action-center/PriceTimelineCard.vue";
-import type { BestsellerRankSnapshot } from "@amazon-monitor/shared";
+import type { BestsellerRankSnapshot, RatingDistribution } from "@amazon-monitor/shared";
+import { formatMoneyForMarketplace } from "../../utils/marketplace-money";
 
 const props = defineProps<{
   asin: string | null;
@@ -48,6 +50,17 @@ function couponLabel(item: BestsellerRankSnapshot): string {
   if (item.couponRate && item.couponRate > 0) parts.push(`-${(item.couponRate * 100).toFixed(0)}%`);
   return parts.length ? parts.join(" / ") : "-";
 }
+
+/** 5★→1★ order, as the ratings histogram is read top-down. */
+function ratingRows(distribution: RatingDistribution): Array<{ star: number; percent: number }> {
+  return [
+    { star: 5, percent: distribution.fiveStar },
+    { star: 4, percent: distribution.fourStar },
+    { star: 3, percent: distribution.threeStar },
+    { star: 2, percent: distribution.twoStar },
+    { star: 1, percent: distribution.oneStar }
+  ];
+}
 </script>
 
 <template>
@@ -71,6 +84,7 @@ function couponLabel(item: BestsellerRankSnapshot): string {
       <div v-else class="drawer-image-fallback drawer-image-fallback--large">无图片</div>
       <div class="drawer-product-info">
         <strong>{{ snapshot.asin }}</strong>
+        <span v-if="snapshot.cardBadge" class="drawer-badge">{{ snapshot.cardBadge }}</span>
         <h2>{{ snapshot.title }}</h2>
         <span class="drawer-tag">{{ snapshot.brand || "未知品牌" }}</span>
       </div>
@@ -84,7 +98,7 @@ function couponLabel(item: BestsellerRankSnapshot): string {
       </article>
       <article>
         <span>价格</span>
-        <strong>{{ formatMoney(snapshot.currentPrice) }}</strong>
+        <strong>{{ formatMoneyForMarketplace(snapshot.currentPrice, snapshot.marketplace) }}</strong>
       </article>
       <article>
         <span>评分</span>
@@ -107,9 +121,45 @@ function couponLabel(item: BestsellerRankSnapshot): string {
         <strong>{{ iceTypeLabel(snapshot.iceType) }}</strong>
       </article>
       <article>
+        <span>近月购</span>
+        <strong>{{ snapshot.boughtInPastMonth ? `${formatCompactCount(snapshot.boughtInPastMonth)}+` : "-" }}</strong>
+      </article>
+      <article>
+        <span>库存</span>
+        <strong>{{ snapshot.availabilityText || "-" }}</strong>
+      </article>
+      <article v-if="snapshot.dateFirstAvailable">
+        <span>上架时间</span>
+        <strong>{{ snapshot.dateFirstAvailable }}</strong>
+      </article>
+      <article>
         <span>Prime</span>
         <strong>{{ snapshot.isPrime ? "是" : "否" }}</strong>
       </article>
+    </div>
+
+    <!-- Listing assets: A+ module / video / brand story -->
+    <div v-if="snapshot.detailCollectedAt" class="drawer-section">
+      <h3>Listing 资产</h3>
+      <ListingAssetChips :flags="snapshot" />
+    </div>
+
+    <!-- Seller / shipper -->
+    <div v-if="snapshot.sellerText" class="drawer-section">
+      <h3>卖家 / 配送</h3>
+      <p>{{ snapshot.sellerText }}</p>
+    </div>
+
+    <!-- Rating histogram -->
+    <div v-if="snapshot.ratingDistribution" class="drawer-section">
+      <h3>评分分布</h3>
+      <ul class="rating-bars">
+        <li v-for="row in ratingRows(snapshot.ratingDistribution)" :key="row.star">
+          <span class="rating-star">{{ row.star }}★</span>
+          <span class="rating-track"><span class="rating-fill" :style="{ width: `${row.percent}%` }"></span></span>
+          <span class="rating-percent">{{ row.percent }}%</span>
+        </li>
+      </ul>
     </div>
 
     <!-- Deal badge -->
@@ -138,10 +188,12 @@ function couponLabel(item: BestsellerRankSnapshot): string {
 
     <!-- Price timeline -->
     <PriceTimelineCard
-      v-if="asinPriceHistory.length"
+      v-if="asin"
       class="drawer-section"
       :rows="asinPriceHistory"
       :loading="false"
+      :asin="asin"
+      :category-id="snapshot.categoryId"
     />
 
     <!-- Open Amazon button -->
@@ -240,6 +292,58 @@ function couponLabel(item: BestsellerRankSnapshot): string {
   font-size: 11px;
   padding: 4px 8px;
   width: fit-content;
+}
+
+.drawer-badge {
+  background: var(--apple-fill-tertiary);
+  border-radius: 6px;
+  color: var(--apple-label-secondary);
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  width: fit-content;
+}
+
+.rating-bars {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rating-bars li {
+  align-items: center;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 28px minmax(0, 1fr) 38px;
+}
+
+.rating-star {
+  color: var(--apple-label-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.rating-track {
+  background: var(--apple-fill-tertiary);
+  border-radius: 4px;
+  height: 6px;
+  overflow: hidden;
+}
+
+.rating-fill {
+  background: var(--apple-orange);
+  border-radius: 4px;
+  display: block;
+  height: 100%;
+}
+
+.rating-percent {
+  color: var(--apple-label-secondary);
+  font-size: 11.5px;
+  text-align: right;
 }
 
 .drawer-stats {

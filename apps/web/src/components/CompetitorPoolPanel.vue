@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AsinWatchLevel, AsinWatchState, CompetitorFolder, CompetitorPoolItem } from "@amazon-monitor/shared";
-import type { CompetitorSourceFilter, CompetitorTierFilter } from "../constants/competitors";
+import type { CompetitorSortMode, CompetitorSourceFilter, CompetitorTierFilter } from "../constants/competitors";
 import CompetitorPoolFilters from "./CompetitorPoolFilters.vue";
 import CompetitorPoolTable from "./CompetitorPoolTable.vue";
 
@@ -11,6 +11,7 @@ interface Props {
   competitorQuery: string;
   competitorSourceFilter: CompetitorSourceFilter;
   competitorTierFilter: CompetitorTierFilter;
+  competitorSort: CompetitorSortMode;
   watchStates: AsinWatchState[];
   watchStateUpdatingAsin: string | null;
   selectedCompetitorKeywordId: number | null;
@@ -21,6 +22,7 @@ interface Emits {
   (e: "update:competitor-query", value: string): void;
   (e: "update:competitor-source-filter", value: CompetitorSourceFilter): void;
   (e: "update:competitor-tier-filter", value: CompetitorTierFilter): void;
+  (e: "update:competitor-sort", value: CompetitorSortMode): void;
   (e: "select-competitor-folder", keywordId: number | null): void;
   (e: "open-competitor-drawer", item: CompetitorPoolItem): void;
   (e: "toggle-key-competitor", item: CompetitorPoolItem): void;
@@ -42,10 +44,12 @@ const emit = defineEmits<Emits>();
       :competitor-query="competitorQuery"
       :competitor-source-filter="competitorSourceFilter"
       :competitor-tier-filter="competitorTierFilter"
+      :competitor-sort="competitorSort"
       :selected-competitor-keyword-id="selectedCompetitorKeywordId"
       @update:competitor-query="emit('update:competitor-query', $event)"
       @update:competitor-source-filter="emit('update:competitor-source-filter', $event)"
       @update:competitor-tier-filter="emit('update:competitor-tier-filter', $event)"
+      @update:competitor-sort="emit('update:competitor-sort', $event)"
       @select-competitor-folder="emit('select-competitor-folder', $event)"
     />
 

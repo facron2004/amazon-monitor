@@ -16,3 +16,14 @@ export const competitorTierOptions: Array<{ value: CompetitorTierFilter; label: 
   { value: "activity", label: "活动" },
   { value: "watch", label: "观察" }
 ];
+
+export type CompetitorSortMode = "default" | "new_listing" | "assets" | "rank" | "reviews" | "price";
+
+export const competitorSortOptions: Array<{ value: CompetitorSortMode; label: string }> = [
+  { value: "default", label: "默认顺序" },
+  { value: "new_listing", label: "新上架优先" },
+  { value: "assets", label: "Listing 资产优先" },
+  { value: "rank", label: "类目排名优先" },
+  { value: "reviews", label: "评论数优先" },
+  { value: "price", label: "价格从低到高" }
+];

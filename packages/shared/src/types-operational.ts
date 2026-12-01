@@ -146,6 +146,25 @@ export interface CollectTaskLog {
   errorMessage: string | null;
   retryCount: number;
   createdAt: string;
+  /** Phase split measured by the collector: SERP/list work vs detail-page work. */
+  listMs?: number | null;
+  detailMs?: number | null;
+  /** Cards parsed from the list pages and detail pages actually read. */
+  cardCount?: number | null;
+  detailCount?: number | null;
+}
+
+/** One day of measured collection phase times (list vs detail work). */
+export interface CollectDurationTrendPoint {
+  date: string;
+  jobCount: number;
+  avgListMs: number | null;
+  avgDetailMs: number | null;
+}
+
+export interface CollectDurationTrendResponse {
+  days: number;
+  points: CollectDurationTrendPoint[];
 }
 
 export interface CollectTaskLogListResponse {
@@ -158,7 +177,7 @@ export interface CollectTaskLogListResponse {
 export interface CollectJob {
   id: number;
   orgId: number;
-  taskType: "keyword" | "category" | "data_source_sync" | "review_voc";
+  taskType: "keyword" | "category" | "data_source_sync" | "review_voc" | "competitor_voc";
   targetId: number;
   date: string;
   forceRefresh: boolean;

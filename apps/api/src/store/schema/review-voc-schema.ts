@@ -42,4 +42,44 @@ CREATE TABLE IF NOT EXISTS own_product_review_sync (
 );
 CREATE INDEX IF NOT EXISTS idx_own_product_review_sync_org_due ON own_product_review_sync(org_id, next_due_at);
 CREATE INDEX IF NOT EXISTS idx_own_product_review_sync_org_updated ON own_product_review_sync(org_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS amazon_competitor_review_sample (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  org_id INTEGER NOT NULL DEFAULT 1,
+  marketplace TEXT NOT NULL,
+  asin TEXT NOT NULL,
+  snapshot_date TEXT NOT NULL,
+  review_date TEXT NOT NULL,
+  external_review_id TEXT,
+  rating REAL NOT NULL,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL,
+  reviewer_name TEXT,
+  variant TEXT,
+  verified_purchase INTEGER NOT NULL DEFAULT 0,
+  helpful_votes INTEGER,
+  data_source TEXT NOT NULL DEFAULT 'amazon_playwright',
+  last_synced_at TEXT,
+  sync_status TEXT NOT NULL DEFAULT 'success',
+  sync_error TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_competitor_review_sample_asin_date
+  ON amazon_competitor_review_sample(org_id, asin, snapshot_date);
+CREATE INDEX IF NOT EXISTS idx_competitor_review_sample_market
+  ON amazon_competitor_review_sample(org_id, marketplace, review_date);
+
+CREATE TABLE IF NOT EXISTS amazon_competitor_review_sync (
+  org_id INTEGER NOT NULL DEFAULT 1,
+  marketplace TEXT NOT NULL,
+  asin TEXT NOT NULL,
+  last_attempt_at TEXT,
+  last_success_at TEXT,
+  review_count INTEGER NOT NULL DEFAULT 0,
+  sync_status TEXT NOT NULL DEFAULT 'success',
+  sync_error TEXT,
+  blocked_until TEXT,
+  updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (org_id, marketplace, asin)
+);
 `;

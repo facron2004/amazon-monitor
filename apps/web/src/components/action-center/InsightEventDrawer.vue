@@ -185,6 +185,8 @@ function openProduct(): void {
       class="drawer-section"
       :rows="priceHistory"
       :loading="priceHistoryLoading"
+      :asin="event.asin"
+      :category-id="event.categoryId"
     />
 
     <BrandPlaybookCard

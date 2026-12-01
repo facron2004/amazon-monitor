@@ -91,3 +91,151 @@ it("counts stored keyword texts across dates and renamed monitors within each or
     db.close();
   }
 });
+
+it("stores the search-card merchandising signals with the snapshot", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(monitorSchemaSql);
+    db.exec(keywordSchemaSql);
+    db.prepare(`INSERT INTO amazon_keyword_monitor (id, org_id, keyword, marketplace, status)
+      VALUES (1, 1, 'ice maker', 'amazon.com', 1)`).run();
+
+    const store = createKeywordSnapshotStore(db);
+    store.insertSnapshots([
+      {
+        keywordId: 1,
+        keyword: "ice maker",
+        marketplace: "amazon.com",
+        snapshotDate: "2026-12-01",
+        pageNo: 1,
+        positionInPage: 1,
+        absoluteRank: 1,
+        organicRank: 1,
+        sponsoredRank: null,
+        asin: "B0CHOICE01",
+        title: "Acme Nugget Ice Maker",
+        brand: "Acme",
+        imageUrl: "https://example.com/1.jpg",
+        productUrl: "https://www.amazon.com/dp/B0CHOICE01",
+        currentPrice: 89.99,
+        currency: "$",
+        couponText: null,
+        rating: 4.6,
+        reviewCount: 1200,
+        isSponsored: false,
+        isPrime: true,
+        dealBadge: null,
+        deliveryText: null,
+        couponValue: null,
+        couponRate: null,
+        finalEstimatedPrice: 89.99,
+        bsrRank: null,
+        bsrCategory: null,
+        bsrText: null,
+        bestsellerRanks: [],
+        detailCollectedAt: null,
+        cardBadge: "Amazon's Choice",
+        boughtInPastMonth: 2000,
+        sellerText: "Sold by Acme and Fulfilled by Amazon.",
+        availabilityText: "In Stock",
+        ratingDistribution: { fiveStar: 70, fourStar: 20, threeStar: 6, twoStar: 2, oneStar: 2 },
+        hasAplusContent: true,
+        hasVideo: false,
+        hasBrandStory: true,
+        dateFirstAvailable: "2024-06-21"
+      },
+      {
+        keywordId: 1,
+        keyword: "ice maker",
+        marketplace: "amazon.com",
+        snapshotDate: "2026-12-01",
+        pageNo: 1,
+        positionInPage: 2,
+        absoluteRank: 2,
+        organicRank: 2,
+        sponsoredRank: null,
+        asin: "B0PLAIN01",
+        title: "Plain Ice Maker",
+        brand: "Plain",
+        imageUrl: "https://example.com/2.jpg",
+        productUrl: "https://www.amazon.com/dp/B0PLAIN01",
+        currentPrice: 49.99,
+        currency: "$",
+        couponText: null,
+        rating: null,
+        reviewCount: null,
+        isSponsored: false,
+        isPrime: false,
+        dealBadge: null,
+        deliveryText: null,
+        couponValue: null,
+        couponRate: null,
+        finalEstimatedPrice: 49.99,
+        bsrRank: null,
+        bsrCategory: null,
+        bsrText: null,
+        bestsellerRanks: [],
+        detailCollectedAt: null
+      }
+    ]);
+
+    const snapshots = store.listSnapshots({ keywordId: 1, date: "2026-12-01" });
+    expect(snapshots.map((item) => ({
+      asin: item.asin,
+      cardBadge: item.cardBadge,
+      boughtInPastMonth: item.boughtInPastMonth,
+      sellerText: item.sellerText,
+      availabilityText: item.availabilityText,
+      ratingDistribution: item.ratingDistribution,
+      hasAplusContent: item.hasAplusContent,
+      hasVideo: item.hasVideo,
+      hasBrandStory: item.hasBrandStory,
+      dateFirstAvailable: item.dateFirstAvailable
+    }))).toEqual([
+      { asin: "B0CHOICE01", cardBadge: "Amazon's Choice", boughtInPastMonth: 2000, sellerText: "Sold by Acme and Fulfilled by Amazon.", availabilityText: "In Stock", ratingDistribution: { fiveStar: 70, fourStar: 20, threeStar: 6, twoStar: 2, oneStar: 2 }, hasAplusContent: true, hasVideo: false, hasBrandStory: true, dateFirstAvailable: "2024-06-21" },
+      { asin: "B0PLAIN01", cardBadge: null, boughtInPastMonth: null, sellerText: null, availabilityText: null, ratingDistribution: null, hasAplusContent: null, hasVideo: null, hasBrandStory: null, dateFirstAvailable: null }
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
+it("round-trips per-page SERP result headers and replaces them on rerun", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(monitorSchemaSql);
+    db.exec(keywordSchemaSql);
+    db.prepare(`INSERT INTO amazon_keyword_monitor (id, org_id, keyword, marketplace, status)
+      VALUES (1, 1, 'ice maker', 'amazon.com', 1)`).run();
+    const store = createKeywordSnapshotStore(db);
+    const summary = (pageNo: number, resultStart: number, resultEnd: number, resultTotal: number) => ({
+      keywordId: 1,
+      keyword: "ice maker",
+      marketplace: "amazon.com",
+      snapshotDate: "2026-12-05",
+      pageNo,
+      resultStart,
+      resultEnd,
+      resultTotal,
+      resultsPerPage: 16,
+      resultText: `${resultStart}-${resultEnd} of over ${resultTotal} results for "ice maker"`
+    });
+
+    store.replaceKeywordSerpSummaries(1, "2026-12-05", [summary(1, 1, 16, 20000), summary(2, 17, 32, 20000)]);
+    const rows = store.listKeywordSerpSummaries({ keywordId: 1, date: "2026-12-05" });
+    expect(rows).toHaveLength(2);
+    expect(rows.map((row) => ({ pageNo: row.pageNo, resultTotal: row.resultTotal, resultsPerPage: row.resultsPerPage }))).toEqual([
+      { pageNo: 1, resultTotal: 20000, resultsPerPage: 16 },
+      { pageNo: 2, resultTotal: 20000, resultsPerPage: 16 }
+    ]);
+    expect(rows[0].resultText).toContain("over 20000 results");
+
+    // Rerunning the same day replaces the header rows instead of duplicating them.
+    store.replaceKeywordSerpSummaries(1, "2026-12-05", [summary(1, 1, 16, 21000)]);
+    expect(store.listKeywordSerpSummaries({ keywordId: 1, date: "2026-12-05" })).toMatchObject([
+      { pageNo: 1, resultTotal: 21000 }
+    ]);
+  } finally {
+    db.close();
+  }
+});

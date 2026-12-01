@@ -76,7 +76,7 @@ function updatePriority(keyword: KeywordMonitor, event: Event): void {
     <div id="keyword-create-form" class="keyword-form-drawer" :class="{ 'is-open': formOpen }">
       <form class="keyword-form" @submit.prevent="emit('create-keyword')">
         <input v-model="keywordForm.keyword" placeholder="关键词" />
-        <input v-model="keywordForm.marketplace" placeholder="amazon.com" />
+        <input v-model="keywordForm.marketplace" placeholder="amazon.com / amazon.ca / amazon.co.uk" />
         <select v-model="keywordForm.priority" aria-label="关键词优先级">
           <option value="S">S 核心成交词</option>
           <option value="A">A 高流量词</option>

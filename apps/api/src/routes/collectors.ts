@@ -2,6 +2,7 @@ import { spawn, type SpawnOptions } from "node:child_process";
 import { kill } from "node:process";
 import type { Express, Request, RequestHandler } from "express";
 import type { CollectJob, SessionContext } from "@amazon-monitor/shared";
+import { selectCompetitorVocTargets } from "../competitor-voc-pipeline.js";
 import { ts } from "../log.js";
 import { isoDate } from "../pipeline.js";
 import type { Store } from "../store.js";
@@ -113,6 +114,17 @@ export function registerCollectorRoutes(
     response.json(store.getQueueStats(context.organization.id));
   });
 
+  // Measured list/detail phase times per day: the history that shows whether a
+  // collector tuning change actually helped.
+  app.get("/api/collectors/duration-trend", (request, response) => {
+    const context = requireSessionContext(request);
+    const days = Math.min(90, Math.max(1, Math.floor(Number(request.query.days) || 7)));
+    response.json({
+      days,
+      points: store.getCollectDurationTrend(days, context.organization.id)
+    });
+  });
+
   app.get("/api/collectors/worker-status", (_request, response) => {
     response.json(store.getWorkerStatus());
   });
@@ -155,7 +167,7 @@ export function registerCollectorRoutes(
 function queueCollectorJobs(
   store: Store,
   organizationId: number,
-  taskType: "all" | "keyword" | "category" | "review_voc",
+  taskType: "all" | "keyword" | "category" | "review_voc" | "competitor_voc",
   date: string,
   targetId?: number,
   forceRefresh = false
@@ -188,6 +200,14 @@ function queueCollectorJobs(
       .map((product) => store.pushJob("review_voc", product.id, date, organizationId, { forceRefresh }));
   }
 
+  if (taskType === "competitor_voc") {
+    // Deliberately NOT part of "all": review pages are the most block-sensitive
+    // surface, so competitor reviews are queued only on explicit request.
+    return selectCompetitorVocTargets(store, organizationId)
+      .filter((target): target is { id: number; asin: string; marketplace: string } => typeof target.id === "number")
+      .map((target) => store.pushJob("competitor_voc", target.id, date, organizationId, { forceRefresh }));
+  }
+
   return store
     .listCategoryMonitors({ orgId: organizationId, status: "enabled" })
     .map((category) => store.pushJob("category", category.id, date, organizationId, { forceRefresh }));
@@ -203,9 +223,16 @@ function listReviewVocTargets(store: Store, organizationId: number) {
 function assertCollectTargetAvailable(
   store: Store,
   organizationId: number,
-  taskType: "keyword" | "category" | "review_voc",
+  taskType: "keyword" | "category" | "review_voc" | "competitor_voc",
   targetId: number
 ): void {
+  if (taskType === "competitor_voc") {
+    const competitor = store.getCompetitor(targetId, organizationId);
+    if (!competitor) {
+      throw Object.assign(new Error("competitor_voc target not found"), { statusCode: 404 });
+    }
+    return;
+  }
   if (taskType === "review_voc") {
     const product = store.getProduct(targetId);
     if (!product || product.orgId !== organizationId) {

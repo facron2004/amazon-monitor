@@ -295,6 +295,31 @@ export function registerCompetitorRoutes(app: Express, store: Store): void {
     response.redirect(result.url);
   });
 
+  app.get("/api/competitors/:asin/reviews", (request, response) => {
+    const organizationId = sessionOrganizationId(request);
+    const asin = String(request.params.asin ?? "").trim().toUpperCase();
+    if (!/^[A-Z0-9]{10}$/.test(asin)) {
+      response.status(400).json({ message: "invalid asin" });
+      return;
+    }
+    const competitor = store.listCompetitors({ orgId: organizationId, asins: [asin] })[0];
+    if (!competitor) {
+      response.status(404).json({ message: "competitor not found" });
+      return;
+    }
+    const limit = Math.min(100, Math.max(1, Math.floor(optionalNumber(request.query.limit) ?? 20)));
+    const offset = Math.max(0, Math.floor(optionalNumber(request.query.offset) ?? 0));
+    const samples = store.listCompetitorReviewSamples({
+      orgId: organizationId,
+      asin,
+      marketplace: competitor.marketplace,
+      limit,
+      offset
+    });
+    response.setHeader("Cache-Control", "private, max-age=30, stale-while-revalidate=60");
+    response.json({ asin, marketplace: competitor.marketplace, limit, offset, samples });
+  });
+
   app.get("/api/competitors/:asin/link", (request, response) => {
     const result = store.getProductLink(
       request.params.asin,

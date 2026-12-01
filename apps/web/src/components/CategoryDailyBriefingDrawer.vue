@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { X } from "@lucide/vue";
 import {
+  formatCompactCount,
   formatCount,
-  formatMoney,
   formatSignedCount,
   imgFallback,
   localizeGeneratedText,
@@ -10,6 +10,7 @@ import {
 } from "../utils/formatters";
 import { rankPath } from "../utils/category-intelligence";
 import type { DrawerState } from "../composables/useCategoryDailyBriefing";
+import { formatMoneyForMarketplace } from "../utils/marketplace-money";
 
 const drawer = defineModel<DrawerState | null>("drawer", { default: null });
 
@@ -165,6 +166,27 @@ function closeDrawer(): void {
               drawer.item.couponCount + drawer.item.dealCount
             }}</strong>
           </article>
+          <article>
+            <span>推荐位 ASIN</span
+            ><strong>{{ drawer.item.badgeCount ?? 0 }}</strong>
+          </article>
+          <article>
+            <span>月购热度</span
+            ><strong>{{
+              drawer.item.boughtInPastMonthTotal
+                ? `${formatCompactCount(drawer.item.boughtInPastMonthTotal)}+`
+                : "-"
+            }}</strong>
+          </article>
+          <article>
+            <span>五星占比</span
+            ><strong>{{
+              drawer.item.fiveStarShareAvg !== null &&
+              drawer.item.fiveStarShareAvg !== undefined
+                ? `${drawer.item.fiveStarShareAvg}%`
+                : "-"
+            }}</strong>
+          </article>
         </div>
         <div class="drawer-ai">
           <h4>Top ASIN</h4>
@@ -209,7 +231,7 @@ function closeDrawer(): void {
           <article>
             <span>价格</span
             ><strong>{{
-              formatMoney(drawer.item.snapshot.currentPrice)
+              formatMoneyForMarketplace(drawer.item.snapshot.currentPrice, drawer.item.snapshot.marketplace)
             }}</strong>
           </article>
           <article>

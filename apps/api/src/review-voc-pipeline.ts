@@ -37,6 +37,27 @@ const defaultReviewCollector = new PlaywrightAmazonReviewCollector();
 let consecutiveBlockedReviews = 0;
 let reviewCollectionPausedUntil = 0;
 
+/**
+ * Review collection is process-wide rate-sensitive: the own-product pipeline and
+ * the competitor pipeline share the same breaker so a blocked burst on one surface
+ * pauses the other too.
+ */
+export function reviewCollectionPausedForMs(): number {
+  return Math.max(0, reviewCollectionPausedUntil - Date.now());
+}
+
+export function recordReviewCollectionBlocked(): number {
+  consecutiveBlockedReviews += 1;
+  if (consecutiveBlockedReviews >= reviewBreakerThreshold()) {
+    reviewCollectionPausedUntil = Date.now() + reviewBreakerPauseMs();
+  }
+  return reviewBlockedCooldownMs();
+}
+
+export function recordReviewCollectionSucceeded(): void {
+  consecutiveBlockedReviews = 0;
+}
+
 /** Test hook: reset the process-wide breaker state. */
 export function resetReviewCollectionCircuitBreaker(): void {
   consecutiveBlockedReviews = 0;
@@ -208,7 +229,7 @@ export async function runReviewVocCollectionForProduct(
       });
     }, () => ensureActive());
 
-    consecutiveBlockedReviews = 0;
+    recordReviewCollectionSucceeded();
 
     const summaryParts = [`${usableReviews.length} review(s) stored`];
     if (zeroReviewPage) summaryParts.push("product has no reviews");
@@ -257,11 +278,7 @@ export async function runReviewVocCollectionForProduct(
 
     // ── Blocked: per-product cooldown + process-wide breaker.
     if (isAmazonReviewBlockError(error)) {
-      consecutiveBlockedReviews += 1;
-      if (consecutiveBlockedReviews >= reviewBreakerThreshold()) {
-        reviewCollectionPausedUntil = Date.now() + reviewBreakerPauseMs();
-      }
-      const cooldownMs = reviewBlockedCooldownMs();
+      const cooldownMs = recordReviewCollectionBlocked();
       if (productExisted) {
         try {
           const previous = store.getProductReviewSyncState(productId, options.organizationId);

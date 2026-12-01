@@ -18,3 +18,26 @@ export function formatSignedCount(value: number | null | undefined): string {
 export function formatPercent(value: number | null | undefined): string {
   return value === null || value === undefined ? "-" : `${(value * 100).toFixed(1)}%`;
 }
+
+/**
+ * Compact magnitude for Amazon's bucketed "bought in past month" social proof
+ * (`1000` → `1K`, `1500000` → `1.5M`). The stored value is the bucket floor, so
+ * callers normally render it with a trailing "+".
+ */
+export function formatCompactCount(value: number | null | undefined): string {
+  if (value === null || value === undefined) {
+    return "-";
+  }
+  const magnitude = (divisor: number, suffix: string) => {
+    const scaled = value / divisor;
+    const rounded = Number.isInteger(scaled) ? String(scaled) : scaled.toFixed(1);
+    return `${rounded}${suffix}`;
+  };
+  if (value >= 1_000_000) {
+    return magnitude(1_000_000, "M");
+  }
+  if (value >= 1_000) {
+    return magnitude(1_000, "K");
+  }
+  return String(value);
+}

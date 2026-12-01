@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import { expect, it } from "vitest";
-import { readDetailWithRetry } from "./detail-collector-page.js";
+import { readDetailWithRetry, resolveBrandFromStorePage } from "./detail-collector-page.js";
 
 it.each([
   { mode: "dom", rating: 4.6, reviewCount: 2345 },
@@ -42,6 +42,55 @@ it.each([
       bsrRank: 7,
       couponText: null
     });
+  } finally {
+    await browser.close();
+  }
+}, 15000);
+
+it("shares a storefront navigation across concurrent products in the same context", async () => {
+  const browser = await chromium.launch({ headless: true });
+  const storeUrl = "https://www.amazon.com/stores/FixtureBrand";
+  try {
+    const context = await browser.newContext();
+    let requests = 0;
+    await context.route(storeUrl, async (route) => {
+      requests += 1;
+      await route.fulfill({ contentType: "text/html", body: "<main><h1>FixtureBrand Store</h1></main>" });
+    });
+    const pages = await Promise.all([context.newPage(), context.newPage(), context.newPage()]);
+
+    await expect(Promise.all(pages.map((page) => resolveBrandFromStorePage(page, storeUrl, null, "Ice maker"))))
+      .resolves.toEqual(["FixtureBrand", "FixtureBrand", "FixtureBrand"]);
+    await expect(resolveBrandFromStorePage(pages[1], storeUrl, "Ice Maker", "Ice maker")).resolves.toBe("FixtureBrand");
+    expect(requests).toBe(1);
+  } finally {
+    await browser.close();
+  }
+}, 15000);
+
+it("lets the next product retry a failed shared storefront request", async () => {
+  const browser = await chromium.launch({ headless: true });
+  const storeUrl = "https://www.amazon.com/stores/RetryBrand";
+  try {
+    const context = await browser.newContext();
+    let requests = 0;
+    await context.route(storeUrl, async (route) => {
+      requests += 1;
+      if (requests === 1) {
+        await route.abort();
+      } else {
+        await route.fulfill({ contentType: "text/html", body: "<main><h1>RetryBrand Store</h1></main>" });
+      }
+    });
+    const [first, second] = await Promise.all([context.newPage(), context.newPage()]);
+
+    await expect(Promise.all([
+      resolveBrandFromStorePage(first, storeUrl, null, "Ice maker"),
+      resolveBrandFromStorePage(second, storeUrl, "Ice Maker", "Ice maker")
+    ])).resolves.toEqual([null, "Ice Maker"]);
+    expect(requests).toBe(1);
+    await expect(resolveBrandFromStorePage(second, storeUrl, null, "Ice maker")).resolves.toBe("RetryBrand");
+    expect(requests).toBe(2);
   } finally {
     await browser.close();
   }

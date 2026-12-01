@@ -23,6 +23,12 @@ export interface BrandMatrixSnapshot {
   priceDownCount: number;
   couponCount: number;
   dealCount: number;
+  /** Products of this brand that currently carry a merchandising badge. */
+  badgeCount?: number;
+  /** Sum of the brand's "x+ bought in past month" floors — a coarse sales-heat score. */
+  boughtInPastMonthTotal?: number;
+  /** Average 5-star share across the brand's listed products (percent). */
+  fiveStarShareAvg?: NullableNumber;
   topAsins: string[];
   createdAt?: string;
 }
@@ -39,6 +45,12 @@ export type CategorySignalType =
   | "price_drop"
   | "new_coupon"
   | "new_deal"
+  | "badge_gained"
+  | "badge_lost"
+  | "rating_share_up"
+  | "rating_share_down"
+  | "purchases_surge"
+  | "listing_asset_gained"
   | "new_product_breakout";
 
 export interface CategorySignalLog {

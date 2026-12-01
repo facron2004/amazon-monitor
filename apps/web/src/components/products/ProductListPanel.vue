@@ -8,9 +8,9 @@ import type {
 } from "@amazon-monitor/shared";
 import {
   formatCount,
-  formatMoney,
   formatPercent,
 } from "../../utils/formatters";
+import { formatMoneyForMarketplace } from "../../utils/marketplace-money";
 
 defineProps<{
   products: OwnedProductListItem[];
@@ -148,7 +148,7 @@ function operationalTrace(item: OwnedProductListItem): string | null {
               </div>
             </td>
             <td>
-              <strong>{{ formatMoney(salesAmount(item)) }}</strong>
+              <strong>{{ formatMoneyForMarketplace(salesAmount(item), item.marketplace) }}</strong>
               <small>{{ formatCount(orders(item)) }} 单</small>
             </td>
             <td>
@@ -162,7 +162,7 @@ function operationalTrace(item: OwnedProductListItem): string | null {
             </td>
             <td>
               <strong>{{ formatPercent(item.latestMetric?.acos) }}</strong>
-              <small>{{ formatMoney(item.latestMetric?.adSpend) }}</small>
+              <small>{{ formatMoneyForMarketplace(item.latestMetric?.adSpend, item.marketplace) }}</small>
             </td>
             <td>
               <span :class="['level', scoreClass(item.riskScore.level)]">

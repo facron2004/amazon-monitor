@@ -1,5 +1,10 @@
 import type { Express, Request, RequestHandler } from "express";
-import type { SessionContext } from "@amazon-monitor/shared";
+import type {
+  KeywordMarketSizePoint,
+  KeywordMarketSizeResponse,
+  KeywordSerpSummary,
+  SessionContext
+} from "@amazon-monitor/shared";
 import type { AmazonSearchCollector } from "../amazon-collector.js";
 import { ts } from "../log.js";
 import { isoDate } from "../pipeline.js";
@@ -100,6 +105,30 @@ export function registerKeywordRoutes(app: Express, store: Store, options: { col
   app.get("/api/keywords/:id/detail", keywordDetailHandler);
   app.get("/api/keywords/:id/history", keywordDetailHandler);
 
+  /**
+   * Market size over time: the per-page result header ("1-16 of over 20,000
+   * results") captured by every collection, aggregated to one point per day.
+   */
+  app.get("/api/keywords/:id/market-size", asyncHandler(async (request, response) => {
+    const context = requireSessionContext(request);
+    const id = validateIdParam(request.params.id);
+    if (!store.getKeyword(id, context.organization.id)) {
+      response.status(404).json({ message: "Keyword not found" });
+      return;
+    }
+    const days = Math.min(180, Math.max(1, optionalNumber(request.query.days) ?? 30));
+    const endDate = getDate(request) ?? isoDate();
+    const startDate = shiftIsoDate(endDate, -(days - 1));
+    const summaries = store.listKeywordSerpSummaries({ keywordId: id, startDate, endDate, limit: 1000 });
+    const points = aggregateMarketSizePoints(summaries);
+    const response_: KeywordMarketSizeResponse = {
+      keywordId: id,
+      points,
+      changeRate: marketSizeChangeRate(points)
+    };
+    response.json(response_);
+  }));
+
   const collectGuard: RequestHandler[] = options.collectLimiter ? [options.collectLimiter] : [];
 
   app.post("/api/collect/run", ...collectGuard, asyncHandler(async (request, response) => {
@@ -137,4 +166,52 @@ export function registerKeywordRoutes(app: Express, store: Store, options: { col
       })
     );
   });
+}
+
+/** Shift an ISO date (YYYY-MM-DD) by whole days without pulling in a date lib. */
+function shiftIsoDate(date: string, days: number): string {
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime())) return date;
+  parsed.setUTCDate(parsed.getUTCDate() + days);
+  return parsed.toISOString().slice(0, 10);
+}
+
+/**
+ * One point per date: prefer the page-1 header (it carries the total), fall back
+ * to any page that printed a total, and always count how many pages were captured.
+ */
+function aggregateMarketSizePoints(summaries: KeywordSerpSummary[]): KeywordMarketSizePoint[] {
+  const byDate = new Map<string, { totals: Array<number | null>; perPage: number | null; pages: number }>();
+  for (const summary of summaries) {
+    const entry = byDate.get(summary.snapshotDate) ?? { totals: [], perPage: null, pages: 0 };
+    entry.pages += 1;
+    const total = summary.resultTotal ?? null;
+    if (total !== null && (entry.totals.length === 0 || entry.totals[0] === null)) {
+      entry.totals.unshift(total);
+    } else if (total !== null) {
+      entry.totals.push(total);
+    } else if (entry.totals.length === 0) {
+      entry.totals.push(null);
+    }
+    if (entry.perPage === null && summary.resultsPerPage !== null) {
+      entry.perPage = summary.resultsPerPage;
+    }
+    byDate.set(summary.snapshotDate, entry);
+  }
+  return [...byDate.entries()]
+    .map(([date, entry]) => ({
+      date,
+      total: entry.totals.find((value) => value !== null) ?? null,
+      perPage: entry.perPage,
+      pages: entry.pages
+    }))
+    .sort((left, right) => left.date.localeCompare(right.date));
+}
+
+function marketSizeChangeRate(points: KeywordMarketSizePoint[]): number | null {
+  const known = points.filter((point) => typeof point.total === "number" && point.total > 0);
+  if (known.length < 2) return null;
+  const first = known[0].total as number;
+  const last = known[known.length - 1].total as number;
+  return Math.round(((last - first) / first) * 10000) / 10000;
 }

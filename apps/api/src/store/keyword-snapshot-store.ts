@@ -1,8 +1,24 @@
 import type { DatabaseSync } from "node:sqlite";
 import { inferIceType } from "@amazon-monitor/shared";
 import { mapSnapshot, type SnapshotRow } from "./serp-mappers.js";
+import { flagToInt } from "./json-utils.js";
 import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, whereGte, whereLte, whereMarketplace, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
+
+interface SerpSummaryRow {
+  id: number;
+  keyword_id: number;
+  keyword: string;
+  marketplace: string;
+  snapshot_date: string;
+  page_no: number;
+  result_start: number | null;
+  result_end: number | null;
+  result_total: number | null;
+  results_per_page: number | null;
+  result_text: string | null;
+  created_at: string;
+}
 
 type KeywordSnapshotStoreMethods = Pick<
   Store,
@@ -11,6 +27,8 @@ type KeywordSnapshotStoreMethods = Pick<
   | "listSnapshots"
   | "getPreviousSnapshots"
   | "getHistoryLowestPrices"
+  | "replaceKeywordSerpSummaries"
+  | "listKeywordSerpSummaries"
 >;
 
 export function createKeywordSnapshotStore(db: DatabaseSync): KeywordSnapshotStoreMethods {
@@ -27,8 +45,11 @@ export function createKeywordSnapshotStore(db: DatabaseSync): KeywordSnapshotSto
          (keyword_id, keyword, marketplace, snapshot_date, page_no, position_in_page, absolute_rank, organic_rank, sponsored_rank,
           asin, title, brand, image_url, product_url, current_price, original_price, coupon_text, coupon_value, coupon_rate,
           final_estimated_price, currency, rating, review_count, ice_type, is_sponsored, is_prime, deal_badge, delivery_text,
-          bsr_rank, bsr_category, bsr_text, bestseller_ranks_json, detail_collected_at, data_source, last_synced_at, sync_status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          bsr_rank, bsr_category, bsr_text, bestseller_ranks_json, detail_collected_at, card_badge, bought_in_past_month,
+          seller_text, availability_text, rating_distribution_json,
+          has_aplus_content, has_video, has_brand_story, date_first_available,
+          data_source, last_synced_at, sync_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const storedAt = nowIso();
       withTransaction(db, () => {
@@ -41,6 +62,11 @@ export function createKeywordSnapshotStore(db: DatabaseSync): KeywordSnapshotSto
             item.reviewCount, item.iceType ?? inferIceType(item.title), item.isSponsored ? 1 : 0,
             item.isPrime ? 1 : 0, item.dealBadge, item.deliveryText, item.bsrRank, item.bsrCategory,
             item.bsrText, JSON.stringify(item.bestsellerRanks ?? []), item.detailCollectedAt ?? null,
+            item.cardBadge ?? null, item.boughtInPastMonth ?? null,
+            item.sellerText ?? null, item.availabilityText ?? null,
+            item.ratingDistribution ? JSON.stringify(item.ratingDistribution) : null,
+            flagToInt(item.hasAplusContent), flagToInt(item.hasVideo), flagToInt(item.hasBrandStory),
+            item.dateFirstAvailable ?? null,
             item.dataSource?.trim() || "manual", item.lastSyncedAt ?? storedAt, item.syncStatus ?? "manual"
           );
         }
@@ -58,6 +84,65 @@ export function createKeywordSnapshotStore(db: DatabaseSync): KeywordSnapshotSto
          GROUP BY snapshot_date ORDER BY snapshot_date DESC LIMIT 1`
       ).get(keywordId, beforeDate) as { snapshot_date: string } | undefined;
       return row ? listSnapshots(db, { keywordId, date: row.snapshot_date }) : [];
+    },
+
+    replaceKeywordSerpSummaries(keywordId, date, items) {
+      const statement = db.prepare(
+        `INSERT INTO amazon_keyword_serp_summary
+         (keyword_id, keyword, marketplace, snapshot_date, page_no, result_start, result_end, result_total,
+          results_per_page, result_text)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(keyword_id, snapshot_date, page_no) DO UPDATE SET
+          keyword = excluded.keyword,
+          marketplace = excluded.marketplace,
+          result_start = excluded.result_start,
+          result_end = excluded.result_end,
+          result_total = excluded.result_total,
+          results_per_page = excluded.results_per_page,
+          result_text = excluded.result_text`
+      );
+      withTransaction(db, () => {
+        db.prepare("DELETE FROM amazon_keyword_serp_summary WHERE keyword_id = ? AND snapshot_date = ?").run(keywordId, date);
+        for (const item of items) {
+          statement.run(
+            item.keywordId, item.keyword, item.marketplace, item.snapshotDate, item.pageNo,
+            item.resultStart ?? null, item.resultEnd ?? null, item.resultTotal ?? null,
+            item.resultsPerPage ?? null, item.resultText ?? null
+          );
+        }
+      });
+    },
+
+    listKeywordSerpSummaries(filter = {}) {
+      const { sql: where, params } = buildWhere(
+        whereEq("keyword_id", filter.keywordId),
+        whereEq("snapshot_date", filter.date),
+        whereGte("snapshot_date", filter.startDate),
+        whereLte("snapshot_date", filter.endDate)
+      );
+      const limit = clampLimit(filter.limit);
+      const offset = clampOffset(filter.offset);
+      const pagination = limit > 0
+        ? (offset > 0 ? `LIMIT ${limit} OFFSET ${offset}` : `LIMIT ${limit}`)
+        : (offset > 0 ? `LIMIT -1 OFFSET ${offset}` : "");
+      const rows = db.prepare(
+        `SELECT * FROM amazon_keyword_serp_summary ${where}
+         ORDER BY snapshot_date DESC, page_no ${pagination}`
+      ).all(...params) as unknown as SerpSummaryRow[];
+      return rows.map((row) => ({
+        id: row.id,
+        keywordId: row.keyword_id,
+        keyword: row.keyword,
+        marketplace: row.marketplace,
+        snapshotDate: row.snapshot_date,
+        pageNo: row.page_no,
+        resultStart: row.result_start,
+        resultEnd: row.result_end,
+        resultTotal: row.result_total,
+        resultsPerPage: row.results_per_page,
+        resultText: row.result_text,
+        createdAt: row.created_at
+      }));
     },
 
     getHistoryLowestPrices(asins, orgId) {

@@ -49,6 +49,66 @@ export function pageDelayMs(): number {
   return intEnv("AMAZON_COLLECT_PAGE_DELAY_MS", 5000, 0, 60000);
 }
 
+// ── Search result lazy-load knobs ────────────────────────────────────────────
+// Amazon's search page renders the first batch of cards into the initial HTML
+// and appends the rest as the viewport approaches the end of the list. The
+// collector used to read the DOM once, right after the first card appeared, so
+// a page that server-rendered 16 of 48 cards silently stored only those 16.
+
+/** How many cards a full SERP page is expected to expose; stops scrolling once reached. */
+export function searchExpectedCards(): number {
+  return intEnv("AMAZON_SEARCH_EXPECTED_CARDS", 48, 1, 200);
+}
+
+/** Upper bound of scroll passes per SERP page. 0 disables lazy-load scrolling. */
+export function searchScrollPasses(): number {
+  return intEnv("AMAZON_SEARCH_SCROLL_PASSES", 8, 0, 40);
+}
+
+/** Pause after each scroll pass so lazy batches can render. */
+export function searchScrollDelayMs(): number {
+  return intEnv("AMAZON_SEARCH_SCROLL_DELAY_MS", 500, 0, 10000);
+}
+
+/** Consecutive passes without new cards before the page counts as fully loaded. */
+export function searchStablePasses(): number {
+  return intEnv("AMAZON_SEARCH_STABLE_PASSES", 2, 1, 20);
+}
+
+/**
+ * Navigation wait condition for product detail pages.
+ *
+ * `domcontentloaded` (default) is the historical behaviour: the whole HTML has
+ * been parsed and deferred scripts ran, so price/BSR/badge blocks exist. `commit`
+ * returns as soon as the response starts and is paired with a selector wait;
+ * it is exposed for measurement (see `npm run diagnose:collection`) because
+ * detail navigation dominates job runtime.
+ */
+/**
+ * Whether a launched browser may stay warm between collection jobs.
+ *
+ * Reuse trades a fresh process per job for about a second of launch time. It is
+ * disabled when a proxy pool hands out a different egress per launch, because a
+ * reused browser would silently keep the previous proxy.
+ */
+export function browserReuseEnabled(): boolean {
+  if (process.env.AMAZON_BROWSER_REUSE === "false") return false;
+  if (process.env.AMAZON_COLLECT_PROXIES?.trim()) return false;
+  if (process.env.AMAZON_COLLECT_PROXY_API?.trim()) return false;
+  return true;
+}
+
+/** How long an idle warm browser stays alive before it is closed. */
+export function browserIdleCloseMs(): number {
+  return intEnv("AMAZON_BROWSER_IDLE_MS", 60_000, 5_000, 600_000);
+}
+
+export function detailWaitUntil(): "domcontentloaded" | "commit" | "load" {
+  const raw = (process.env.AMAZON_COLLECT_DETAIL_WAIT_UNTIL ?? "").trim().toLowerCase();
+  if (raw === "commit" || raw === "load") return raw;
+  return "domcontentloaded";
+}
+
 export function detailSettleMs(): number {
   return intEnv("AMAZON_COLLECT_DETAIL_SETTLE_MS", 300, 0, 10000);
 }
@@ -127,12 +187,99 @@ export function includeLanguageQuery(): boolean {
   return process.env.AMAZON_COLLECT_INCLUDE_LANGUAGE_PARAM === "true";
 }
 
-export function defaultZipCode(zipCode?: string | null): string {
-  return zipCode?.trim() || process.env.AMAZON_ZIP_CODE?.trim() || "97201";
+/**
+ * The delivery-location editor only accepts a postal code in the site's own
+ * format — a US ZIP never resolves on amazon.ca / .co.uk / .de / ... . Each
+ * supported site therefore carries a well-known postal code (and city, used to
+ * prove the location actually changed).
+ */
+const POSTAL_CODE_BY_HOST: Record<string, string> = {
+  "www.amazon.com": "97201",
+  "www.amazon.ca": "M5V 2T6",
+  "www.amazon.co.uk": "SW1A 1AA",
+  "www.amazon.de": "10115",
+  "www.amazon.fr": "75001",
+  "www.amazon.it": "00144",
+  "www.amazon.es": "28001",
+  "www.amazon.co.jp": "100-0001",
+  "www.amazon.com.au": "2000"
+};
+
+const POSTAL_CITY_BY_HOST: Record<string, string> = {
+  "www.amazon.com": "Portland",
+  "www.amazon.ca": "Toronto",
+  "www.amazon.co.uk": "London",
+  "www.amazon.de": "Berlin",
+  "www.amazon.fr": "Paris",
+  "www.amazon.it": "Roma",
+  "www.amazon.es": "Madrid",
+  "www.amazon.co.jp": "Tokyo",
+  "www.amazon.com.au": "Sydney"
+};
+
+/** Per-site env override; `AMAZON_ZIP_CODE` stays the US (amazon.com) slot. */
+const POSTAL_CODE_ENV_BY_HOST: Record<string, string> = {
+  "www.amazon.com": "AMAZON_ZIP_CODE",
+  "www.amazon.ca": "AMAZON_ZIP_CODE_CA",
+  "www.amazon.co.uk": "AMAZON_ZIP_CODE_UK",
+  "www.amazon.de": "AMAZON_ZIP_CODE_DE",
+  "www.amazon.fr": "AMAZON_ZIP_CODE_FR",
+  "www.amazon.it": "AMAZON_ZIP_CODE_IT",
+  "www.amazon.es": "AMAZON_ZIP_CODE_ES",
+  "www.amazon.co.jp": "AMAZON_ZIP_CODE_JP",
+  "www.amazon.com.au": "AMAZON_ZIP_CODE_AU"
+};
+
+function postalHost(marketplace?: string | null): string {
+  try {
+    return normalizeMarketplaceHost(marketplace ?? "amazon.com");
+  } catch {
+    return "www.amazon.com";
+  }
+}
+
+/**
+ * Postal code to apply for a marketplace. Precedence: the monitor's own field →
+ * the site's env override → the built-in well-known code for that site.
+ */
+export function defaultZipCode(zipCode?: string | null, marketplace?: string | null): string {
+  const explicit = zipCode?.trim();
+  if (explicit) return explicit;
+  const host = postalHost(marketplace);
+  const envName = POSTAL_CODE_ENV_BY_HOST[host];
+  const envValue = envName ? process.env[envName]?.trim() : undefined;
+  if (envValue) return envValue;
+  return POSTAL_CODE_BY_HOST[host] ?? POSTAL_CODE_BY_HOST["www.amazon.com"];
+}
+
+/**
+ * Text that proves the requested postal code was applied. Amazon shows either the
+ * postal code or the city in the location label, and the written form of a postal
+ * code may differ in spacing (`M5V2T6` vs `M5V 2T6`).
+ */
+export function expectedDeliveryLocation(postalCode: string, marketplace?: string | null): RegExp {
+  const host = postalHost(marketplace);
+  const city = POSTAL_CITY_BY_HOST[host];
+  const postalPattern = escapeRegExp(postalCode).replace(/\s+/g, "\\s*");
+  const alternatives = [postalPattern];
+  if (city) alternatives.push(escapeRegExp(city));
+  return new RegExp(`(?:${alternatives.join("|")})`, "i");
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 // ── Review VOC collection knobs ──────────────────────────────────────────────
 // 评论页比搜索页更敏感：这里集中管理 review 采集的节奏与风控参数。
+
+/**
+ * How many competitors one competitor-VOC run may visit. Review pages are the
+ * most block-sensitive surface Amazon has, so the cap stays conservative.
+ */
+export function competitorVocMaxTargets(): number {
+  return intEnv("AMAZON_COMPETITOR_VOC_MAX_TARGETS", 5, 1, 50);
+}
 
 export function reviewTimeoutMs(): number {
   return intEnv("AMAZON_REVIEW_TIMEOUT_MS", 30000, 5000, 120000);

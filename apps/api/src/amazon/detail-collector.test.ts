@@ -1,6 +1,6 @@
 import type { BestSellerProductInput, CategoryMonitor, KeywordMonitor, SerpProductInput } from "@amazon-monitor/shared";
-import type { BrowserContext } from "playwright";
-import { describe, expect, it, vi } from "vitest";
+import type { Browser, BrowserContext } from "playwright";
+import { describe, expect, it, vi, afterEach } from "vitest";
 vi.mock("./browser.js", async () => {
   const actual = await vi.importActual<typeof import("./browser.js")>("./browser.js");
   return {
@@ -9,8 +9,10 @@ vi.mock("./browser.js", async () => {
   };
 });
 import { setDeliveryZipCode } from "./browser.js";
+import { createAmazonContext } from "./context.js";
 import { collectMissingBestSellerDetails, collectPageProductDetailRanks, type BestSellerDetailCacheValue, type DetailRankCacheValue } from "./detail-collector.js";
 import { detailCacheKey, searchDetailCacheKey } from "./detail-collector-cache.js";
+import { DetailFailureBreaker } from "./detail-failure-breaker.js";
 
 describe("detail collector brand enrichment", () => {
   it("bypasses same-day bestseller detail cache for a forced refresh", async () => {
@@ -501,8 +503,13 @@ describe("detail collector brand enrichment", () => {
     results.push(await collect(otherContext, products[3]));
     expect(applyZip).toHaveBeenCalledTimes(2);
 
-    expect(results.map((result) => result.products[0].reviewCount)).toEqual([123, 123, 123, 123]);
-    for (const page of pages) expect(page.goto).toHaveBeenCalledTimes(2);
+    // The first two products were read before the ZIP landed, so both re-open the
+    // page after recovery. The third product was read *after* the ZIP was verified:
+    // its document is unchanged and re-reading it cannot produce new metrics, so it
+    // keeps what the first read found instead of paying another settle + poll cycle.
+    expect(results.map((result) => result.products[0].reviewCount)).toEqual([123, 123, null, 123]);
+    expect(pages.slice(0, 3).map((page) => page.goto.mock.calls.length).sort()).toEqual([1, 2, 2]);
+    expect(pages[3].goto).toHaveBeenCalledTimes(2);
   });
 
   it("still attempts ZIP recovery on another page when a shared attempt fails", async () => {
@@ -519,12 +526,108 @@ describe("detail collector brand enrichment", () => {
       reviewCount: null
     }));
 
-    const results = await Promise.all(products.map((product) =>
-      collectPageProductDetailRanks(context, createKeywordMonitor(), [product], 1, "2026-06-12", 1, new Map())
-    ));
+    // Sequential products: a concurrent caller would just wait for the in-flight
+    // attempt, so the retry-after-failure path is exercised one product at a time.
+    const first = await collectPageProductDetailRanks(context, createKeywordMonitor(), [products[0]], 1, "2026-06-12", 1, new Map());
+    const second = await collectPageProductDetailRanks(context, createKeywordMonitor(), [products[1]], 1, "2026-06-12", 1, new Map());
 
     expect(applyZip).toHaveBeenCalledTimes(2);
-    expect(results.map((result) => result.products[0].reviewCount)).toEqual([null, 123]);
+    expect([first, second].map((result) => result.products[0].reviewCount)).toEqual([null, 123]);
+  });
+
+  it("skips the redundant re-read for a metric-less product once the ZIP is verified", async () => {
+    const applyZip = vi.mocked(setDeliveryZipCode).mockClear();
+    const missing = createDetailPayload({ rating: null, reviewCount: null });
+    const recovered = createDetailPayload({ rating: 4.5, reviewCount: 321 });
+    const firstPage = createMockDetailPageSequence([missing, missing, recovered]);
+    const secondPage = createMockDetailPageSequence([missing, missing, recovered]);
+    const context = createMockContext([firstPage, secondPage]);
+    const keyword = createKeywordMonitor();
+    const product = (asin: string) => createSerpProduct({
+      asin,
+      productUrl: `https://www.amazon.com/dp/${asin}`,
+      rating: null,
+      reviewCount: null
+    });
+
+    const first = await collectPageProductDetailRanks(context, keyword, [product("B0ZIPONCE1")], 1, "2026-06-13", 1, new Map());
+    const second = await collectPageProductDetailRanks(context, keyword, [product("B0ZIPONCE2")], 1, "2026-06-13", 1, new Map());
+
+    // The first product pays the ZIP attempt + reload + re-read.
+    expect(first.products[0]).toMatchObject({ rating: 4.5, reviewCount: 321 });
+    expect(applyZip).toHaveBeenCalledOnce();
+    expect(firstPage.evaluate).toHaveBeenCalledTimes(3);
+    // The second document already reflects the verified ZIP: its first read already
+    // polled for late metrics, so there is nothing a second read could add.
+    expect(second.products[0]).toMatchObject({ rating: null, reviewCount: null });
+    expect(secondPage.evaluate).toHaveBeenCalledTimes(2);
+    expect(secondPage.goto).toHaveBeenCalledTimes(1);
+  });
+
+  it("reuses the ZIP verified when the browser context was created", async () => {
+    const applyZip = vi.mocked(setDeliveryZipCode).mockClear();
+    const missing = createDetailPayload({ reviewCount: null });
+    const recovered = createDetailPayload({ reviewCount: 123 });
+    const setupPage = createMockDetailPage(missing);
+    const matchingPage = createMockDetailPage(missing);
+    const changedPage = createMockDetailPageSequence([missing, missing, recovered]);
+    const context = createMockContext([setupPage, matchingPage, changedPage]);
+    const browser = { newContext: vi.fn(async () => context) } as unknown as Browser;
+    const keyword = { ...createKeywordMonitor(), zipCode: "97201" };
+    await createAmazonContext(browser, {
+      locale: "en-US", acceptLanguage: "en-US", marketplace: "www.amazon.com", zipCode: keyword.zipCode
+    });
+    expect(applyZip).toHaveBeenCalledOnce();
+    applyZip.mockClear();
+
+    const product = createSerpProduct({ reviewCount: null });
+    const matching = await collectPageProductDetailRanks(context, keyword, [product], 1, "2026-06-14", 1, new Map());
+    expect(applyZip).not.toHaveBeenCalled();
+    expect(matchingPage.goto).toHaveBeenCalledOnce();
+    expect(matching.products[0].reviewCount).toBeNull();
+
+    const changed = await collectPageProductDetailRanks(context, { ...keyword, zipCode: "30301" }, [product], 1, "2026-06-14", 1, new Map());
+    expect(applyZip).toHaveBeenCalledExactlyOnceWith(changedPage, keyword.marketplace, "30301");
+    expect(changedPage.goto).toHaveBeenCalledTimes(2);
+    expect(changed.products[0].reviewCount).toBe(123);
+  });
+
+  it("keeps detail cache entries apart by delivery-ZIP scope", async () => {
+    const page = createMockDetailPage(createDetailPayload({ reviewCount: 55 }));
+    const context = createMockContext([page, page]);
+    const cache = new Map<string, DetailRankCacheValue>();
+    const product = createSerpProduct({ asin: "B0SCOPE001" });
+    const keyword = createKeywordMonitor();
+    const collect = (scope: "verified" | "unverified") =>
+      collectPageProductDetailRanks(context, keyword, [product], 1, "2026-06-14", 1, cache, { detailCacheScope: scope });
+
+    expect((await collect("unverified")).collectedCount).toBe(1);
+    // Same delivery scope: the cached read is reused across jobs.
+    expect((await collect("unverified")).collectedCount).toBe(0);
+    // A job that DID apply the requested ZIP must not reuse the unverified read.
+    expect((await collect("verified")).collectedCount).toBe(1);
+    expect(context.newPage).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips late-metric polling when the page has no review block at all", async () => {
+    const unrated = createDetailPayload({ rating: null, reviewCount: null });
+    const page = createMockDetailPage(unrated);
+    const baseLocator = page.locator;
+    page.locator = vi.fn((selector: string) => {
+      const locator = baseLocator(selector);
+      // Only the review-block probe finds zero matches; every other locator keeps
+      // the historical mock behaviour.
+      return selector.includes("#acrCustomerReviewText") ? { ...locator, count: async () => 0 } : locator;
+    }) as unknown as typeof page.locator;
+    const context = createMockContext([page]);
+    const product = createSerpProduct({ asin: "B0NORATING", rating: null, reviewCount: null });
+
+    const result = await collectPageProductDetailRanks(context, createKeywordMonitor(), [product], 1, "2026-06-15", 1, new Map());
+
+    // No review DOM → the "wait 2s then poll 1.2s" late-metric probe is skipped.
+    expect(page.waitForFunction).not.toHaveBeenCalled();
+    expect(result.collectedCount).toBe(1);
+    expect(result.products[0]).toMatchObject({ rating: null, reviewCount: null });
   });
 
   it("drops invalid original prices that are not above the current price", async () => {
@@ -613,6 +716,109 @@ describe("detail collector brand enrichment", () => {
   });
 });
 
+describe("detail merchandising signals", () => {
+  it("backfills the badge and monthly purchases into keyword and category rows", async () => {
+    const payload = createDetailPayload({
+      title: "Acme Nugget Ice Maker",
+      brand: "Acme",
+      bsrRank: 4,
+      bsrCategory: "Ice Makers",
+      cardBadge: "Amazon's Choice",
+      boughtInPastMonth: 3000,
+      sellerText: "Sold by Acme and Fulfilled by Amazon.",
+      availabilityText: "In Stock",
+      ratingDistribution: { fiveStar: 70, fourStar: 20, threeStar: 6, twoStar: 2, oneStar: 2 }
+    });
+    const keywordContext = createMockContext([createMockDetailPage(payload)]);
+    const categoryContext = createMockContext([createMockDetailPage(payload)]);
+    const serpProduct = createSerpProduct({ asin: "B0MERCH001", productUrl: "https://www.amazon.com/dp/B0MERCH001" });
+    const bsrProduct = createBestSellerProduct({ asin: "B0MERCH001", productUrl: "https://www.amazon.com/dp/B0MERCH001" });
+
+    const searchResult = await collectPageProductDetailRanks(
+      keywordContext, createKeywordMonitor(), [serpProduct], 1, "2026-06-12", 1, new Map()
+    );
+    const bestsellerResult = await collectMissingBestSellerDetails(
+      categoryContext, createCategoryMonitor(), [bsrProduct], 1, "2026-06-12", new Map()
+    );
+
+    expect(searchResult.products[0]).toMatchObject({
+      cardBadge: "Amazon's Choice",
+      boughtInPastMonth: 3000,
+      bsrRank: 4,
+      sellerText: "Sold by Acme and Fulfilled by Amazon.",
+      availabilityText: "In Stock",
+      ratingDistribution: { fiveStar: 70, fourStar: 20, threeStar: 6, twoStar: 2, oneStar: 2 }
+    });
+    // Category rows keep their list rank; only the two merchandising signals are backfilled.
+    expect(bestsellerResult[0]).toMatchObject({
+      cardBadge: "Amazon's Choice",
+      boughtInPastMonth: 3000,
+      sellerText: "Sold by Acme and Fulfilled by Amazon.",
+      availabilityText: "In Stock",
+      ratingDistribution: { fiveStar: 70, fourStar: 20, threeStar: 6, twoStar: 2, oneStar: 2 }
+    });
+    // ...plus the provenance timestamp that makes a null badge meaningful.
+    expect(bestsellerResult[0].detailCollectedAt).toEqual(expect.any(String));
+  });
+
+  it("keeps the list-card signal when the detail page does not expose it", async () => {
+    const payload = createDetailPayload({ bsrRank: 9, bsrCategory: "Ice Makers" });
+    const keywordContext = createMockContext([createMockDetailPage(payload)]);
+    const serpProduct = createSerpProduct({
+      asin: "B0MERCH002",
+      productUrl: "https://www.amazon.com/dp/B0MERCH002",
+      cardBadge: "Overall Pick",
+      boughtInPastMonth: 1000
+    });
+
+    const result = await collectPageProductDetailRanks(
+      keywordContext, createKeywordMonitor(), [serpProduct], 1, "2026-06-12", 1, new Map()
+    );
+
+    expect(result.products[0]).toMatchObject({ cardBadge: "Overall Pick", boughtInPastMonth: 1000 });
+  });
+});
+
+describe("detail failure breaker", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("stops opening detail pages once consecutive reads fail, keeping every SERP row", async () => {
+    vi.stubEnv("AMAZON_COLLECT_DETAIL_CONCURRENCY", "1");
+    vi.stubEnv("AMAZON_COLLECT_DETAIL_FAILURE_LIMIT", "2");
+    const failingPage = createMockDetailPage(createDetailPayload());
+    failingPage.goto.mockRejectedValue(new Error("page.goto: Timeout 15000ms exceeded"));
+    const context = createMockContext([failingPage, failingPage, failingPage, failingPage, failingPage]);
+    const products = Array.from({ length: 5 }, (_, index) =>
+      createSerpProduct({ asin: `B0FAIL000${index}`, productUrl: `https://www.amazon.com/dp/B0FAIL000${index}` })
+    );
+
+    const result = await collectPageProductDetailRanks(context, createKeywordMonitor(), products, 1, "2026-06-12", 5, new Map());
+
+    // Two failures trip the breaker: the remaining three products never open a tab,
+    // and every list-page row is handed back untouched.
+    expect(context.newPage).toHaveBeenCalledTimes(2);
+    expect(result.collectedCount).toBe(0);
+    expect(result.products).toEqual(products);
+  });
+
+  it("skips detail work entirely when the job breaker already tripped", async () => {
+    const context = createMockContext([createMockDetailPage(createDetailPayload())]);
+    const detailBreaker = new DetailFailureBreaker(1);
+    detailBreaker.recordFailure();
+    const products = [createSerpProduct({ asin: "B0SKIP0001", productUrl: "https://www.amazon.com/dp/B0SKIP0001" })];
+
+    const result = await collectPageProductDetailRanks(
+      context, createKeywordMonitor(), products, 2, "2026-06-12", 1, new Map(), { detailBreaker }
+    );
+
+    expect(context.newPage).not.toHaveBeenCalled();
+    expect(result.collectedCount).toBe(0);
+    expect(result.products).toEqual(products);
+  });
+});
+
 function createMockContext(pages: Array<ReturnType<typeof createMockDetailPage>>): BrowserContext {
   let index = 0;
   const context: BrowserContext = {
@@ -632,6 +838,9 @@ function pauseDetailNavigation(page: ReturnType<typeof createMockDetailPage>): (
 function createMockDetailPage(detailPayload: ReturnType<typeof createDetailPayload>, storeBrand: string | null = null) {
   return {
     route: vi.fn(async () => undefined),
+    on: vi.fn(),
+    off: vi.fn(),
+    isClosed: vi.fn(() => false),
     goto: vi.fn(async () => undefined),
     waitForSelector: vi.fn(async () => undefined),
     waitForLoadState: vi.fn(async () => undefined),
@@ -680,6 +889,11 @@ function createDetailPayload(
     bsrCategory: string | null;
     bsrText: string | null;
     bestsellerRanks: Array<{ rank: number; category: string; url: string | null }>;
+    cardBadge: string | null;
+    boughtInPastMonth: number | null;
+    sellerText: string | null;
+    availabilityText: string | null;
+    ratingDistribution: { fiveStar: number; fourStar: number; threeStar: number; twoStar: number; oneStar: number } | null;
   }> = {}
 ) {
   return {
@@ -698,6 +912,11 @@ function createDetailPayload(
     bsrCategory: null,
     bsrText: null,
     bestsellerRanks: [],
+    cardBadge: null,
+    boughtInPastMonth: null,
+    sellerText: null,
+    availabilityText: null,
+    ratingDistribution: null,
     ...overrides
   };
 }

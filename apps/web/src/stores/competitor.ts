@@ -12,6 +12,7 @@ import { clearRequestCache } from "../api-base";
 import { competitorApi } from "../api-competitors";
 import { insightEventApi } from "../api-insight-events";
 import type {
+  CompetitorSortMode,
   CompetitorSourceFilter,
   CompetitorTierFilter,
 } from "../constants/competitors";
@@ -52,6 +53,7 @@ export const useCompetitorStore = defineStore("competitor", {
     competitorQuery: "",
     competitorSourceFilter: "all" as CompetitorSourceFilter,
     competitorTierFilter: "all" as CompetitorTierFilter,
+    competitorSort: "default" as CompetitorSortMode,
     watchStates: [] as AsinWatchState[],
     watchStateUpdatingAsin: null as string | null,
     selectedCompetitorAsin: null as string | null,
@@ -72,6 +74,7 @@ export const useCompetitorStore = defineStore("competitor", {
         competitorQuery: state.competitorQuery,
         competitorSourceFilter: state.competitorSourceFilter,
         competitorTierFilter: state.competitorTierFilter,
+        competitorSort: state.competitorSort,
         watchStates: state.watchStates,
       }),
     selectedCompetitor: (state) =>

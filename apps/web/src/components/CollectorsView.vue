@@ -69,6 +69,7 @@ function showFailures(): void {
           <ElOption label="仅关键词" value="keyword" />
           <ElOption label="仅类目榜单" value="category" />
           <ElOption label="仅 Review VOC" value="review_voc" />
+          <ElOption label="仅竞品评论" value="competitor_voc" />
         </ElSelect>
         <ElButton :loading="refreshing" :disabled="refreshing" title="刷新采集中心" @click="refresh">
           <template #icon><RefreshCw :size="15" /></template>

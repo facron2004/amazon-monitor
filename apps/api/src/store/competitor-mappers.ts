@@ -5,9 +5,10 @@ import type {
   CompetitorFolder,
   CompetitorPoolItem,
   CompetitorTier,
-  ProductRanking
+  ProductRanking,
+  RatingDistribution
 } from "@amazon-monitor/shared";
-import { parseJsonArray } from "./json-utils.js";
+import { parseJsonArray, parseJsonObject } from "./json-utils.js";
 
 export interface ActionInsightRow {
   id: number;
@@ -103,6 +104,11 @@ export interface CompetitorRow {
   latest_bsr_category: string | null;
   latest_bsr_text: string | null;
   latest_bestseller_ranks_json: string | null;
+  card_badge?: string | null;
+  bought_in_past_month?: number | null;
+  seller_text?: string | null;
+  availability_text?: string | null;
+  rating_distribution_json?: string | null;
   source_type: CompetitorPoolItem["sourceType"] | null;
   first_seen_source: string | null;
   latest_category_name: string | null;
@@ -143,6 +149,11 @@ export function mapCompetitor(row: CompetitorRow): CompetitorPoolItem {
     latestBsrCategory: specificBsr?.category ?? row.latest_bsr_category,
     latestBsrText: row.latest_bsr_text,
     latestBestsellerRanks,
+    cardBadge: row.card_badge ?? null,
+    boughtInPastMonth: row.bought_in_past_month ?? null,
+    sellerText: row.seller_text ?? null,
+    availabilityText: row.availability_text ?? null,
+    ratingDistribution: parseJsonObject<RatingDistribution>(row.rating_distribution_json),
     sourceType: normalizeCompetitorSourceType(row.source_type),
     firstSeenSource: row.first_seen_source,
     latestCategoryName: row.latest_category_name,

@@ -2,6 +2,7 @@ import { computed, ref } from "vue";
 import { defineStore } from "pinia";
 import type {
   CategoryMonitor,
+  CollectDurationTrendPoint,
   CollectJob,
   CollectTaskLog,
   CollectionFreshness,
@@ -24,6 +25,7 @@ export type CollectorJobSort = "newest" | "oldest" | "failures";
 export const useCollectorsStore = defineStore("collectors", () => {
   const jobs = ref<CollectJob[]>([]);
   const logs = ref<CollectTaskLog[]>([]);
+  const durationTrend = ref<CollectDurationTrendPoint[]>([]);
   const logsTotal = ref(0);
   const logsLimit = ref(50);
   const logsOffset = ref(0);
@@ -200,9 +202,21 @@ export const useCollectorsStore = defineStore("collectors", () => {
     query.value = "";
   }
 
+  async function loadDurationTrend(days = 7): Promise<void> {
+    try {
+      const response = await collectApi.durationTrend(days);
+      durationTrend.value = response.points;
+    } catch {
+      // The trend is a secondary readout: a failed fetch must not break the logs view.
+      durationTrend.value = [];
+    }
+  }
+
+
   return {
     jobs,
     logs,
+    durationTrend,
     logsTotal,
     logsLimit,
     logsOffset,
@@ -231,6 +245,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
     runCollection,
     restartWorker,
     goToLogsPage,
+    loadDurationTrend,
     clearFilters
   };
 });

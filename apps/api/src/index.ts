@@ -22,6 +22,7 @@ import {
 } from "./services/desktop-agent-transport.js";
 import { AgentRuntimeService } from "./services/agent-runtime-service.js";
 import { recoverInterruptedAgentRuns } from "./services/agent-runtime-recovery.js";
+import { closeSharedAmazonBrowser } from "./amazon/browser.js";
 
 const port = Number(process.env.PORT ?? 4000);
 const host = process.env.HOST ?? "127.0.0.1";
@@ -171,6 +172,9 @@ export async function stopServer(): Promise<void> {
     workerStarted = false;
     await stopWorker();
   }
+  // The worker closes it too; closeSharedAmazonBrowser is idempotent and this
+  // covers the API-only process, which never runs the worker.
+  await closeSharedAmazonBrowser().catch(() => undefined);
   const activeServer = server;
   server = null;
   if (activeServer?.listening) {

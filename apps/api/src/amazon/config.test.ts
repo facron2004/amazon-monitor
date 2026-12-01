@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { detailConcurrency, pageDelayMs, searchRetryCount, timeoutMs } from "./config.js";
+import { defaultZipCode, detailConcurrency, expectedDeliveryLocation, pageDelayMs, searchRetryCount, timeoutMs } from "./config.js";
 
 describe("amazon config env parsing", () => {
   afterEach(() => {
@@ -23,5 +23,42 @@ describe("amazon config env parsing", () => {
 
     vi.stubEnv("AMAZON_COLLECT_SEARCH_RETRIES", "3.9");
     expect(searchRetryCount()).toBe(3);
+  });
+});
+
+describe("amazon postal code defaults", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("uses a site-appropriate postal code and city per marketplace", () => {
+    expect(defaultZipCode(null, "amazon.com")).toBe("97201");
+    expect(defaultZipCode(null, "amazon.ca")).toBe("M5V 2T6");
+    expect(defaultZipCode(null, "amazon.co.uk")).toBe("SW1A 1AA");
+    expect(defaultZipCode(null, "amazon.de")).toBe("10115");
+    expect(defaultZipCode(null, "amazon.fr")).toBe("75001");
+    expect(defaultZipCode(null, "amazon.it")).toBe("00144");
+    expect(defaultZipCode(null, "amazon.es")).toBe("28001");
+    expect(defaultZipCode(null, "amazon.co.jp")).toBe("100-0001");
+    expect(defaultZipCode(null, "amazon.com.au")).toBe("2000");
+    expect(expectedDeliveryLocation("M5V 2T6", "amazon.ca").test("Delivering to Toronto M5V 2T6")).toBe(true);
+    expect(expectedDeliveryLocation("SW1A 1AA", "amazon.co.uk").test("Deliver to London")).toBe(true);
+  });
+
+  it("prefers the monitor postal code, then the site env override", () => {
+    vi.stubEnv("AMAZON_ZIP_CODE_CA", "H2Y 1C6");
+    expect(defaultZipCode(null, "amazon.ca")).toBe("H2Y 1C6");
+    expect(defaultZipCode("K1A 0B1", "amazon.ca")).toBe("K1A 0B1");
+    // The US slot keeps respecting AMAZON_ZIP_CODE only.
+    vi.stubEnv("AMAZON_ZIP_CODE", "10001");
+    expect(defaultZipCode(null, "amazon.com")).toBe("10001");
+    expect(defaultZipCode(null, "amazon.de")).toBe("10115");
+  });
+
+  it("matches postal codes regardless of the spacing Amazon prints", () => {
+    const pattern = expectedDeliveryLocation("M5V2T6", "amazon.ca");
+    expect(pattern.test("Toronto M5V 2T6")).toBe(true);
+    expect(pattern.test("Toronto M5V2T6")).toBe(true);
+    expect(pattern.test("Deliver to Ottawa")).toBe(false);
   });
 });

@@ -681,10 +681,26 @@ function buildInsightEventOrderBy(sortBy: InsightEventSortKey | undefined): stri
 function whereEventOrReviewedDate(date: string | undefined, includeReviewedOnDate: boolean | undefined): WhereBuilder | null {
   if (!date) return null;
   if (!includeReviewedOnDate) return whereEq("event_date", date);
+  // `substr(updated_at, 1, 10) = ?` is not indexable, so the planner abandoned the
+  // OR and full-scanned the table. A half-open range over the ISO timestamp is
+  // equivalent (every stored value is `YYYY-MM-DD…`, and a string is always
+  // greater than its own prefix) and lets SQLite use idx_insight_events_updated_at
+  // via MULTI-INDEX OR. Verified identical row sets against the substr form.
   return {
-    clause: "(event_date = ? OR (review_result IS NOT NULL AND substr(updated_at, 1, 10) = ?))",
-    params: [date, date]
+    clause: "(event_date = ? OR (review_result IS NOT NULL AND updated_at >= ? AND updated_at < ?))",
+    params: [date, date, nextIsoDate(date)]
   };
+}
+
+/** `2026-11-30` -> `2026-12-01`; the exclusive upper bound of a one-day range. */
+function nextIsoDate(date: string): string {
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime())) {
+    // Fall back to an upper bound that still brackets every value with this prefix.
+    return `${date}~`;
+  }
+  parsed.setUTCDate(parsed.getUTCDate() + 1);
+  return parsed.toISOString().slice(0, 10);
 }
 
 function buildTopInsightWhere(

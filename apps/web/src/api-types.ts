@@ -11,7 +11,9 @@ import type {
   DailyChange,
   InsightEvent,
   InsightReviewResult,
+  CompetitorReviewSample,
   KeywordMonitor,
+  KeywordSerpSummary,
   SerpSnapshot,
   StrategyTag,
 } from "@amazon-monitor/shared";
@@ -20,11 +22,20 @@ import type {
   CompetitorTierFilter,
 } from "./constants/competitors";
 
+export interface CompetitorReviewSamplesResponse {
+  asin: string;
+  marketplace: string;
+  limit: number;
+  offset: number;
+  samples: CompetitorReviewSample[];
+}
+
 export interface KeywordDetail {
   keyword: KeywordMonitor | null;
   snapshots: SerpSnapshot[];
   changes: DailyChange[];
   alerts: AlertLog[];
+  serpSummaries: KeywordSerpSummary[];
 }
 
 export interface DailyReportResponse {
@@ -102,9 +113,12 @@ export interface DatePayload {
   date: string;
 }
 
-export interface CategoryPriceHistoryQuery extends DatePayload {
+export interface CategoryPriceHistoryQuery {
+  /** Omit to read the whole history of one ASIN instead of a single collection day. */
+  date?: string;
   categoryId?: number | null;
   asin?: string | null;
+  limit?: number;
 }
 
 export interface CategoryActivityEventsQuery extends DatePayload {

@@ -28,6 +28,7 @@ import type {
   AgentSession,
   AsinWatchState,
   AsinWatchStateInput,
+  KeywordSerpSummary,
   BestsellerRankSnapshot,
   BrandMatrixSnapshot,
   BsrRankChange,
@@ -42,7 +43,12 @@ import type {
   CommerceStore,
   CommerceStoreListFilter,
   CollectJob,
+  CollectDurationTrendPoint,
   CollectTaskLog,
+  CompetitorReviewSample,
+  CompetitorReviewSyncState,
+  UpsertCompetitorReviewSampleInput,
+  UpsertCompetitorReviewSyncStateInput,
   CollectionFreshness,
   WorkerStatus,
   CompetitorActionInsight,
@@ -434,6 +440,20 @@ export interface KeywordSnapshotStore {
     asins: string[],
     orgId?: number,
   ): Record<string, number | null>;
+  /** Replace the per-page SERP header rows for one keyword/date (idempotent). */
+  replaceKeywordSerpSummaries(
+    keywordId: number,
+    date: string,
+    items: KeywordSerpSummary[],
+  ): void;
+  listKeywordSerpSummaries(filter?: {
+    keywordId?: number;
+    date?: string;
+    startDate?: string;
+    endDate?: string;
+    limit?: number;
+    offset?: number;
+  }): KeywordSerpSummary[];
   upsertCompetitorsFromSnapshots(items: SerpSnapshot[], orgId?: number): void;
 }
 
@@ -560,12 +580,43 @@ export interface OperationalStore {
   insertTaskLog(
     input: Omit<CollectTaskLog, "id" | "createdAt">,
   ): CollectTaskLog;
+  replaceCompetitorReviewSamples(input: {
+    orgId?: number;
+    marketplace: string;
+    asin: string;
+    snapshotDate: string;
+    samples: Array<Omit<UpsertCompetitorReviewSampleInput, "marketplace" | "asin" | "snapshotDate">>;
+  }): CompetitorReviewSample[];
+  listCompetitorReviewSamples(filter?: {
+    orgId?: number;
+    asin?: string;
+    marketplace?: string;
+    date?: string;
+    startDate?: string;
+    endDate?: string;
+    limit?: number;
+    offset?: number;
+  }): CompetitorReviewSample[];
+  getCompetitorReviewSyncState(
+    orgId: number,
+    marketplace: string,
+    asin: string,
+  ): CompetitorReviewSyncState | null;
+  upsertCompetitorReviewSyncState(
+    input: UpsertCompetitorReviewSyncStateInput,
+  ): CompetitorReviewSyncState;
+
   listTaskLogs(
     limit?: number,
     offset?: number,
     orgId?: number,
   ): CollectTaskLog[];
   countTaskLogs(orgId?: number): number;
+  /** Per-day averages of the measured list/detail phase times. */
+  getCollectDurationTrend(
+    days: number,
+    orgId?: number,
+  ): CollectDurationTrendPoint[];
   saveDailyReport(
     date: string,
     keyword: string,
@@ -1342,6 +1393,8 @@ export interface Store
     snapshots: SerpSnapshot[];
     changes: DailyChange[];
     alerts: AlertLog[];
+    /** Per-page SERP headers captured for this keyword/date (market size). */
+    serpSummaries: KeywordSerpSummary[];
   };
   getKeywordRankMatrix(
     organizationId: number,

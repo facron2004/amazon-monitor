@@ -2,6 +2,8 @@ import type { BrowserContext, Page } from "playwright";
 import type { BestSellerProductInput, CategoryMonitor, KeywordMonitor, SerpProductInput } from "@amazon-monitor/shared";
 import { abortableWait, type AbortableCollectOptions, throwIfAborted } from "./abort.js";
 import { bestSellerDetailTopN, detailCacheMaxItems, maxDetailProducts } from "./config.js";
+import { DETAIL_PAGE_BUDGET_MS, hasCollectionBudget } from "./deadline.js";
+import { DetailFailureBreaker } from "./detail-failure-breaker.js";
 import { runDetailPageWorkers } from "./detail-page-workers.js";
 import { assertCategoryNotBlocked, assertNotBlocked } from "./page-guards.js";
 import {
@@ -28,6 +30,20 @@ import {
 
 export type { BestSellerDetailCacheValue, DetailRankCacheValue } from "./detail-collector-cache.js";
 
+/**
+ * Detail-page collection options. `detailBreaker` is shared across the pages of
+ * one job so a throttled run stops probing instead of burning the whole budget.
+ */
+export interface DetailCollectOptions extends AbortableCollectOptions {
+  detailBreaker?: DetailFailureBreaker;
+  /**
+   * Whether this browser context applied the configured delivery ZIP. Detail
+   * reads are cached per scope so a job that fell back to Amazon's own location
+   * never reuses (or poisons) values read under the requested ZIP.
+   */
+  detailCacheScope?: "verified" | "unverified";
+}
+
 type PendingSearchDetails = Map<string, Promise<DetailRankCacheValue>>;
 const pendingSearchDetails = new WeakMap<Map<string, DetailRankCacheValue>, PendingSearchDetails>();
 
@@ -38,10 +54,11 @@ export async function collectMissingBestSellerDetails(
   pageNo: number,
   date: string,
   detailCache: Map<string, BestSellerDetailCacheValue>,
-  options: AbortableCollectOptions = {}
+  options: DetailCollectOptions = {}
 ): Promise<BestSellerProductInput[]> {
   throwIfAborted(options.signal);
   const forceRefresh = options.forceRefresh === true;
+  const detailBreaker = options.detailBreaker ?? new DetailFailureBreaker();
   const cacheKeyFor = (product: BestSellerProductInput) => detailCacheKey(date, category.marketplace, product.asin);
   const withCachedDetails = forceRefresh
     ? products
@@ -61,7 +78,7 @@ export async function collectMissingBestSellerDetails(
   }
 
   const enriched = await collectBestSellerDetailBatch(
-    context, category, missing.map((product) => ({ product, pageNo })), date, options, detailCache
+    context, category, missing.map((product) => ({ product, pageNo })), date, { ...options, detailBreaker }, detailCache
   );
   const enrichedByAsin = new Map(enriched.map((product) => [product.asin, product]));
   return withCachedDetails.map((product) => enrichedByAsin.get(product.asin) ?? product);
@@ -72,19 +89,34 @@ export function collectBestSellerDetailBatch(
   category: CategoryMonitor,
   items: Array<{ product: BestSellerProductInput; pageNo: number }>,
   date: string,
-  options: AbortableCollectOptions,
+  options: DetailCollectOptions,
   detailCache?: Map<string, BestSellerDetailCacheValue>
 ): Promise<BestSellerProductInput[]> {
+  const detailBreaker = options.detailBreaker ?? new DetailFailureBreaker();
   return runDetailPageWorkers(context, items, options.signal, async ({ product, pageNo }, readPage) => {
+    if (detailBreaker.isTripped) {
+      // Amazon is throttling detail pages; keep the list-page data and stop probing.
+      return product;
+    }
     try {
       throwIfAborted(options.signal);
+      if (!hasCollectionBudget(options.deadlineAt, DETAIL_PAGE_BUDGET_MS)) {
+        return product;
+      }
       const enrichedProduct = await readPage(product.productUrl, (page) =>
         collectBestSellerProductDetails(page, category, product, pageNo, date, options)
       );
+      detailBreaker.recordSuccess();
       detailCache?.set(detailCacheKey(date, category.marketplace, product.asin), pickBestSellerDetail(enrichedProduct));
       return enrichedProduct;
-    } catch {
+    } catch (error) {
       throwIfAborted(options.signal);
+      if (detailBreaker.recordFailure()) {
+        console.warn(
+          `[Collector] Detail collection stopped for category "${category.name}" after ${detailBreaker.threshold} ` +
+            `consecutive failures; keeping the ${items.length} list rows already collected. Last error: ${firstErrorLine(error)}`
+        );
+      }
       return product;
     }
   });
@@ -121,7 +153,19 @@ async function collectBestSellerProductDetails(
     originalPrice: resolveOriginalPrice(product.originalPrice, detail.originalPrice, currentPrice),
     currency: product.currentPrice === null && detail.currency ? detail.currency : product.currency,
     reviewCount: detail.reviewCount ?? product.reviewCount,
-    iceType: detail.iceType ?? product.iceType ?? null
+    iceType: detail.iceType ?? product.iceType ?? null,
+    cardBadge: detail.cardBadge ?? product.cardBadge ?? null,
+    boughtInPastMonth: detail.boughtInPastMonth ?? product.boughtInPastMonth ?? null,
+    sellerText: detail.sellerText ?? product.sellerText ?? null,
+    availabilityText: detail.availabilityText ?? product.availabilityText ?? null,
+    ratingDistribution: detail.ratingDistribution ?? product.ratingDistribution ?? null,
+    hasAplusContent: detail.hasAplusContent,
+    hasVideo: detail.hasVideo,
+    hasBrandStory: detail.hasBrandStory,
+    dateFirstAvailable: detail.dateFirstAvailable,
+    // Provenance for the badge/monthly-purchase fields: a null badge only means
+    // "no badge" when this timestamp exists.
+    detailCollectedAt: new Date().toISOString()
   };
 }
 
@@ -133,9 +177,15 @@ export async function collectPageProductDetailRanks(
   date: string,
   detailLimit: number,
   detailRankCache: Map<string, DetailRankCacheValue>,
-  options: AbortableCollectOptions = {}
+  options: DetailCollectOptions = {}
 ): Promise<{ products: SerpProductInput[]; collectedCount: number }> {
   throwIfAborted(options.signal);
+  const detailBreaker = options.detailBreaker ?? new DetailFailureBreaker();
+  if (detailBreaker.isTripped) {
+    // A previous page of this job already hit the failure streak; the SERP rows
+    // are complete, only the BSR/brand enrichment is skipped.
+    return { products, collectedCount: 0 };
+  }
   const canReadCache = !options.forceRefresh && detailCacheMaxItems() > 0;
   let inFlight = canReadCache ? pendingSearchDetails.get(detailRankCache) : undefined;
   if (canReadCache && !inFlight) {
@@ -143,7 +193,7 @@ export async function collectPageProductDetailRanks(
     pendingSearchDetails.set(detailRankCache, inFlight);
   }
 
-  const keys = new Map(products.map((product) => [product, searchDetailCacheKey(keyword, date, product)]));
+  const keys = new Map(products.map((product) => [product, searchDetailCacheKey(keyword, date, product, options.detailCacheScope ?? "verified")]));
   const details = new Map<SerpProductInput, DetailRankCacheValue>();
   for (const [product, key] of keys) {
     const cached = canReadCache ? detailRankCache.get(key) : undefined;
@@ -154,8 +204,17 @@ export async function collectPageProductDetailRanks(
 
   let collectedCount = 0;
   await runDetailPageWorkers(context, toCollect, options.signal, async (product, readPage) => {
+    if (detailBreaker.isTripped) {
+      // Detail reads are failing back to back; keep the SERP card data intact.
+      return;
+    }
     try {
       throwIfAborted(options.signal);
+      if (!hasCollectionBudget(options.deadlineAt, DETAIL_PAGE_BUDGET_MS)) {
+        // Keep the SERP card data (price/title/rating are already parsed from the
+        // list page); only the BSR rank enrichment is dropped.
+        return;
+      }
       const key = keys.get(product)!;
       const cached = canReadCache ? detailRankCache.get(key) : undefined;
       if (cached && canReuseSearchDetail(product, cached)) {
@@ -183,6 +242,7 @@ export async function collectPageProductDetailRanks(
         rememberDetailRanks(detailRankCache, key, detail);
         details.set(product, detail);
         collectedCount += 1;
+        detailBreaker.recordSuccess();
       } finally {
         if (inFlight?.get(key) === request) inFlight.delete(key);
       }
@@ -190,6 +250,12 @@ export async function collectPageProductDetailRanks(
       throwIfAborted(options.signal);
       if (error instanceof Error && error.message.includes("Amazon blocked collection")) {
         throw error;
+      }
+      if (detailBreaker.recordFailure()) {
+        console.warn(
+          `[Collector] Detail collection stopped for keyword "${keyword.keyword}" after ${detailBreaker.threshold} ` +
+            `consecutive failures; keeping the ${products.length} SERP rows of page ${pageNo}. Last error: ${firstErrorLine(error)}`
+        );
       }
       console.warn(`[Collector] Detail rank collection failed for ASIN ${product.asin}:`, error);
     }
@@ -206,6 +272,12 @@ export async function collectPageProductDetailRanks(
 
 function canReuseSearchDetail(product: SerpProductInput, detail: DetailRankCacheValue): boolean {
   return detail.storeBrand !== undefined || !needsSearchStoreBrand(product, detail);
+}
+
+/** One-line error text for collector logs (Playwright errors carry multi-line call logs). */
+function firstErrorLine(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.split(/\r?\n/).find((line) => line.trim())?.trim() ?? message;
 }
 
 async function collectProductDetailRanks(

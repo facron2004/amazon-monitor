@@ -1,0 +1,214 @@
+import { DatabaseSync } from "node:sqlite";
+import { describe, expect, it } from "vitest";
+import type { CollectedReview } from "@amazon-monitor/shared";
+import { runCompetitorVocCollection, runCompetitorVocCollectionForTarget } from "./competitor-voc-pipeline.js";
+import type { AmazonReviewCollector, CollectedReviewPage } from "./amazon/review-collector.js";
+import { resetReviewCollectionCircuitBreaker } from "./review-voc-pipeline.js";
+import { runCompetitorVocQueueJob } from "./worker.js";
+import { createStore, initSchema } from "./store.js";
+
+function review(overrides: Partial<CollectedReview> = {}): CollectedReview {
+  return {
+    externalReviewId: null,
+    rating: 2,
+    title: "Leaks after a week",
+    body: "Ice melts too fast and the tray leaks.",
+    reviewDate: "2026-11-28",
+    reviewerName: "Alex",
+    variant: "12 inch",
+    verifiedPurchase: true,
+    helpfulVotes: 3,
+    ...overrides
+  };
+}
+
+class FakeReviewCollector implements AmazonReviewCollector {
+  public readonly collected: Array<{ asin: string; marketplace: string }> = [];
+  public constructor(private readonly handler: (target: { asin: string; marketplace: string }) => CollectedReviewPage[]) {}
+
+  async collect(target: { asin: string; marketplace: string }): Promise<CollectedReviewPage[]> {
+    this.collected.push({ asin: target.asin, marketplace: target.marketplace });
+    return this.handler(target);
+  }
+}
+
+function page(pageno: number, reviews: CollectedReview[]): CollectedReviewPage {
+  return { pageNo: pageno, reviews, url: `https://example.test/reviews?page=${pageno}` };
+}
+
+function setup() {
+  const db = new DatabaseSync(":memory:");
+  initSchema(db);
+  const store = createStore(db);
+  store.createManualCompetitor(
+    { asin: "B0COMP0001", marketplace: "amazon.com", title: "Acme Ice Maker", brand: "Acme" },
+    1
+  );
+  return { db, store };
+}
+
+describe("competitor review VOC collection", () => {
+  it("stores parsed reviews and records the sync state + task log", async () => {
+    resetReviewCollectionCircuitBreaker();
+    const { db, store } = setup();
+    try {
+      const collector = new FakeReviewCollector(() => [
+        page(1, [review(), review({ reviewDate: null, title: "date-less" })])
+      ]);
+
+      const logs = await runCompetitorVocCollection(store, "2026-12-01", { collector, organizationId: 1 });
+
+      expect(collector.collected).toEqual([{ asin: "B0COMP0001", marketplace: "amazon.com" }]);
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toMatchObject({
+        taskType: "competitor_voc_collect",
+        status: "success",
+        successCount: 1,
+        pageCount: 1
+      });
+
+      const samples = store.listCompetitorReviewSamples({ orgId: 1, asin: "B0COMP0001" });
+      expect(samples).toHaveLength(1);
+      expect(samples[0]).toMatchObject({
+        snapshotDate: "2026-12-01",
+        reviewDate: "2026-11-28",
+        rating: 2,
+        title: "Leaks after a week",
+        verifiedPurchase: true,
+        helpfulVotes: 3
+      });
+
+      const sync = store.getCompetitorReviewSyncState(1, "amazon.com", "B0COMP0001");
+      expect(sync).toMatchObject({ reviewCount: 1, syncStatus: "success", blockedUntil: null });
+      expect(sync?.lastSuccessAt).toBeTruthy();
+    } finally {
+      db.close();
+    }
+  });
+
+  it("skips a target that is still within the freshness TTL", async () => {
+    resetReviewCollectionCircuitBreaker();
+    const { db, store } = setup();
+    try {
+      const collector = new FakeReviewCollector(() => [page(1, [review()])]);
+      await runCompetitorVocCollection(store, "2026-12-01", { collector, organizationId: 1 });
+      const second = await runCompetitorVocCollection(store, "2026-12-02", { collector, organizationId: 1 });
+
+      expect(collector.collected).toHaveLength(1);
+      expect(second).toHaveLength(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("applies a cooldown instead of retrying when Amazon blocks the review page", async () => {
+    resetReviewCollectionCircuitBreaker();
+    const { db, store } = setup();
+    try {
+      const collector: AmazonReviewCollector = {
+        async collect() {
+          throw new Error('Amazon blocked review collection for "B0COMP0001" page 1');
+        }
+      };
+
+      const logs = await runCompetitorVocCollectionForTarget(
+        store,
+        { asin: "B0COMP0001", marketplace: "amazon.com" },
+        "2026-12-01",
+        { collector, organizationId: 1 }
+      );
+
+      expect(logs).toMatchObject({ taskType: "competitor_voc_collect", status: "failed", failCount: 1 });
+      const sync = store.getCompetitorReviewSyncState(1, "amazon.com", "B0COMP0001");
+      expect(sync?.syncStatus).toBe("failed");
+      expect(sync?.blockedUntil).toBeTruthy();
+      expect(new Date(sync!.blockedUntil!).getTime()).toBeGreaterThan(Date.now());
+
+      // A second attempt during the cooldown is skipped without touching the page.
+      let attempts = 0;
+      const spyCollector: AmazonReviewCollector = {
+        async collect() {
+          attempts += 1;
+          return [page(1, [review()])];
+        }
+      };
+      const skipped = await runCompetitorVocCollectionForTarget(
+        store,
+        { asin: "B0COMP0001", marketplace: "amazon.com" },
+        "2026-12-01",
+        { collector: spyCollector, organizationId: 1 }
+      );
+      expect(skipped).toBeNull();
+      expect(attempts).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("collects explicit ASINs only, in the requested order", async () => {
+    resetReviewCollectionCircuitBreaker();
+    const { db, store } = setup();
+    try {
+      store.createManualCompetitor(
+        { asin: "B0COMP0002", marketplace: "amazon.com", title: "Other Ice Maker", brand: "Other" },
+        1
+      );
+      const collector = new FakeReviewCollector(() => [page(1, [review()])]);
+
+      await runCompetitorVocCollection(store, "2026-12-01", {
+        collector,
+        organizationId: 1,
+        asins: ["B0COMP0002"]
+      });
+
+      expect(collector.collected.map((item) => item.asin)).toEqual(["B0COMP0002"]);
+      expect(store.listCompetitorReviewSamples({ orgId: 1, asin: "B0COMP0001" })).toHaveLength(0);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("competitor review queue job", () => {
+  it("completes a fresh target with a zero-count log instead of failing", async () => {
+    resetReviewCollectionCircuitBreaker();
+    const { db, store } = setup();
+    try {
+      const competitor = store.listCompetitors({ orgId: 1 })[0];
+      store.upsertCompetitorReviewSyncState({
+        orgId: 1,
+        marketplace: competitor.marketplace,
+        asin: competitor.asin,
+        lastSuccessAt: new Date().toISOString(),
+        reviewCount: 3
+      });
+      store.pushJob("competitor_voc", competitor.id, "2026-12-02", 1);
+      const claimed = store.claimNextJob("worker-test", 60_000);
+      expect(claimed).toBeTruthy();
+
+      const log = await runCompetitorVocQueueJob(store, claimed!);
+
+      expect(log).toMatchObject({
+        taskType: "competitor_voc_collect",
+        status: "success",
+        successCount: 0,
+        errorMessage: expect.stringContaining("skipped")
+      });
+      expect(store.listCompetitorReviewSamples({ orgId: 1, asin: competitor.asin })).toHaveLength(0);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("rejects a job whose competitor was deleted", async () => {
+    resetReviewCollectionCircuitBreaker();
+    const { db, store } = setup();
+    try {
+      store.pushJob("competitor_voc", 9999, "2026-12-02", 1);
+      const claimed = store.claimNextJob("worker-test", 60_000);
+      await expect(runCompetitorVocQueueJob(store, claimed!)).rejects.toThrow("not found");
+    } finally {
+      db.close();
+    }
+  });
+});

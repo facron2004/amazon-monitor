@@ -21,6 +21,7 @@ import { createCategoryPriceStore } from "./store/category-price-store.js";
 import { createCategorySnapshotStore } from "./store/category-snapshot-store.js";
 import { createCommerceStoreStore } from "./store/commerce-store-store.js";
 import { createCompetitorStore } from "./store/competitor-store.js";
+import { createCompetitorVocStore } from "./store/competitor-voc-store.js";
 import { loadCategorySnapshotContexts } from "./store/category-snapshot-context.js";
 import { createDashboardStore } from "./store/dashboard-store.js";
 import { createDataSourceStore } from "./store/data-source-store.js";
@@ -106,6 +107,7 @@ export function createStore(db: DatabaseSync): Store {
     ...createInsightEventStore(db),
     ...createKeywordSnapshotStore(db),
     ...createCompetitorStore(db),
+    ...createCompetitorVocStore(db),
     ...createDashboardStore(db),
     ...categorySnapshotStore,
     ...createCategoryPriceStore(db, categorySnapshotStore),
@@ -362,7 +364,10 @@ export function createStore(db: DatabaseSync): Store {
       const alerts = keyword
         ? this.listAlerts({ orgId, date, keyword: keyword.keyword })
         : [];
-      return { keyword, snapshots, changes, alerts };
+      const serpSummaries = keyword
+        ? this.listKeywordSerpSummaries({ keywordId, date })
+        : [];
+      return { keyword, snapshots, changes, alerts, serpSummaries };
     },
 
     getKeywordRankMatrix(organizationId, requestedDate) {

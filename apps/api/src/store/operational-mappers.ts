@@ -101,6 +101,10 @@ export interface TaskLogRow {
   fail_count: number;
   error_message: string | null;
   retry_count: number;
+  list_ms?: number | null;
+  detail_ms?: number | null;
+  card_count?: number | null;
+  detail_count?: number | null;
   created_at: string;
 }
 
@@ -120,6 +124,10 @@ export function mapTaskLog(row: TaskLogRow): CollectTaskLog {
     failCount: row.fail_count,
     errorMessage: row.error_message,
     retryCount: row.retry_count,
+    listMs: row.list_ms ?? null,
+    detailMs: row.detail_ms ?? null,
+    cardCount: row.card_count ?? null,
+    detailCount: row.detail_count ?? null,
     createdAt: row.created_at
   };
 }

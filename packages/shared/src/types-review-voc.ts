@@ -85,6 +85,71 @@ export interface ProductReviewSyncState {
   blockedUntil: string | null;
 }
 
+/** A competitor review captured from its product-reviews page (one row per review/day). */
+export interface CompetitorReviewSample extends ProductDataFreshness {
+  id: number;
+  orgId: number;
+  marketplace: string;
+  asin: string;
+  /** Collection date the sample belongs to. */
+  snapshotDate: string;
+  reviewDate: string;
+  externalReviewId: string | null;
+  rating: number;
+  title: string;
+  body: string;
+  reviewerName: string | null;
+  variant: string | null;
+  verifiedPurchase: boolean;
+  helpfulVotes: number | null;
+  createdAt: string;
+}
+
+export interface UpsertCompetitorReviewSampleInput {
+  orgId?: number;
+  marketplace: string;
+  asin: string;
+  snapshotDate: string;
+  reviewDate: string;
+  externalReviewId?: string | null;
+  rating: number;
+  title: string;
+  body: string;
+  reviewerName?: string | null;
+  variant?: string | null;
+  verifiedPurchase?: boolean;
+  helpfulVotes?: number | null;
+  dataSource?: string;
+  lastSyncedAt?: string | null;
+  syncStatus?: ProductSyncStatus;
+  syncError?: string | null;
+}
+
+/** Freshness / cooldown state for competitor review collection (keyed by ASIN). */
+export interface CompetitorReviewSyncState {
+  orgId: number;
+  marketplace: string;
+  asin: string;
+  lastAttemptAt: string | null;
+  lastSuccessAt: string | null;
+  reviewCount: number;
+  syncStatus: ProductSyncStatus;
+  syncError: string | null;
+  blockedUntil: string | null;
+}
+
+export interface UpsertCompetitorReviewSyncStateInput {
+  orgId?: number;
+  marketplace: string;
+  asin: string;
+  lastAttemptAt?: string | null;
+  lastSuccessAt?: string | null;
+  reviewCount?: number;
+  syncStatus?: ProductSyncStatus;
+  syncError?: string | null;
+  blockedUntil?: string | null;
+}
+
 /**
  * Patch-style upsert for review sync state: `undefined` keeps the stored
  * value, an explicit value (including null) replaces it.

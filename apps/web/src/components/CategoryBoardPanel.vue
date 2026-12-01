@@ -6,8 +6,9 @@ import { useWriteAccess } from "../composables/useWriteAccess";
 import type { CategoryRankWindow, DealCouponChoice } from "../stores/category";
 import { useCategoryStore } from "../stores/category";
 import { openCategoryProductByAsin } from "../utils/open-category-product";
-import { formatCount, formatMoney, iceTypeLabel, imgFallback, promoText } from "../utils/formatters";
+import { formatCompactCount, formatCount, iceTypeLabel, imgFallback, promoText } from "../utils/formatters";
 import { snapshotProvenanceLabel, snapshotSyncedAtLabel } from "../utils/snapshotProvenance";
+import { formatMoneyForMarketplace } from "../utils/marketplace-money";
 
 const emit = defineEmits<{
   selectAsin: [asin: string];
@@ -115,6 +116,13 @@ function rankChangeLabel(change: number | null | undefined): string {
   return `7日 ${change > 0 ? "+" : ""}${change}`;
 }
 
+/** The dense row only shows 「推荐」; the badge name and monthly purchases live in the tooltip. */
+function badgeTitle(item: { cardBadge?: string | null; boughtInPastMonth?: number | null }): string {
+  const parts = [item.cardBadge ?? "推荐位"];
+  if (item.boughtInPastMonth) parts.push(`近月购 ${formatCompactCount(item.boughtInPastMonth)}+`);
+  return parts.join(" · ");
+}
+
 function rankChangeClass(change: number | null | undefined): string {
   if (!change) return "rank-history--flat";
   return change > 0 ? "rank-history--up" : "rank-history--down";
@@ -211,6 +219,7 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
                   <div class="bsr-product-head">
                     <strong>{{ item.asin }}</strong>
                     <small v-if="promoText(item) !== '-'" class="promo-inline" :title="promoText(item)">{{ promoText(item) }}</small>
+                    <b v-if="item.cardBadge" class="bsr-badge-choice" :title="badgeTitle(item)">推荐</b>
                     <b v-if="item.isNewListing" class="bsr-new-badge">新品</b>
                   </div>
                   <span class="bsr-product-title">{{ item.title }}</span>
@@ -219,7 +228,7 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
             </td>
             <td>{{ item.brand || "未知品牌" }}</td>
             <td class="ice-col">{{ iceTypeLabel(item.iceType) }}</td>
-            <td class="price-col">{{ formatMoney(item.currentPrice) }}</td>
+            <td class="price-col">{{ formatMoneyForMarketplace(item.currentPrice, item.marketplace) }}</td>
             <td class="promo-col" :title="promoText(item)">{{ promoText(item) }}</td>
             <td class="rating-col">{{ item.rating || "-" }}</td>
             <td class="review-col">{{ formatCount(item.reviewCount) }}</td>
@@ -400,6 +409,16 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
   border-radius: 4px;
   background: var(--apple-orange-tint);
   color: var(--apple-orange-text);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.bsr-badge-choice {
+  flex: 0 0 auto;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--apple-blue-tint);
+  color: var(--apple-blue-active);
   font-size: 10px;
   white-space: nowrap;
 }

@@ -28,6 +28,30 @@ describe("keyword organization scope", () => {
       snapshot(firstKeyword.body.id, "first ice maker", "FIRST00001", "first_collector", "2026-07-18T01:00:00.000Z"),
       snapshot(secondKeyword.body.id, "second ice maker", "SECOND0001", "second_collector", "2026-07-18T02:00:00.000Z")
     ]);
+    store.replaceKeywordSerpSummaries(firstKeyword.body.id, "2026-07-17", [{
+      keywordId: firstKeyword.body.id,
+      keyword: "first ice maker",
+      marketplace: "amazon.com",
+      snapshotDate: "2026-07-17",
+      pageNo: 1,
+      resultStart: 1,
+      resultEnd: 16,
+      resultTotal: 18000,
+      resultsPerPage: 16,
+      resultText: '1-16 of over 18,000 results for "first ice maker"'
+    }]);
+    store.replaceKeywordSerpSummaries(firstKeyword.body.id, "2026-07-18", [{
+      keywordId: firstKeyword.body.id,
+      keyword: "first ice maker",
+      marketplace: "amazon.com",
+      snapshotDate: "2026-07-18",
+      pageNo: 1,
+      resultStart: 1,
+      resultEnd: 16,
+      resultTotal: 20000,
+      resultsPerPage: 16,
+      resultText: '1-16 of over 20,000 results for "first ice maker"'
+    }]);
 
     const firstKeywords = await firstApi.get("/api/keywords").expect(200);
     expect(firstKeywords.body.map((item: { keyword: string }) => item.keyword)).toEqual(["first ice maker"]);
@@ -50,7 +74,23 @@ describe("keyword organization scope", () => {
       syncStatus: "success"
     }));
     await firstApi.get(`/api/keywords/${secondKeyword.body.id}/detail?date=2026-07-18`).expect(404);
-    expect((await firstApi.get(`/api/keywords/${firstKeyword.body.id}/history?date=2026-07-18`).expect(200)).body.keyword.id).toBe(firstKeyword.body.id);
+    const firstDetail = (await firstApi.get(`/api/keywords/${firstKeyword.body.id}/history?date=2026-07-18`).expect(200)).body;
+    expect(firstDetail.keyword.id).toBe(firstKeyword.body.id);
+    // Market-size evidence travels with the keyword detail payload.
+    expect(firstDetail.serpSummaries).toMatchObject([
+      { pageNo: 1, resultTotal: 20000, resultsPerPage: 16 }
+    ]);
+
+    // Market size over time: one point per day, oldest first, with the change rate.
+    const marketSize = await firstApi
+      .get(`/api/keywords/${firstKeyword.body.id}/market-size?date=2026-07-18&days=30`)
+      .expect(200);
+    expect(marketSize.body.points).toEqual([
+      { date: "2026-07-17", total: 18000, perPage: 16, pages: 1 },
+      { date: "2026-07-18", total: 20000, perPage: 16, pages: 1 }
+    ]);
+    expect(marketSize.body.changeRate).toBeCloseTo(0.1111, 3);
+    await firstApi.get(`/api/keywords/${secondKeyword.body.id}/market-size?date=2026-07-18`).expect(404);
     await firstApi.post("/api/collect/run").send({ keywordId: secondKeyword.body.id, date: "2026-07-18" }).expect(404);
 
     const firstJob = await firstApi.post("/api/collect/run").send({ keywordId: firstKeyword.body.id, date: "2026-07-18" }).expect(202);

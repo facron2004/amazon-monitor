@@ -12,6 +12,8 @@
     "scripts/evaluate-agent-routing.ts",
     "scripts/fixtures/review-retrieval.ts",
     "scripts/benchmark-effective-metrics.ts",
+    "scripts/benchmark-detail-breaker.ts",
+    "scripts/benchmark-collection-timing.ts",
     "scripts/inspect-sqlite-storage.ts",
     "scripts/sp-api-shadow-evidence-day.ts",
     "scripts/sp-api-shadow-evidence-collector.ts",

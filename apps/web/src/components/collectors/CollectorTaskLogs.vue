@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onMounted } from "vue";
 import { storeToRefs } from "pinia";
 import { ElPagination } from "element-plus";
 import { useCollectorsStore } from "../../stores/collectors";
 import { formatLocalDateTime, statusText } from "../../utils/formatters";
 import { cleanCollectorError } from "../../utils/collector-error-display";
-import { collectorTaskTypeLabels, isReviewVocLog } from "../../utils/collector-display";
+import { collectorDetailShareWarning, collectorTaskTypeLabels, collectorTrendSummary, isReviewVocLog } from "../../utils/collector-display";
+import type { CollectTaskLog } from "@amazon-monitor/shared";
 
 const store = useCollectorsStore();
-const { logs, logsTotal, logsLimit, logsCurrentPage, loading, logsLoading, loadedAt, error } = storeToRefs(store);
+const { logs, logsTotal, logsLimit, logsCurrentPage, loading, logsLoading, loadedAt, error, durationTrend } = storeToRefs(store);
 
 function logTypeLabel(taskType: string): string {
   if (taskType === "keyword_collect") return collectorTaskTypeLabels.keyword;
@@ -28,6 +29,24 @@ function logDuration(startTime: string, endTime: string | null): string {
   return `${Math.floor(elapsed / 60_000)} 分钟`;
 }
 
+/** Tooltip for the duration cell: how much of the job went to SERP vs detail pages. */
+function logPhaseTitle(log: CollectTaskLog): string | undefined {
+  const formatMs = (value: number) => (value < 1_000 ? `${Math.round(value)}ms` : `${(value / 1_000).toFixed(1)} 秒`);
+  const parts: string[] = [];
+  if (typeof log.listMs === "number") parts.push(`列表 ${formatMs(log.listMs)}`);
+  if (typeof log.detailMs === "number") parts.push(`详情 ${formatMs(log.detailMs)}`);
+  if (typeof log.cardCount === "number") parts.push(`${log.cardCount} 张卡片`);
+  if (typeof log.detailCount === "number") parts.push(`${log.detailCount} 个详情页`);
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+const trendSummary = computed(() => collectorTrendSummary(durationTrend.value));
+const detailShareWarning = computed(() => collectorDetailShareWarning(durationTrend.value));
+
+onMounted(() => {
+  void store.loadDurationTrend();
+});
+
 const logEmptyMessage = computed(() => {
   if ((loading.value || logsLoading.value) && !loadedAt.value) return "正在读取执行明细...";
   if (error.value && logs.value.length === 0) return "执行明细刷新失败。请重试刷新后再查看页数和错误。";
@@ -42,6 +61,8 @@ const logEmptyMessage = computed(() => {
         <p class="eyebrow">执行明细</p>
         <h3>执行明细</h3>
       </div>
+      <span v-if="trendSummary" class="collector-trend-summary" :title="trendSummary.title">{{ trendSummary.label }}</span>
+      <span v-if="detailShareWarning" class="collector-trend-summary is-warning">{{ detailShareWarning }}</span>
       <span>第 {{ logsCurrentPage }} 页 · 共 {{ logsTotal }} 条执行明细</span>
     </header>
     <div v-if="logs.length" class="table-wrap collector-table-wrap">
@@ -52,7 +73,7 @@ const logEmptyMessage = computed(() => {
         <tbody>
           <tr v-for="log in logs" :key="log.id">
             <td>{{ formatLocalDateTime(log.startTime) }}</td>
-            <td>{{ logDuration(log.startTime, log.endTime) }}</td>
+            <td :title="logPhaseTitle(log)">{{ logDuration(log.startTime, log.endTime) }}</td>
             <td>{{ logTypeLabel(log.taskType) }}</td>
             <td><strong>{{ isReviewVocLog(log) && log.keyword ? `SKU ${log.keyword}` : (log.keyword || "-") }}</strong></td>
             <td>{{ log.marketplace || "-" }}</td>

@@ -7,6 +7,7 @@ import {
   type ChangeRow,
   type TaskLogRow
 } from "./operational-mappers.js";
+import { isoDateOffset } from "./date-utils.js";
 import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
@@ -22,6 +23,7 @@ type OperationalStoreMethods = Pick<
   | "insertTaskLog"
   | "listTaskLogs"
   | "countTaskLogs"
+  | "getCollectDurationTrend"
   | "saveDailyReport"
   | "getDailyReport"
 >;
@@ -142,8 +144,9 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
       const result = db
         .prepare(
           `INSERT INTO amazon_collect_task_log
-           (org_id, task_type, keyword_id, keyword, marketplace, status, start_time, end_time, page_count, success_count, fail_count, error_message, retry_count)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           (org_id, task_type, keyword_id, keyword, marketplace, status, start_time, end_time, page_count, success_count, fail_count, error_message, retry_count,
+            list_ms, detail_ms, card_count, detail_count)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           input.orgId ?? 1,
@@ -158,7 +161,11 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
           input.successCount,
           input.failCount,
           input.errorMessage,
-          input.retryCount
+          input.retryCount,
+          input.listMs ?? null,
+          input.detailMs ?? null,
+          input.cardCount ?? null,
+          input.detailCount ?? null
         );
       return mapTaskLog(
         db.prepare("SELECT * FROM amazon_collect_task_log WHERE id = ?").get(Number(result.lastInsertRowid)) as unknown as TaskLogRow
@@ -172,6 +179,36 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
         ? db.prepare("SELECT * FROM amazon_collect_task_log ORDER BY id DESC LIMIT ? OFFSET ?").all(clamped, off)
         : db.prepare("SELECT * FROM amazon_collect_task_log WHERE org_id = ? ORDER BY id DESC LIMIT ? OFFSET ?").all(orgId, clamped, off);
       return (rows as unknown as TaskLogRow[]).map(mapTaskLog);
+    },
+
+    getCollectDurationTrend(days, orgId) {
+      const clampedDays = Math.min(90, Math.max(1, Math.floor(days)));
+      const startDate = isoDateOffset(nowIso().slice(0, 10), -(clampedDays - 1));
+      const rows = db
+        .prepare(
+          `SELECT substr(start_time, 1, 10) AS day,
+                  COUNT(*) AS job_count,
+                  AVG(list_ms) AS avg_list_ms,
+                  AVG(detail_ms) AS avg_detail_ms
+           FROM amazon_collect_task_log
+           WHERE list_ms IS NOT NULL
+             AND start_time >= ?
+             AND (? IS NULL OR org_id = ?)
+           GROUP BY day
+           ORDER BY day`
+        )
+        .all(startDate, orgId ?? null, orgId ?? null) as unknown as Array<{
+          day: string;
+          job_count: number;
+          avg_list_ms: number | null;
+          avg_detail_ms: number | null;
+        }>;
+      return rows.map((row) => ({
+        date: row.day,
+        jobCount: row.job_count,
+        avgListMs: row.avg_list_ms === null ? null : Math.round(row.avg_list_ms),
+        avgDetailMs: row.avg_detail_ms === null ? null : Math.round(row.avg_detail_ms)
+      }));
     },
 
     countTaskLogs(orgId) {

@@ -1,5 +1,13 @@
 import { chromium, type Browser, type Page } from "playwright";
-import { blockCategoryImages, blockCategoryResources, blockHeavyResources, waitForNetworkIdle } from "./config.js";
+import { createBrowserPool, type BrowserLease } from "./browser-lease.js";
+import {
+  blockCategoryImages,
+  blockCategoryResources,
+  blockHeavyResources,
+  browserIdleCloseMs,
+  browserReuseEnabled,
+  waitForNetworkIdle
+} from "./config.js";
 export { setDeliveryZipCode } from "./delivery-location.js";
 import { ProxyPool } from "./proxy-pool.js";
 
@@ -53,7 +61,28 @@ export function reportBrowserProxyFailure(browser: Browser): void {
   }
 }
 
+const browserPool = createBrowserPool({
+  launch: () => launchAmazonBrowser(),
+  close: (browser) => closeBrowser(browser),
+  reuseEnabled: () => browserReuseEnabled(),
+  idleMs: () => browserIdleCloseMs()
+});
+
+/**
+ * Borrow a browser for one collection job. Without reuse this behaves exactly
+ * like `launchAmazonBrowser`, so callers always release through the lease.
+ */
+export function acquireAmazonBrowser(): Promise<BrowserLease> {
+  return browserPool.acquire();
+}
+
+/** Close the warm browser (shutdown hooks / tests). */
+export function closeSharedAmazonBrowser(): Promise<void> {
+  return browserPool.closeShared();
+}
+
 export async function closeBrowser(browser: Browser): Promise<void> {
+  browserPool.forget(browser);
   await browser.close().catch(() => undefined);
 }
 

@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   buildCompetitorInsightSuggestion,
   buildCompetitorKpis,
-  filterVisibleCompetitors
+  filterVisibleCompetitors,
+  sortCompetitors
 } from "./competitor-pool";
 
 function makeCompetitor(overrides: Partial<CompetitorPoolItem> = {}): CompetitorPoolItem {
@@ -121,5 +122,63 @@ describe("competitor pool watch-state integration", () => {
     expect(suggestion.topItems.map((item) => item.asin)).toEqual(["B0WATCHCORE"]);
     expect(suggestion.body).toContain("1 个核心竞品同时存在 Coupon/Deal 活动");
     expect(suggestion.stats.find((item) => item.label === "核心竞品")).toMatchObject({ value: 1 });
+  });
+});
+
+describe("competitor pool sorting", () => {
+  const base = { competitorQuery: "", competitorSourceFilter: "all" as const, competitorTierFilter: "all" as const };
+
+  it("keeps the incoming order for the default mode", () => {
+    const items = [
+      makeCompetitor({ asin: "B0LOW00001", latestRank: 40 }),
+      makeCompetitor({ asin: "B0HIGH0001", latestRank: 3 })
+    ];
+    expect(sortCompetitors(items, "default").map((item) => item.asin)).toEqual(["B0LOW00001", "B0HIGH0001"]);
+  });
+
+  it("puts the newest listings first and unknown dates last", () => {
+    const items = [
+      makeCompetitor({ asin: "B0UNKNOWN01", dateFirstAvailable: null, latestRank: 1 }),
+      makeCompetitor({ asin: "B0OLD00001", dateFirstAvailable: "2023-03-01", latestRank: 2 }),
+      makeCompetitor({ asin: "B0NEW00001", dateFirstAvailable: "2026-11-01", latestRank: 9 })
+    ];
+    expect(sortCompetitors(items, "new_listing").map((item) => item.asin)).toEqual([
+      "B0NEW00001",
+      "B0OLD00001",
+      "B0UNKNOWN01"
+    ]);
+  });
+
+  it("ranks listings with more detail-page assets first", () => {
+    const items = [
+      makeCompetitor({ asin: "B0BARE0001", hasAplusContent: false, hasVideo: false, hasBrandStory: false, latestRank: 1 }),
+      makeCompetitor({ asin: "B0RICH0001", hasAplusContent: true, hasVideo: true, hasBrandStory: true, latestRank: 30 }),
+      makeCompetitor({ asin: "B0MID00001", hasAplusContent: true, hasVideo: false, hasBrandStory: false, latestRank: 5 })
+    ];
+    expect(sortCompetitors(items, "assets").map((item) => item.asin)).toEqual([
+      "B0RICH0001",
+      "B0MID00001",
+      "B0BARE0001"
+    ]);
+  });
+
+  it("sorts by rank, reviews and price with unknown values last", () => {
+    const items = [
+      makeCompetitor({ asin: "B0RANK4001", latestRank: 40, latestReviewCount: 10, latestPrice: 200 }),
+      makeCompetitor({ asin: "B0RANK0001", latestRank: null, latestReviewCount: null, latestPrice: null }),
+      makeCompetitor({ asin: "B0RANK1201", latestRank: 12, latestReviewCount: 900, latestPrice: 99 })
+    ];
+    expect(sortCompetitors(items, "rank").map((item) => item.asin)).toEqual(["B0RANK1201", "B0RANK4001", "B0RANK0001"]);
+    expect(sortCompetitors(items, "reviews").map((item) => item.asin)).toEqual(["B0RANK1201", "B0RANK4001", "B0RANK0001"]);
+    expect(sortCompetitors(items, "price").map((item) => item.asin)).toEqual(["B0RANK1201", "B0RANK4001", "B0RANK0001"]);
+  });
+
+  it("sorts the filtered list end to end through filterVisibleCompetitors", () => {
+    const items = [
+      makeCompetitor({ asin: "B0FILTER001", latestRank: 30, dateFirstAvailable: "2024-01-10" }),
+      makeCompetitor({ asin: "B0FILTER002", latestRank: 25, dateFirstAvailable: "2026-10-20" })
+    ];
+    const sorted = filterVisibleCompetitors({ ...base, competitors: items, competitorSort: "new_listing" });
+    expect(sorted.map((item) => item.asin)).toEqual(["B0FILTER002", "B0FILTER001"]);
   });
 });

@@ -27,6 +27,7 @@ import { evaluateDueInsightEventReviews } from "./insights/review-evaluator.js";
 import type { Store } from "./store.js";
 import { isoDate } from "./pipeline.js";
 import { intEnv } from "./amazon/config.js";
+import type { CollectionPhaseStats } from "./amazon/types.js";
 
 /**
  * 类目采集数据质量分级阈值（与 CLAUDE.md 文档约定一致）：
@@ -53,6 +54,12 @@ export interface CategoryCollectionOptions {
   organizationId?: number;
   dataSource?: string;
   ensureActive?: () => void;
+  /**
+   * Epoch ms after which the collector stops starting new pages/products so the
+   * worker's wall-clock deadline is not hit with nothing stored. `undefined`
+   * for CLI runs, which stay unbounded.
+   */
+  deadlineAt?: number;
 }
 
 const defaultCategoryCollector = new PlaywrightAmazonBestSellerCollector();
@@ -119,9 +126,14 @@ export async function runCategoryCollectionForMonitor(
   try {
     ensureCollectionActive(options);
     console.log(`[${ts()}] [Pipeline] Collecting category="${category.name}" marketplace=${category.marketplace} topN=${category.crawlTopN}...`);
+    const phaseStats: { value: CollectionPhaseStats | null } = { value: null };
     const pages = await collector.collect(category, date, {
       signal: options.signal,
-      forceRefresh: options.forceRefresh
+      forceRefresh: options.forceRefresh,
+      deadlineAt: options.deadlineAt,
+      onPhaseStats: (stats) => {
+        phaseStats.value = stats;
+      }
     });
     ensureCollectionActive(options);
     const t1 = Date.now();
@@ -296,7 +308,11 @@ export async function runCategoryCollectionForMonitor(
       successCount: snapshots.length,
       failCount: 0,
       errorMessage: dataQuality === "partial" ? `Partial data: ${products.length}/${category.crawlTopN} collected` : null,
-      retryCount
+      retryCount,
+      listMs: phaseStats.value?.listMs ?? null,
+      detailMs: phaseStats.value?.detailMs ?? null,
+      cardCount: phaseStats.value?.cardCount ?? null,
+      detailCount: phaseStats.value?.detailCount ?? null
     });
     ensureCollectionActive(options);
     store.markCategoryCollection(category.id, "success");

@@ -11,8 +11,9 @@ import {
   bestSellerViewportWidth,
   normalizeMarketplaceHost
 } from "./config.js";
-import { createAmazonContext } from "./context.js";
-import { collectBestSellerDetailBatch } from "./detail-collector.js";
+import { createAmazonContext, marketplaceCurrency } from "./context.js";
+import { hasCollectionBudget, SCROLL_PASS_BUDGET_MS } from "./deadline.js";
+import { collectBestSellerDetailBatch, type DetailCollectOptions } from "./detail-collector.js";
 import { assertCategoryNotBlocked } from "./page-guards.js";
 import { extractBestSellerCards } from "./parsers/bestseller-card-parser.js";
 
@@ -40,6 +41,11 @@ export async function extractBestSellerCardsWithScroll(
 
   for (let pass = 0; pass <= bestSellerScrollPasses(); pass += 1) {
     throwIfAborted(options.signal);
+    if (pass > 0 && !hasCollectionBudget(options.deadlineAt, SCROLL_PASS_BUDGET_MS)) {
+      // Each pass is a layout-forcing extract plus a scroll; stop consuming the
+      // job budget on lazy-load probing once it runs low and keep what we have.
+      break;
+    }
     const products = await page.evaluate(extractBestSellerCards, {
       categoryName: category.name,
       categoryUrl: category.categoryUrl
@@ -80,8 +86,10 @@ export async function createBestSellerContext(browser: Browser, marketplace: str
       height: bestSellerViewportHeight()
     }
   });
-  if (normalizeMarketplaceHost(marketplace) === "www.amazon.com") {
-    await context.addCookies([{ name: "i18n-prefs", value: "USD", domain: ".amazon.com", path: "/" }]);
+  const currency = marketplaceCurrency(marketplace);
+  if (currency) {
+    const domain = `.${normalizeMarketplaceHost(marketplace).replace(/^www\./, "")}`;
+    await context.addCookies([{ name: "i18n-prefs", value: currency, domain, path: "/" }]);
   }
   return context;
 }
@@ -91,7 +99,7 @@ export async function recoverMissingCriticalMetricsInFreshContext(
   pages: Array<Pick<CollectedBestSellerPage, "pageNo" | "products">>,
   date: string,
   sharedBrowser?: Browser,
-  options: AbortableCollectOptions = {}
+  options: DetailCollectOptions = {}
 ): Promise<void> {
   throwIfAborted(options.signal);
   const pending = pages.flatMap((page) =>

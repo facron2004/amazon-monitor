@@ -157,12 +157,16 @@ export function useAppController() {
 
   const appViewLoaders: AppViewLoaders = {
     overview: async (signal?: AbortSignal) => {
-      await Promise.all([
-        keywords.setKeywords(await dashboard.loadOverview()),
+      // `loadOverview()` resolves to the keyword list, but awaiting it inline made it
+      // the first *array element*, so the other three loads did not even start until
+      // it had finished — a full extra round trip on the app's first tab.
+      const [keywordData] = await Promise.all([
+        dashboard.loadOverview(),
         insightEventsStore.loadTopSummary(date.value, signal),
         overviewActivityStore.load(date.value, signal),
         reportsStore.loadArchive(date.value, signal)
       ]);
+      await keywords.setKeywords(keywordData);
     },
     categories: category.loadCategories,
     keywords: keywords.loadKeywords,

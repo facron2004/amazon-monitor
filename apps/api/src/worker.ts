@@ -9,14 +9,17 @@ import { loadEnv } from "./notifier.js";
 loadEnv();
 
 import type { CollectTaskLog } from "@amazon-monitor/shared";
+import { collectionDeadlineAt } from "./amazon/deadline.js";
 import { intEnv } from "./amazon/config.js";
 import { runCategoryCollectionForMonitor } from "./category-pipeline.js";
 import { formatDuration, ts } from "./log.js";
 import { runCollectionForKeyword } from "./pipeline.js";
+import { runCompetitorVocCollectionForTarget } from "./competitor-voc-pipeline.js";
 import { runReviewVocCollectionForProduct } from "./review-voc-pipeline.js";
 import { runSpApiSyncJob } from "./services/sp-api-sync-runner.js";
 import { openAppStore, type ClaimedCollectJob, type Store } from "./store.js";
 import type { CollectJobResult } from "./worker-types.js";
+import { closeSharedAmazonBrowser } from "./amazon/browser.js";
 
 const appVersion = (() => {
   try {
@@ -56,7 +59,11 @@ const RETRY_BACKOFF_BASE_MS = 1_000;
 const RETRY_BACKOFF_MAX_MS = 5 * 60_000;
 const RETRY_AFTER_MAX_MS = 60 * 60_000;
 
-export type CollectJobRunner = (store: Store, job: ClaimedCollectJob, options?: { signal?: AbortSignal }) => Promise<CollectJobResult>;
+export type CollectJobRunner = (
+  store: Store,
+  job: ClaimedCollectJob,
+  options?: { signal?: AbortSignal; deadlineAt?: number }
+) => Promise<CollectJobResult>;
 
 export interface WorkerStartOptions {
   workerId?: string;
@@ -322,7 +329,11 @@ export async function runJobWithTimeout(
   }
 
   try {
-    return await Promise.race([runner(store, job, { signal: controller.signal }), ...abortPromises]);
+    // Hand the runner a *soft* deadline so it stops starting new crawl work
+    // early enough to still normalise and store what it already collected. The
+    // hard AbortController above remains the backstop.
+    const deadlineAt = collectionDeadlineAt(Date.now(), timeoutMs);
+    return await Promise.race([runner(store, job, { signal: controller.signal, deadlineAt }), ...abortPromises]);
   } finally {
     if (timeoutHandle) {
       clearTimeout(timeoutHandle);
@@ -351,7 +362,58 @@ export function retryDelayMsWithJitter(
   return Math.min(baseDelayMs + Math.floor(baseDelayMs * randomValue), RETRY_BACKOFF_MAX_MS);
 }
 
-async function runCollectJob(store: Store, job: ClaimedCollectJob, options?: { signal?: AbortSignal }): Promise<CollectTaskLog> {
+/**
+ * Queue runner for one competitor review job (`targetId` = competitor pool id).
+ *
+ * Review pages are the most rate-sensitive surface, so a skipped target (freshness
+ * TTL / cooldown) completes the job with a zero-count log instead of failing it —
+ * the queue must not retry a target that was deliberately skipped.
+ */
+export async function runCompetitorVocQueueJob(
+  store: Store,
+  job: ClaimedCollectJob,
+  options?: { signal?: AbortSignal; deadlineAt?: number }
+): Promise<CollectJobResult> {
+  const competitor = store.getCompetitor(job.targetId, job.orgId);
+  if (!competitor) {
+    throw Object.assign(new Error(`Competitor ${job.targetId} not found`), { terminal: true });
+  }
+  const log = await runCompetitorVocCollectionForTarget(
+    store,
+    { id: competitor.id, asin: competitor.asin, marketplace: competitor.marketplace },
+    job.date,
+    {
+      signal: options?.signal,
+      forceRefresh: job.forceRefresh,
+      organizationId: job.orgId,
+      ensureActive: () => {
+        if (options?.signal?.aborted || !store.isJobLeaseActive(job.id, job.leaseOwner, job.leaseToken)) {
+          throw new DOMException("Collection job lease is no longer active", "AbortError");
+        }
+      }
+    }
+  );
+  if (log) return log;
+  return {
+    id: 0,
+    orgId: job.orgId,
+    taskType: "competitor_voc_collect",
+    keywordId: null,
+    keyword: `ASIN ${competitor.asin}`,
+    marketplace: competitor.marketplace,
+    status: "success",
+    startTime: new Date().toISOString(),
+    endTime: new Date().toISOString(),
+    pageCount: 0,
+    successCount: 0,
+    failCount: 0,
+    errorMessage: "skipped: within freshness TTL or cooling down",
+    retryCount: 0,
+    createdAt: new Date().toISOString()
+  };
+}
+
+async function runCollectJob(store: Store, job: ClaimedCollectJob, options?: { signal?: AbortSignal; deadlineAt?: number }): Promise<CollectTaskLog> {
   const ensureLeaseActive = () => {
     if (options?.signal?.aborted || !store.isJobLeaseActive(job.id, job.leaseOwner, job.leaseToken)) {
       throw new DOMException("Collection job lease is no longer active", "AbortError");
@@ -363,6 +425,7 @@ async function runCollectJob(store: Store, job: ClaimedCollectJob, options?: { s
     return runCollectionForKeyword(store, job.targetId, job.date, {
       signal: options?.signal,
       forceRefresh: job.forceRefresh,
+      deadlineAt: options?.deadlineAt,
       ensureActive: ensureLeaseActive
     });
   }
@@ -370,6 +433,7 @@ async function runCollectJob(store: Store, job: ClaimedCollectJob, options?: { s
     return runCategoryCollectionForMonitor(store, job.targetId, job.date, {
       signal: options?.signal,
       forceRefresh: job.forceRefresh,
+      deadlineAt: options?.deadlineAt,
       organizationId: job.orgId,
       ensureActive: ensureLeaseActive
     });
@@ -384,6 +448,9 @@ async function runCollectJob(store: Store, job: ClaimedCollectJob, options?: { s
       organizationId: job.orgId,
       ensureActive: ensureLeaseActive
     });
+  }
+  if (job.taskType === "competitor_voc") {
+    return runCompetitorVocQueueJob(store, job, options);
   }
   throw new Error(`Unknown task type: ${job.taskType}`);
 }
@@ -418,12 +485,15 @@ export async function stopWorker(): Promise<void> {
   }
 
   console.log(`[${ts()}] [Worker] Shutting down — stopped claiming work and aborting ${runtime.activeJobs.size} active job(s).`);
-  runtime.stopPromise = waitForDrain(runtime.lanesDone, runtime.drainTimeoutMs).then((drained) => {
+  runtime.stopPromise = waitForDrain(runtime.lanesDone, runtime.drainTimeoutMs).then(async (drained) => {
     if (drained) {
       console.log(`[${ts()}] [Worker] Stopped after draining active jobs.`);
     } else {
       console.warn(`[${ts()}] [Worker] Drain timed out; remaining job leases will be recovered after expiry.`);
     }
+    // The warm Chromium outlives a single job; close it explicitly on shutdown so
+    // a graceful stop does not leave an orphan browser process behind.
+    await closeSharedAmazonBrowser().catch(() => undefined);
   });
   return runtime.stopPromise;
 }

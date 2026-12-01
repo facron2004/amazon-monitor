@@ -1,4 +1,4 @@
-export { formatMoney, formatCount, formatSignedCount, formatPercent } from "./formatters-numbers";
+export { formatMoney, formatCount, formatSignedCount, formatPercent, formatCompactCount } from "./formatters-numbers";
 export {
   iceTypeLabel,
   categoryLabel,

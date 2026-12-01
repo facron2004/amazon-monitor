@@ -8,7 +8,9 @@ import {
   extractAsin,
   dealPatterns,
   couponPatterns,
-  promoMatch
+  promoMatch,
+  parseBoughtInPastMonth,
+  normalizeCardBadge
 } from "./parser-utils.js";
 
 // ── parsePrice ────────────────────────────────────────────────────────────
@@ -171,6 +173,25 @@ describe("inferCurrency", () => {
 });
 
 // ── parseInteger ──────────────────────────────────────────────────────────
+
+// ── inferCurrency: prefixed dollar sites ────────────────────────────────
+
+describe("inferCurrency prefixed dollars", () => {
+  it("recognises Canadian, Australian, Singapore, Hong Kong, Mexican and Brazilian dollars", () => {
+    expect(inferCurrency("C$45.99")).toBe("CAD");
+    expect(inferCurrency("CDN$45.99")).toBe("CAD");
+    expect(inferCurrency("A$45.99")).toBe("AUD");
+    expect(inferCurrency("AU$45.99")).toBe("AUD");
+    expect(inferCurrency("S$48.19")).toBe("SGD");
+    expect(inferCurrency("HK$120.00")).toBe("HKD");
+    expect(inferCurrency("MX$1,299.00")).toBe("MXN");
+    expect(inferCurrency("R$99,90")).toBe("BRL");
+  });
+
+  it("keeps plain dollars as the generic symbol", () => {
+    expect(inferCurrency("$59.48")).toBe("$");
+  });
+});
 
 describe("parseInteger", () => {
   describe("US/UK review counts", () => {
@@ -449,5 +470,51 @@ describe("couponPatterns", () => {
 
   it("returns null for plain product description", () => {
     expect(firstHit("Stainless steel ice maker, 4.5 stars")).toBeNull();
+  });
+});
+
+// ── parseBoughtInPastMonth ──────────────────────────────────────────────────
+
+describe("parseBoughtInPastMonth", () => {
+  it("normalises the bucketed social proof line into a count", () => {
+    expect(parseBoughtInPastMonth("1K+ bought in past month")).toBe(1000);
+    expect(parseBoughtInPastMonth("500+ bought in past month")).toBe(500);
+    expect(parseBoughtInPastMonth("10K+ bought in past month")).toBe(10000);
+    expect(parseBoughtInPastMonth("2M+ bought in past month")).toBe(2000000);
+    // The line is embedded in the card text, not a standalone string.
+    expect(parseBoughtInPastMonth("4.5 out of 5 stars 1.2K+ bought in past month")).toBe(1200);
+  });
+
+  it("reads the localized variants of the same line", () => {
+    expect(parseBoughtInPastMonth("1.000+ Mal im letzten Monat gekauft")).toBe(1000);
+    expect(parseBoughtInPastMonth("500+ achetés au cours du mois dernier")).toBe(500);
+    expect(parseBoughtInPastMonth("2 k+ comprados en el último mes")).toBe(2000);
+    expect(parseBoughtInPastMonth("300+ acquistati nel mese scorso")).toBe(300);
+    expect(parseBoughtInPastMonth("過去1か月で1K点購入されました")).toBe(1000);
+  });
+
+  it("rejects text without the line and malformed numbers", () => {
+    expect(parseBoughtInPastMonth("")).toBeNull();
+    expect(parseBoughtInPastMonth("4.5 out of 5 stars 3,169 ratings")).toBeNull();
+    expect(parseBoughtInPastMonth("bought in past month")).toBeNull();
+  });
+});
+
+// ── normalizeCardBadge ──────────────────────────────────────────────────────
+
+describe("normalizeCardBadge", () => {
+  it("canonicalises the merchandising badges", () => {
+    expect(normalizeCardBadge("Amazon's Choice")).toBe("Amazon's Choice");
+    expect(normalizeCardBadge("Amazon\u2019s Choice for ice maker")).toBe("Amazon's Choice");
+    expect(normalizeCardBadge("Overall Pick")).toBe("Overall Pick");
+    expect(normalizeCardBadge("#1 Best Seller")).toBe("Best Seller");
+    expect(normalizeCardBadge("New Release")).toBe("New Release");
+  });
+
+  it("ignores promo and unrelated text", () => {
+    expect(normalizeCardBadge("Limited time deal")).toBeNull();
+    expect(normalizeCardBadge("Save $20.02 with coupon")).toBeNull();
+    expect(normalizeCardBadge("Nugget Ice Maker countertop appliance")).toBeNull();
+    expect(normalizeCardBadge("")).toBeNull();
   });
 });

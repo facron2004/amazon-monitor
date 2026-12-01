@@ -1,5 +1,5 @@
 import type { ProductPriceHistory } from "@amazon-monitor/shared";
-import { chartPalette } from "./chartTheme";
+import { chartPalette, chartSurface } from "./chartTheme";
 
 export interface ProductPriceTimelinePoint {
   date: string;
@@ -9,6 +9,33 @@ export interface ProductPriceTimelinePoint {
   reviewCountChange: number | null;
   promoLabel: string | null;
 }
+
+export type PriceHistoryWindowKey = "7d" | "30d" | "90d" | "all";
+
+export interface PriceHistoryWindowOption {
+  label: string;
+  value: PriceHistoryWindowKey;
+}
+
+export const PRICE_HISTORY_WINDOW_OPTIONS: PriceHistoryWindowOption[] = [
+  { label: "近 7 天", value: "7d" },
+  { label: "近 30 天", value: "30d" },
+  { label: "近 90 天", value: "90d" },
+  { label: "全部", value: "all" }
+];
+
+export const DEFAULT_PRICE_HISTORY_WINDOW: PriceHistoryWindowKey = "30d";
+
+/** Keeps the chart readable when the "全部" window carries a long history. */
+export const MAX_PRICE_TIMELINE_CHART_POINTS = 180;
+
+const WINDOW_DAYS: Record<Exclude<PriceHistoryWindowKey, "all">, number> = {
+  "7d": 7,
+  "30d": 30,
+  "90d": 90
+};
+
+const DAY_MS = 86_400_000;
 
 export interface ProductPriceTimelineSummary {
   latestDate: string;
@@ -38,6 +65,24 @@ export function getProductPriceTimelinePoints(rows: ProductPriceHistory[]): Prod
     }));
 }
 
+/**
+ * Narrows raw price rows to the selected time span. The span is anchored on the
+ * latest collection day found in the data rather than on today, so a category
+ * whose last crawl is a few days old still gets a window that contains points.
+ */
+export function filterPriceHistoryWindow(
+  rows: ProductPriceHistory[],
+  windowKey: PriceHistoryWindowKey
+): ProductPriceHistory[] {
+  const sortedRows = rows
+    .filter((row) => row.snapshotDate.length > 0)
+    .sort((left, right) => left.snapshotDate.localeCompare(right.snapshotDate));
+  const latestDate = sortedRows.at(-1)?.snapshotDate;
+  if (windowKey === "all" || !latestDate) return sortedRows;
+  const cutoffDate = shiftIsoDate(latestDate, -(WINDOW_DAYS[windowKey] - 1));
+  return sortedRows.filter((row) => row.snapshotDate >= cutoffDate);
+}
+
 export function getProductPriceTimelineSummary(rows: ProductPriceHistory[]): ProductPriceTimelineSummary | null {
   const points = getProductPriceTimelinePoints(rows);
   const latest = points.at(-1);
@@ -62,7 +107,7 @@ export function getProductPriceTimelineSummary(rows: ProductPriceHistory[]): Pro
 }
 
 export function buildProductPriceTimelineChartOption(rows: ProductPriceHistory[]): unknown {
-  const points = getProductPriceTimelinePoints(rows).slice(-30);
+  const points = getProductPriceTimelinePoints(rows).slice(-MAX_PRICE_TIMELINE_CHART_POINTS);
   const dateLabels = points.map((point) => point.date.slice(5));
   const promoMarkers = points
     .map((point, index) => ({ point, index }))
@@ -71,13 +116,16 @@ export function buildProductPriceTimelineChartOption(rows: ProductPriceHistory[]
       name: point.promoLabel,
       coord: [dateLabels[index], point.effectivePrice],
       value: point.promoLabel,
-      symbolSize: 44,
-      itemStyle: { color: chartPalette.orange },
-      label: {
-        color: chartPalette.amberDeep,
-        formatter: "Promo",
-        fontSize: 10
-      }
+      // A wide span can hold a promo on most days, so the marker stays a small
+      // dot on the price line instead of a labelled bubble that would overlap.
+      symbol: "circle",
+      symbolSize: 9,
+      itemStyle: {
+        color: chartPalette.orange,
+        borderColor: chartSurface.white,
+        borderWidth: 1
+      },
+      label: { show: false }
     }));
 
   return {
@@ -165,6 +213,12 @@ function lowest(values: Array<number | null>): number | null {
 
 function roundCurrency(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+function shiftIsoDate(date: string, days: number): string {
+  const parsed = Date.parse(`${date}T00:00:00Z`);
+  if (!Number.isFinite(parsed)) return date;
+  return new Date(parsed + days * DAY_MS).toISOString().slice(0, 10);
 }
 
 function priceTone(delta: number | null): ProductPriceTimelineSummary["tone"] {

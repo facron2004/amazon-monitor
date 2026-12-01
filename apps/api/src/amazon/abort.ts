@@ -1,7 +1,15 @@
 export interface AbortableCollectOptions {
   signal?: AbortSignal;
+  /** Receives the phase split of the finished job (list vs detail work). */
+  onPhaseStats?: (stats: import("./types.js").CollectionPhaseStats) => void;
   /** Revisit product detail pages even when this worker already cached them for the date. */
   forceRefresh?: boolean;
+  /**
+   * Epoch ms after which the collector stops starting new crawl work and
+   * returns what it has. Stays `undefined` for CLI runs that have no worker
+   * deadline. See `amazon/deadline.ts`.
+   */
+  deadlineAt?: number;
 }
 
 export function throwIfAborted(signal?: AbortSignal): void {

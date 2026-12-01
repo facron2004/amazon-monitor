@@ -292,6 +292,67 @@ describe("evaluateDueInsightEventReviews", () => {
     store.upsertInsightEvent(rankStillDown);
     expect(evaluateDueInsightEventReviews(store, "2026-06-22")[0]).toMatchObject({ reviewResult: "CONFIRMED" });
   });
+  it("reviews merchandising events against the current detail-page evidence", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      initSchema(db);
+      const store = createStore(db);
+      const category = store.createCategoryMonitor({
+        name: "Ice Makers",
+        marketplace: "amazon.com",
+        categoryUrl: "https://www.amazon.com/Best-Sellers-Ice-Makers/zgbs",
+        crawlTopN: 2
+      });
+      const date = "2026-07-02";
+      store.insertCategorySnapshots(decorateBestsellerSnapshots({
+        categoryId: category.id,
+        categoryName: category.name,
+        marketplace: category.marketplace,
+        snapshotDate: date,
+        products: [
+          { ...product(1, "B0CONTINUE", "Continuing Ice Maker", "Acme", 100, null, null, 300), cardBadge: "Amazon's Choice", ratingDistribution: { fiveStar: 70, fourStar: 20, threeStar: 6, twoStar: 2, oneStar: 2 }, boughtInPastMonth: 5000, detailCollectedAt: "2026-07-02T10:00:00.000Z" },
+          { ...product(2, "B0REVERTED", "Reverted Ice Maker", "Acme", 100, null, null, 300), cardBadge: null, ratingDistribution: { fiveStar: 90, fourStar: 6, threeStar: 2, twoStar: 1, oneStar: 1 }, boughtInPastMonth: 1000, detailCollectedAt: "2026-07-02T10:00:00.000Z" },
+          { ...product(3, "B0ASSETUP", "Asset Upgrade Ice Maker", "Acme", 100, null, null, 300), hasAplusContent: true, hasVideo: false, hasBrandStory: false, detailCollectedAt: "2026-07-02T10:00:00.000Z" },
+          { ...product(4, "B0ASSETOFF", "Assets Gone Ice Maker", "Acme", 100, null, null, 300), hasAplusContent: false, hasVideo: false, hasBrandStory: false, detailCollectedAt: "2026-07-02T10:00:00.000Z" }
+        ]
+      }));
+      const base = sampleRouteLikeEvent();
+      const add = (asin: string, eventType: InsightEventInput["eventType"], evidence: InsightEventInput["evidence"]) =>
+        store.upsertInsightEvent({
+          ...base,
+          id: `${date}|cat:${category.id}|${asin}|${eventType}`,
+          eventDate: "2026-07-01",
+          asin,
+          categoryId: category.id,
+          eventType,
+          reviewDueDate: "2026-07-01",
+          evidence: { ...base.evidence, ...evidence }
+        });
+      add("B0CONTINUE", "BADGE_CHANGED", { badgeBefore: null, badgeAfter: "Amazon's Choice" });
+      add("B0REVERTED", "BADGE_CHANGED", { badgeBefore: null, badgeAfter: "Amazon's Choice" });
+      add("B0CONTINUE", "RATING_STRUCTURE_SHIFT", { fiveStarShareBefore: 90, fiveStarShareAfter: 70 });
+      add("B0REVERTED", "RATING_STRUCTURE_SHIFT", { fiveStarShareBefore: 90, fiveStarShareAfter: 70 });
+      add("B0CONTINUE", "PURCHASE_SURGE", { boughtInPastMonthBefore: 1000, boughtInPastMonthAfter: 5000 });
+      add("B0REVERTED", "PURCHASE_SURGE", { boughtInPastMonthBefore: 1000, boughtInPastMonthAfter: 5000 });
+      add("B0ASSETUP", "LISTING_ASSET_UPGRADE", {});
+      add("B0ASSETOFF", "LISTING_ASSET_UPGRADE", {});
+
+      const reviewed = new Map(
+        evaluateDueInsightEventReviews(store, date).map((event) => [`${event.asin}:${event.eventType}`, event.reviewResult])
+      );
+
+      expect(reviewed.get("B0CONTINUE:BADGE_CHANGED")).toBe("CONTINUING");
+      expect(reviewed.get("B0REVERTED:BADGE_CHANGED")).toBe("REVERTED");
+      expect(reviewed.get("B0CONTINUE:RATING_STRUCTURE_SHIFT")).toBe("CONTINUING");
+      expect(reviewed.get("B0REVERTED:RATING_STRUCTURE_SHIFT")).toBe("REVERTED");
+      expect(reviewed.get("B0CONTINUE:PURCHASE_SURGE")).toBe("CONTINUING");
+      expect(reviewed.get("B0REVERTED:PURCHASE_SURGE")).toBe("REVERTED");
+      expect(reviewed.get("B0ASSETUP:LISTING_ASSET_UPGRADE")).toBe("CONTINUING");
+      expect(reviewed.get("B0ASSETOFF:LISTING_ASSET_UPGRADE")).toBe("REVERTED");
+    } finally {
+      db.close();
+    }
+  });
 });
 
 function sampleRouteLikeEvent(): InsightEventInput {

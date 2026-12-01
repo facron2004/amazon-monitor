@@ -105,9 +105,14 @@ function downloadTemplate(): void {
             <ElFormItem label="站点" required>
               <ElSelect v-model="form.marketplace">
                 <ElOption label="美国" value="US" />
+                <ElOption label="加拿大" value="CA" />
                 <ElOption label="英国" value="UK" />
                 <ElOption label="德国" value="DE" />
+                <ElOption label="法国" value="FR" />
+                <ElOption label="意大利" value="IT" />
+                <ElOption label="西班牙" value="ES" />
                 <ElOption label="日本" value="JP" />
+                <ElOption label="澳大利亚" value="AU" />
               </ElSelect>
             </ElFormItem>
           </div>

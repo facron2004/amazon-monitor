@@ -1,5 +1,21 @@
 import type { IceTypeTag, NullableNumber } from "./types-common.js";
 
+/**
+ * Star mix of a product's ratings, as the percentage each star level holds.
+ *
+ * Amazon renders this as the "customer reviews" histogram on the detail page;
+ * it is the only public signal that separates "4.5 stars from 90% five-star"
+ * from "4.5 stars from a bimodal 5/1 split", i.e. whether a rating is organic or
+ * looks manipulated.
+ */
+export interface RatingDistribution {
+  fiveStar: number;
+  fourStar: number;
+  threeStar: number;
+  twoStar: number;
+  oneStar: number;
+}
+
 export interface SerpProductInput {
   asin: string;
   title: string;
@@ -22,6 +38,32 @@ export interface SerpProductInput {
   bsrText?: string | null;
   bestsellerRanks?: ProductRanking[];
   detailCollectedAt?: string | null;
+  /**
+   * Merchandising badge the search card carries — `Amazon's Choice`,
+   * `Overall Pick`, `Best Seller`, `New Release`. Null when the card shows none.
+   */
+  cardBadge?: string | null;
+  /**
+   * Amazon's social proof line ("1K+ bought in past month") normalised to the
+   * bucket's lower bound, so 1K becomes 1000. Null when the card has no line.
+   */
+  boughtInPastMonth?: NullableNumber;
+  /** Buy-box seller / shipper line, e.g. "Sold by Acme and Fulfilled by Amazon." */
+  sellerText?: string | null;
+  /** Availability banner text, e.g. "In Stock" or "Only 3 left in stock". */
+  availabilityText?: string | null;
+  /** Star mix of the ratings histogram (percent per level), when the page shows it. */
+  ratingDistribution?: RatingDistribution | null;
+  /**
+   * Listing-asset flags read from the product detail page: A+ module, product
+   * video, and a brand-story module. `false` is a real observation ("the page
+   * was read and has no A+ block"), `null`/undefined means not read.
+   */
+  hasAplusContent?: boolean | null;
+  hasVideo?: boolean | null;
+  hasBrandStory?: boolean | null;
+  /** "Date first available" printed on the detail page, normalised to YYYY-MM-DD. */
+  dateFirstAvailable?: string | null;
 }
 
 export interface SerpSnapshot extends SerpProductInput {
@@ -49,6 +91,47 @@ export interface SerpSnapshot extends SerpProductInput {
   createdAt?: string;
 }
 
+/**
+ * Per-page header captured from a keyword SERP, e.g.
+ * "1-16 of over 10,000 results for "ice maker"".
+ *
+ * The total is the only public market-size figure Amazon prints, and the
+ * per-page count explains how many pages a keyword needs for full coverage.
+ */
+export interface KeywordSerpSummary {
+  id?: number;
+  keywordId: number;
+  keyword: string;
+  marketplace: string;
+  snapshotDate: string;
+  pageNo: number;
+  resultStart: NullableNumber;
+  resultEnd: NullableNumber;
+  resultTotal: NullableNumber;
+  resultsPerPage: NullableNumber;
+  resultText: string | null;
+  createdAt?: string;
+}
+
+/** One date of SERP market size, derived from the per-page result headers. */
+export interface KeywordMarketSizePoint {
+  date: string;
+  /** Total results printed by Amazon for that date. */
+  total: NullableNumber;
+  /** Results per page on that date. */
+  perPage: NullableNumber;
+  /** Number of captured pages for that date. */
+  pages: number;
+}
+
+export interface KeywordMarketSizeResponse {
+  keywordId: number;
+  /** Oldest → newest. */
+  points: KeywordMarketSizePoint[];
+  /** Relative change between the first and last known totals; null when not computable. */
+  changeRate: NullableNumber;
+}
+
 export interface BestSellerProductInput {
   rank: number;
   asin: string;
@@ -67,6 +150,32 @@ export interface BestSellerProductInput {
   dealBadge: string | null;
   bsrRank?: NullableNumber;
   bsrCategory?: string | null;
+  /** Merchandising badge observed on the list card or detail page. */
+  cardBadge?: string | null;
+  /** "x+ bought in past month" social proof normalised to the bucket floor. */
+  boughtInPastMonth?: NullableNumber;
+  /** Buy-box seller / shipper line observed on the detail page. */
+  sellerText?: string | null;
+  /** Availability banner observed on the detail page. */
+  availabilityText?: string | null;
+  /** Star mix of the ratings histogram (percent per level), when the page shows it. */
+  ratingDistribution?: RatingDistribution | null;
+  /**
+   * Listing-asset flags read from the product detail page: A+ module, product
+   * video, and a brand-story module. `false` is a real observation ("the page
+   * was read and has no A+ block"), `null`/undefined means not read.
+   */
+  hasAplusContent?: boolean | null;
+  hasVideo?: boolean | null;
+  hasBrandStory?: boolean | null;
+  /** "Date first available" printed on the detail page, normalised to YYYY-MM-DD. */
+  dateFirstAvailable?: string | null;
+  /**
+   * When the detail page was read for this row. Best-seller list cards do not
+   * carry a badge, so a missing `cardBadge` is only "no badge" when this is set —
+   * otherwise the field was never observed.
+   */
+  detailCollectedAt?: string | null;
 }
 
 export interface BestsellerRankSnapshot extends BestSellerProductInput {

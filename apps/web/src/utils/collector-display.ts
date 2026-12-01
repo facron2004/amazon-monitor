@@ -1,5 +1,6 @@
 import type {
   CategoryMonitor,
+  CollectDurationTrendPoint,
   CollectJob,
   CollectTaskLog,
   CollectionFreshness,
@@ -12,7 +13,8 @@ export const collectorTaskTypeLabels: Record<CollectJob["taskType"], string> = {
   keyword: "关键词",
   category: "类目榜单",
   data_source_sync: "数据源同步",
-  review_voc: "Review VOC"
+  review_voc: "Review VOC",
+  competitor_voc: "竞品评论"
 };
 
 export const collectorJobStatusLabels: Record<CollectJob["status"], string> = {
@@ -107,6 +109,7 @@ export function collectorLogTaskType(log: Pick<CollectTaskLog, "taskType">): Col
   if (log.taskType === "keyword_collect") return "keyword";
   if (log.taskType === "category_collect") return "category";
   if (log.taskType === "review_voc_collect") return "review_voc";
+  if (log.taskType === "competitor_voc_collect") return "competitor_voc";
   if (log.taskType === "data_source_sync") return "data_source_sync";
   return null;
 }
@@ -245,6 +248,7 @@ function logTaskTypeForJob(taskType: CollectJob["taskType"]): string {
   if (taskType === "keyword") return "keyword_collect";
   if (taskType === "category") return "category_collect";
   if (taskType === "review_voc") return "review_voc_collect";
+  if (taskType === "competitor_voc") return "competitor_voc_collect";
   return "data_source_sync";
 }
 
@@ -256,4 +260,60 @@ function logNamesJob(job: CollectJob, log: CollectTaskLog, bareIdentity: string)
 
 function distanceTo(log: CollectTaskLog, startedMs: number): number {
   return Math.abs(new Date(log.startTime).getTime() - startedMs);
+}
+
+/**
+ * One-line summary of the measured collection phase times, e.g.
+ * `近 3 天 · 12 次任务 · 平均列表 1.3 秒 / 详情 22.4 秒`.
+ * Days without timings are ignored; null when nothing was measured.
+ */
+export function collectorTrendSummary(
+  points: CollectDurationTrendPoint[]
+): { label: string; title: string } | null {
+  const jobs = points.reduce((sum, point) => sum + point.jobCount, 0);
+  const listValues = points
+    .map((point) => point.avgListMs)
+    .filter((value): value is number => typeof value === "number");
+  const detailValues = points
+    .map((point) => point.avgDetailMs)
+    .filter((value): value is number => typeof value === "number");
+  if (jobs === 0 || listValues.length === 0 || detailValues.length === 0) {
+    return null;
+  }
+  const average = (values: number[]) => Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
+  const formatMs = (value: number) => (value < 1_000 ? `${value}ms` : `${(value / 1_000).toFixed(1)} 秒`);
+  return {
+    label: `近 ${points.length} 天 · ${jobs} 次任务 · 平均列表 ${formatMs(average(listValues))} / 详情 ${formatMs(average(detailValues))}`,
+    title: points
+      .map((point) => `${point.date}: ${point.jobCount} 次 · 列表 ${point.avgListMs ?? "-"}ms · 详情 ${point.avgDetailMs ?? "-"}ms`)
+      .join("\n")
+  };
+}
+
+/**
+ * Detail pages dominate the job when they take most of the measured time for
+ * several days in a row. Three consecutive days above 80% is the point where
+ * tuning detail collection (cache, early exits, page limits) is worth more than
+ * anything else. Days without timings are skipped, not treated as zero.
+ */
+export function collectorDetailShareWarning(points: CollectDurationTrendPoint[]): string | null {
+  const measured = points
+    .filter(
+      (point) =>
+        typeof point.avgListMs === "number" &&
+        typeof point.avgDetailMs === "number" &&
+        (point.avgListMs as number) + (point.avgDetailMs as number) > 0
+    )
+    .slice(-3);
+  if (measured.length < 3) {
+    return null;
+  }
+  const shares = measured.map(
+    (point) => (point.avgDetailMs as number) / ((point.avgListMs as number) + (point.avgDetailMs as number))
+  );
+  if (shares.some((share) => share <= 0.8)) {
+    return null;
+  }
+  const latest = Math.round(shares[shares.length - 1] * 100);
+  return `连续 ${measured.length} 天详情页耗时占比 >80%（最近 ${latest}%），建议优先优化详情采集`;
 }

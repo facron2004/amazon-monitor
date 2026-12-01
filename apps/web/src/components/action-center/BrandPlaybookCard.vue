@@ -8,6 +8,7 @@ import {
   getBrandPlaybookTactics,
   type BrandPlaybookTacticTone
 } from "../../utils/actionCenterBrandPlaybook";
+import { formatMoneyForMarketplace } from "../../utils/marketplace-money";
 
 const props = defineProps<{
   profile: BrandPlaybookProfile | null;
@@ -15,7 +16,7 @@ const props = defineProps<{
 }>();
 
 function formatMoney(value: number | null): string {
-  return value === null ? "-" : `$${value.toFixed(2)}`;
+  return formatMoneyForMarketplace(value, props.profile?.marketplace);
 }
 
 function formatNumber(value: number | null): string {

@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import type { OwnedProductListItem } from "@amazon-monitor/shared";
 import { formatMoney } from "../../utils/formatters";
+import { formatMoneyForMarketplace } from "../../utils/marketplace-money";
 
 const props = defineProps<{ products: OwnedProductListItem[] }>();
 
@@ -46,7 +47,7 @@ const averageOpportunity = computed(() => {
     </article>
     <article class="metric">
       <span>当日销售额</span>
-      <strong>{{ formatMoney(totalSales) }}</strong>
+      <strong>{{ formatMoneyForMarketplace(totalSales, products[0]?.marketplace) }}</strong>
     </article>
     <article class="metric review-metric">
       <span>平均机会分</span>

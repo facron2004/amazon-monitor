@@ -357,7 +357,22 @@ function insightFromPriceLow(
 }
 
 function insightFromSignal(context: CategoryInsightContext, signal: CategorySignalLog): InsightEventInput | null {
-  if (signal.signalType !== "new_product_breakout" || !signal.asin) {
+  if (!signal.asin) {
+    return null;
+  }
+  if (signal.signalType === "badge_gained" || signal.signalType === "badge_lost") {
+    return insightFromMerchandisingSignal(context, signal, "BADGE_CHANGED");
+  }
+  if (signal.signalType === "rating_share_up" || signal.signalType === "rating_share_down") {
+    return insightFromMerchandisingSignal(context, signal, "RATING_STRUCTURE_SHIFT");
+  }
+  if (signal.signalType === "purchases_surge") {
+    return insightFromMerchandisingSignal(context, signal, "PURCHASE_SURGE");
+  }
+  if (signal.signalType === "listing_asset_gained") {
+    return insightFromMerchandisingSignal(context, signal, "LISTING_ASSET_UPGRADE");
+  }
+  if (signal.signalType !== "new_product_breakout") {
     return null;
   }
   const snapshot = context.snapshotsByAsin.get(signal.asin) ?? null;
@@ -406,6 +421,91 @@ function insightFromSignal(context: CategoryInsightContext, signal: CategorySign
     brand,
     competitor
   });
+}
+
+/**
+ * Turn a detail-page merchandising signal (badge / rating mix / monthly
+ * purchases) into an action-center event. These signals already passed the
+ * detail-provenance guard in `analyzeCategorySignals`, so the before/after
+ * values come from two real detail reads.
+ */
+function insightFromMerchandisingSignal(
+  context: CategoryInsightContext,
+  signal: CategorySignalLog,
+  eventType: "BADGE_CHANGED" | "RATING_STRUCTURE_SHIFT" | "PURCHASE_SURGE" | "LISTING_ASSET_UPGRADE"
+): InsightEventInput | null {
+  if (!signal.asin) {
+    return null;
+  }
+  const snapshot = context.snapshotsByAsin.get(signal.asin) ?? null;
+  const previous = context.previousSnapshotsByAsin.get(signal.asin) ?? null;
+  const price = context.priceByAsin.get(signal.asin) ?? null;
+  const brand = signal.brand ? context.brandByName.get(signal.brand) ?? null : null;
+  const competitor = context.competitorsByAsin.get(signal.asin) ?? null;
+  const attribution = inferAttribution(buildAttributionInput(context, {
+    currentRank: signal.rank,
+    previousRank: signal.previousRank,
+    priceChangeRate: null,
+    couponBefore: null,
+    couponAfter: snapshot?.couponText ?? null,
+    dealBefore: null,
+    dealAfter: snapshot?.dealBadge ?? null,
+    reviewCount: snapshot?.reviewCount ?? null,
+    reviewCountChange: price?.reviewCountChange ?? null,
+    brand,
+    daysListed: competitor ? daysBetween(competitor.firstSeenDate, context.date) + 1 : null
+  }));
+
+  return buildInsightEvent(context, {
+    eventType,
+    asin: signal.asin,
+    brandName: signal.brand,
+    title: signal.title ?? snapshot?.title ?? null,
+    productUrl: snapshot?.productUrl ?? null,
+    imageUrl: snapshot?.imageUrl ?? null,
+    sourceEventKey: `signal:${signal.signalType}:${signal.asin}`,
+    sourceEventType: signal.signalType,
+    currentRank: signal.rank,
+    previousRank: signal.previousRank,
+    rankChange: rankDelta(signal.previousRank, signal.rank),
+    priceBefore: signal.previousPrice,
+    priceAfter: signal.price,
+    priceChangeRate: priceRate(signal.previousPrice, signal.price),
+    reviewCount: snapshot?.reviewCount ?? null,
+    reviewCountBefore: price?.previousReviewCount ?? null,
+    reviewCountAfter: price?.reviewCount ?? snapshot?.reviewCount ?? null,
+    reviewCountChange: price?.reviewCountChange ?? null,
+    couponBefore: null,
+    couponAfter: snapshot?.couponText ?? null,
+    dealType: snapshot?.dealBadge ?? null,
+    badgeBefore: previous?.cardBadge ?? null,
+    badgeAfter: snapshot?.cardBadge ?? null,
+    fiveStarShareBefore: previous?.ratingDistribution?.fiveStar ?? null,
+    fiveStarShareAfter: snapshot?.ratingDistribution?.fiveStar ?? null,
+    boughtInPastMonthBefore: previous?.boughtInPastMonth ?? null,
+    boughtInPastMonthAfter: snapshot?.boughtInPastMonth ?? null,
+    priceLowWindow: price ? priceLowWindowFor(price) : null,
+    attributionTags: attributionTagsForSource(signal.signalType, attribution.tags),
+    evidenceItems: [...attribution.evidenceItems, signal.content],
+    suggestedAction: suggestedActionForMerchandising(eventType),
+    brand,
+    competitor
+  });
+}
+
+function suggestedActionForMerchandising(
+  eventType: "BADGE_CHANGED" | "RATING_STRUCTURE_SHIFT" | "PURCHASE_SURGE" | "LISTING_ASSET_UPGRADE"
+): string {
+  if (eventType === "BADGE_CHANGED") {
+    return "核对该 ASIN 的 Listing 质量与类目排名，判断推荐位变化是否来自页面改动或竞品让位。";
+  }
+  if (eventType === "RATING_STRUCTURE_SHIFT") {
+    return "检查评分分布与评论增长来源，确认是否为集中差评、补评或变体合并。";
+  }
+  if (eventType === "LISTING_ASSET_UPGRADE") {
+    return "拆解该竞品新增的 A+/视频/品牌故事内容，评估是否需要跟进详情页改版。";
+  }
+  return "检查价格、Coupon/Deal 与广告投放节奏，判断销量热度是否可持续。";
 }
 
 function toSnapshotDiffProduct(snapshot: BestsellerRankSnapshot) {

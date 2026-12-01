@@ -6,8 +6,8 @@ import {
   categoryLabel,
   competitorSourceLabel,
   competitorTierLabel,
+  formatCompactCount,
   formatCount,
-  formatMoney,
   iceTypeLabel,
   imgFallback,
   promoText,
@@ -21,6 +21,8 @@ import {
   normalizeCompetitorWatchLevel
 } from "../utils/competitorWatchState";
 import { useWriteAccess } from "../composables/useWriteAccess";
+import { isNewListing, listingAgeDays } from "../utils/listing-age";
+import { formatMoneyForMarketplace } from "../utils/marketplace-money";
 
 interface Props {
   visibleCompetitors: CompetitorPoolItem[];
@@ -60,6 +62,18 @@ function promoLabel(item: CompetitorPoolItem): string | null {
   return null;
 }
 
+/** Everything the dense product cell cannot fit is at least reachable via the tooltip. */
+function productCellTitle(item: CompetitorPoolItem): string {
+  const parts = [
+    `${item.brand || "未知品牌"} · ${iceTypeLabel(item.iceType)} · ${competitorSourceLabel(item.sourceType)}`
+  ];
+  if (item.cardBadge) parts.push(item.cardBadge);
+  if (item.boughtInPastMonth) parts.push(`近月购 ${formatCompactCount(item.boughtInPastMonth)}+`);
+  const ageDays = listingAgeDays(item.dateFirstAvailable);
+  if (ageDays !== null) parts.push(`上架 ${item.dateFirstAvailable}（${ageDays} 天）`);
+  return parts.join(" · ");
+}
+
 </script>
 
 <template>
@@ -85,7 +99,7 @@ function promoLabel(item: CompetitorPoolItem): string | null {
         >
           <td
             class="product-cell"
-            :title="`${item.brand || '未知品牌'} · ${iceTypeLabel(item.iceType)} · ${competitorSourceLabel(item.sourceType)}`"
+            :title="productCellTitle(item)"
           >
             <div class="product-cell-content">
               <img :src="item.imageUrl" :alt="item.title" loading="lazy" decoding="async" @error="imgFallback" />
@@ -93,6 +107,12 @@ function promoLabel(item: CompetitorPoolItem): string | null {
                 <div class="product-cell-head">
                   <strong>{{ item.asin }}</strong>
                   <span v-if="promoText(item) !== '-'" class="promo-inline competitor-promo" :title="promoText(item)">促销</span>
+                  <span v-else-if="item.cardBadge" class="promo-inline competitor-promo" :title="item.cardBadge">推荐</span>
+                  <span
+                    v-if="isNewListing(item.dateFirstAvailable)"
+                    class="promo-inline competitor-promo"
+                    :title="`上架 ${item.dateFirstAvailable}`"
+                  >新品</span>
                 </div>
                 <span class="product-cell-title">{{ item.title }}</span>
               </div>
@@ -106,7 +126,7 @@ function promoLabel(item: CompetitorPoolItem): string | null {
             {{ item.latestCategoryRank ? `#${item.latestCategoryRank}` : "-" }}
             <small>{{ categoryLabel(item.latestCategoryName) }}</small>
           </td>
-          <td class="price-col">{{ formatMoney(item.latestPrice) }}</td>
+          <td class="price-col">{{ formatMoneyForMarketplace(item.latestPrice, item.marketplace) }}</td>
           <td class="rating-col">
             <span class="rating-value">{{ formatCount(item.latestReviewCount) }}</span>
             <small>评论</small>

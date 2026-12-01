@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CategoryMonitor, CollectJob, CollectTaskLog, KeywordMonitor, OwnedProductListItem } from "@amazon-monitor/shared";
 import {
+  collectorDetailShareWarning,
+  collectorTrendSummary,
   matchCollectorLog,
   reviewVocEvidence,
   reviewVocRetryable,
@@ -89,5 +91,59 @@ describe("review voc collector evidence", () => {
     }))).toBe(true);
     expect(reviewVocRetryable(job({ status: "completed", errorMessage: null, retryCount: 0 }))).toBeNull();
     expect(reviewVocRetryable(job({ errorMessage: "Review page not found", retryCount: 1 }))).toBe(true);
+  });
+});
+
+describe("collectorTrendSummary", () => {
+  it("averages the measured days and ignores unmeasured ones", () => {
+    const summary = collectorTrendSummary([
+      { date: "2026-12-01", jobCount: 2, avgListMs: 1_200, avgDetailMs: 20_000 },
+      { date: "2026-12-02", jobCount: 2, avgListMs: 1_600, avgDetailMs: 24_000 },
+      { date: "2026-12-03", jobCount: 1, avgListMs: null, avgDetailMs: null }
+    ]);
+    expect(summary?.label).toBe("近 3 天 · 5 次任务 · 平均列表 1.4 秒 / 详情 22.0 秒");
+    expect(summary?.title).toContain("2026-12-01: 2 次");
+  });
+
+  it("returns null when nothing was measured", () => {
+    expect(collectorTrendSummary([])).toBeNull();
+    expect(collectorTrendSummary([{ date: "2026-12-01", jobCount: 1, avgListMs: null, avgDetailMs: null }])).toBeNull();
+  });
+});
+
+describe("collectorDetailShareWarning", () => {
+  const point = (date: string, listMs: number | null, detailMs: number | null) => ({
+    date,
+    jobCount: 1,
+    avgListMs: listMs,
+    avgDetailMs: detailMs
+  });
+
+  it("warns when the last three measured days are dominated by detail pages", () => {
+    expect(
+      collectorDetailShareWarning([
+        point("2026-12-01", 1_000, 20_000),
+        point("2026-12-02", 1_200, 21_000),
+        point("2026-12-03", 1_100, 22_000)
+      ])
+    ).toBe("连续 3 天详情页耗时占比 >80%（最近 95%），建议优先优化详情采集");
+  });
+
+  it("stays quiet with fewer than three days, a low share, or mixed shares", () => {
+    expect(collectorDetailShareWarning([point("2026-12-01", 1_000, 20_000)])).toBeNull();
+    expect(
+      collectorDetailShareWarning([
+        point("2026-12-01", 10_000, 10_000),
+        point("2026-12-02", 10_000, 10_000),
+        point("2026-12-03", 10_000, 10_000)
+      ])
+    ).toBeNull();
+    expect(
+      collectorDetailShareWarning([
+        point("2026-12-01", 1_000, 20_000),
+        point("2026-12-02", 20_000, 1_000),
+        point("2026-12-03", 1_000, 20_000)
+      ])
+    ).toBeNull();
   });
 });

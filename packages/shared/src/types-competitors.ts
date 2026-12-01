@@ -5,6 +5,7 @@ import type {
   BsrSourceType,
   ProductRanking,
   ProductSyncStatus,
+  RatingDistribution,
 } from "./types-products.js";
 import type {
   CategorySignalLog,
@@ -77,6 +78,22 @@ export interface CompetitorPoolItem {
   latestProductUrl: string;
   couponText: string | null;
   dealBadge: string | null;
+  /** Latest merchandising badge seen for this ASIN (Amazon's Choice / Overall Pick / Best Seller). */
+  cardBadge?: string | null;
+  /** Latest "x+ bought in past month" social proof, normalised to the bucket floor. */
+  boughtInPastMonth?: NullableNumber;
+  /** Latest buy-box seller / shipper line seen for this ASIN. */
+  sellerText?: string | null;
+  /** Latest availability banner seen for this ASIN. */
+  availabilityText?: string | null;
+  /** Latest ratings histogram seen for this ASIN. */
+  ratingDistribution?: RatingDistribution | null;
+  /** Latest listing-asset flags seen for this ASIN (A+ / video / brand story). */
+  hasAplusContent?: boolean | null;
+  hasVideo?: boolean | null;
+  hasBrandStory?: boolean | null;
+  /** "Date first available" printed on the detail page, normalised to YYYY-MM-DD. */
+  dateFirstAvailable?: string | null;
   latestBsrRank: NullableNumber;
   latestBsrCategory: string | null;
   latestBsrText: string | null;

@@ -31,8 +31,9 @@ export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightSto
         `INSERT INTO amazon_brand_matrix_snapshot
          (category_id, category_name, marketplace, snapshot_date, brand, product_count_top100, product_count_top50,
           product_count_top20, best_rank, average_rank, new_entry_count, dropped_count, rank_up_count,
-          rank_down_count, price_down_count, coupon_count, deal_count, top_asins_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          rank_down_count, price_down_count, coupon_count, deal_count, badge_count, bought_in_past_month_total,
+          five_star_share_avg, top_asins_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       withTransaction(db, () => {
         db.prepare("DELETE FROM amazon_brand_matrix_snapshot WHERE category_id = ? AND snapshot_date = ?").run(categoryId, date);
@@ -55,6 +56,9 @@ export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightSto
             item.priceDownCount,
             item.couponCount,
             item.dealCount,
+            item.badgeCount ?? 0,
+            item.boughtInPastMonthTotal ?? 0,
+            item.fiveStarShareAvg ?? null,
             JSON.stringify(item.topAsins)
           );
         }

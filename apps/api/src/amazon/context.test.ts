@@ -6,11 +6,12 @@ vi.mock("./browser.js", () => ({
 
 import type { Browser, BrowserContext } from "playwright";
 import { setDeliveryZipCode } from "./browser.js";
-import { createAmazonContext, hasVerifiedDeliveryZip } from "./context.js";
+import { createAmazonContext, deliveryZipTarget, hasVerifiedDeliveryZip, marketplaceCurrency, resetDeliveryZipCooldown } from "./context.js";
 
 describe("amazon context", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetDeliveryZipCooldown();
   });
 
   it("creates a browser context with shared defaults and applies the delivery zip code", async () => {
@@ -31,7 +32,9 @@ describe("amazon context", () => {
     });
 
     expect(result).toBe(context);
-    expect(hasVerifiedDeliveryZip(result)).toBe(true);
+    expect(hasVerifiedDeliveryZip(result, deliveryZipTarget("www.amazon.com", "97201"))).toBe(true);
+    expect(hasVerifiedDeliveryZip(result, deliveryZipTarget("amazon.com", "30301"))).toBe(false);
+    expect(hasVerifiedDeliveryZip(result, deliveryZipTarget("amazon.ca", "97201"))).toBe(false);
     expect(browser.newContext).toHaveBeenCalledWith(
       expect.objectContaining({
         locale: "en-US",
@@ -50,7 +53,12 @@ describe("amazon context", () => {
     ["US", "www.amazon.com", "America/New_York"],
     ["UK", "www.amazon.co.uk", "Europe/London"],
     ["DE", "www.amazon.de", "Europe/Berlin"],
-    ["JP", "www.amazon.co.jp", "Asia/Tokyo"]
+    ["JP", "www.amazon.co.jp", "Asia/Tokyo"],
+    ["CA", "www.amazon.ca", "America/Toronto"],
+    ["AU", "www.amazon.com.au", "Australia/Sydney"],
+    ["FR", "www.amazon.fr", "Europe/Paris"],
+    ["IT", "www.amazon.it", "Europe/Rome"],
+    ["ES", "www.amazon.es", "Europe/Madrid"]
   ])("resolves timezone %s (%s) to %s", async (_label, host, expectedTz) => {
     const zipPage = { close: vi.fn(async () => undefined) };
     const context = { newPage: vi.fn(async () => zipPage) } as unknown as BrowserContext;
@@ -85,9 +93,66 @@ describe("amazon context", () => {
     });
 
     expect(result).toBe(context);
-    expect(hasVerifiedDeliveryZip(result)).toBe(false);
-    expect(warning).toHaveBeenCalledWith(expect.stringContaining("Failed to set delivery zip code"));
+    expect(hasVerifiedDeliveryZip(result, deliveryZipTarget("amazon.com"))).toBe(false);
+    // The warning must name the consequence (wrong market) and stay one line.
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining("was NOT applied"));
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining("zip failed"));
     expect(zipPage.close).toHaveBeenCalledTimes(1);
     warning.mockRestore();
+  });
+
+  it("skips repeated delivery-ZIP attempts while the failure cooldown is active", async () => {
+    vi.stubEnv("AMAZON_ZIP_COOLDOWN_MS", "60000");
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const makeBrowser = () => {
+      const zipPage = { close: vi.fn(async () => undefined) };
+      const context = { newPage: vi.fn(async () => zipPage) } as unknown as BrowserContext;
+      return { newPage: vi.fn(() => zipPage), browser: { newContext: vi.fn(async () => context) } as unknown as Browser };
+    };
+    vi.mocked(setDeliveryZipCode).mockRejectedValue(new Error("editor did not open"));
+    const first = makeBrowser();
+    const second = makeBrowser();
+
+    await createAmazonContext(first.browser, { locale: "de-DE", acceptLanguage: "de-DE", marketplace: "amazon.de" });
+    await createAmazonContext(second.browser, { locale: "de-DE", acceptLanguage: "de-DE", marketplace: "amazon.de" });
+
+    // Second job does not pay the (up to 25s) setup cost again.
+    expect(setDeliveryZipCode).toHaveBeenCalledTimes(1);
+    expect(second.newPage).not.toHaveBeenCalled();
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining("skipped: recent attempt failed"));
+    warning.mockRestore();
+  });
+
+  it("retries another site immediately and retries everything when the cooldown is disabled", async () => {
+    vi.stubEnv("AMAZON_ZIP_COOLDOWN_MS", "60000");
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const makeBrowser = () => {
+      const zipPage = { close: vi.fn(async () => undefined) };
+      const context = { newPage: vi.fn(async () => zipPage) } as unknown as BrowserContext;
+      return { browser: { newContext: vi.fn(async () => context) } as unknown as Browser };
+    };
+    vi.mocked(setDeliveryZipCode).mockRejectedValue(new Error("editor did not open"));
+
+    await createAmazonContext(makeBrowser().browser, { locale: "de-DE", acceptLanguage: "de-DE", marketplace: "amazon.de" });
+    await createAmazonContext(makeBrowser().browser, { locale: "fr-FR", acceptLanguage: "fr-FR", marketplace: "amazon.fr" });
+    expect(setDeliveryZipCode).toHaveBeenCalledTimes(2);
+
+    vi.stubEnv("AMAZON_ZIP_COOLDOWN_MS", "0");
+    resetDeliveryZipCooldown();
+    await createAmazonContext(makeBrowser().browser, { locale: "de-DE", acceptLanguage: "de-DE", marketplace: "amazon.de" });
+    await createAmazonContext(makeBrowser().browser, { locale: "de-DE", acceptLanguage: "de-DE", marketplace: "amazon.de" });
+    expect(setDeliveryZipCode).toHaveBeenCalledTimes(4);
+    warning.mockRestore();
+  });
+
+  it("maps each marketplace to the currency preference cookie", () => {
+    expect(marketplaceCurrency("amazon.com")).toBe("USD");
+    expect(marketplaceCurrency("www.amazon.ca")).toBe("CAD");
+    expect(marketplaceCurrency("AU")).toBe("AUD");
+    expect(marketplaceCurrency("amazon.co.uk")).toBe("GBP");
+    expect(marketplaceCurrency("www.amazon.co.jp")).toBe("JPY");
+    expect(marketplaceCurrency("FR")).toBe("EUR");
+    expect(marketplaceCurrency("www.amazon.es")).toBe("EUR");
+    expect(marketplaceCurrency("not-a-marketplace")).toBeNull();
   });
 });

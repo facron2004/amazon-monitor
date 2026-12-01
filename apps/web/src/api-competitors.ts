@@ -11,6 +11,7 @@ import type {
 import { request } from "./api-base";
 import type {
   CompetitorListQuery,
+  CompetitorReviewSamplesResponse,
   ProductActivityCalendarQuery,
 } from "./api-types";
 
@@ -31,6 +32,14 @@ export const competitorApi = {
       headers: { "Content-Type": "text/csv" },
       body: source,
     }),
+  reviewSamples: (asin: string, options: { limit?: number; offset?: number } = {}) => {
+    const params = new URLSearchParams();
+    params.set("limit", String(options.limit ?? 20));
+    if (options.offset) params.set("offset", String(options.offset));
+    return request<CompetitorReviewSamplesResponse>(
+      `/competitors/${encodeURIComponent(asin)}/reviews?${params.toString()}`
+    );
+  },
   competitors: (payload: CompetitorListQuery = {}) => {
     const params = new URLSearchParams();
     if (payload.keywordId) params.set("keywordId", String(payload.keywordId));

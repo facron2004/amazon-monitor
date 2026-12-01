@@ -34,6 +34,15 @@ CREATE TABLE IF NOT EXISTS amazon_keyword_serp_snapshot (
   bsr_text TEXT,
   bestseller_ranks_json TEXT,
   detail_collected_at TEXT,
+  card_badge TEXT,
+  bought_in_past_month INTEGER,
+  seller_text TEXT,
+  availability_text TEXT,
+  rating_distribution_json TEXT,
+  has_aplus_content INTEGER,
+  has_video INTEGER,
+  has_brand_story INTEGER,
+  date_first_available TEXT,
   data_source TEXT NOT NULL DEFAULT 'manual',
   last_synced_at TEXT,
   sync_status TEXT NOT NULL DEFAULT 'manual',
@@ -51,6 +60,24 @@ CREATE INDEX IF NOT EXISTS idx_keyword_link_lookup ON amazon_keyword_serp_snapsh
 CREATE INDEX IF NOT EXISTS idx_keyword_serp_date ON amazon_keyword_serp_snapshot(snapshot_date);
 CREATE INDEX IF NOT EXISTS idx_keyword_serp_synced_at ON amazon_keyword_serp_snapshot(last_synced_at);
 CREATE INDEX IF NOT EXISTS idx_keyword_serp_created_at ON amazon_keyword_serp_snapshot(created_at);
+
+CREATE TABLE IF NOT EXISTS amazon_keyword_serp_summary (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  keyword_id INTEGER NOT NULL,
+  keyword TEXT NOT NULL,
+  marketplace TEXT NOT NULL,
+  snapshot_date TEXT NOT NULL,
+  page_no INTEGER NOT NULL,
+  result_start INTEGER,
+  result_end INTEGER,
+  result_total INTEGER,
+  results_per_page INTEGER,
+  result_text TEXT,
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(keyword_id, snapshot_date, page_no)
+);
+CREATE INDEX IF NOT EXISTS idx_keyword_summary_keyword_date ON amazon_keyword_serp_summary(keyword_id, snapshot_date);
+CREATE INDEX IF NOT EXISTS idx_keyword_summary_date ON amazon_keyword_serp_summary(snapshot_date);
 
 CREATE TABLE IF NOT EXISTS amazon_competitor_pool (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -76,6 +103,15 @@ CREATE TABLE IF NOT EXISTS amazon_competitor_pool (
   latest_bsr_category TEXT,
   latest_bsr_text TEXT,
   latest_bestseller_ranks_json TEXT,
+  card_badge TEXT,
+  bought_in_past_month INTEGER,
+  seller_text TEXT,
+  availability_text TEXT,
+  rating_distribution_json TEXT,
+  has_aplus_content INTEGER,
+  has_video INTEGER,
+  has_brand_story INTEGER,
+  date_first_available TEXT,
   source_type TEXT DEFAULT 'keyword',
   first_seen_source TEXT,
   latest_category_name TEXT,

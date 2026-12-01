@@ -44,7 +44,13 @@ const filteredTabs = computed(() => {
 
 onMounted(() => {
   emit("poll-worker-status");
-  pollingTimer.value = window.setInterval(() => emit("poll-worker-status"), 5000);
+  // 5s polling is only useful when someone is actually looking at the tab; a
+  // backgrounded window used to keep issuing ~720 requests an hour, each one
+  // landing on the API's single synchronous SQLite connection.
+  pollingTimer.value = window.setInterval(() => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    emit("poll-worker-status");
+  }, 5000);
   window.addEventListener("keydown", handleCommandShortcut);
 });
 

@@ -26,8 +26,7 @@ describe("setDeliveryZipCode", () => {
 
     expect(firstTrigger.click).toHaveBeenCalledTimes(1);
     expect(secondTrigger.click).toHaveBeenCalledTimes(1);
-    expect(page.define("#GLUXZipUpdateInput").fill).toHaveBeenNthCalledWith(1, "");
-    expect(page.define("#GLUXZipUpdateInput").fill).toHaveBeenNthCalledWith(2, "10001");
+    expect(filledValues(page.define("#GLUXZipUpdateInput"))).toEqual(["", "10001"]);
   });
 
   it("uses the select-location fallback when the editor requires an extra step", async () => {
@@ -58,7 +57,33 @@ describe("setDeliveryZipCode", () => {
 
     expect(trigger.click).toHaveBeenCalledTimes(1);
     expect(selectLocation.click).toHaveBeenCalledTimes(1);
-    expect(page.define("#GLUXZipUpdateInput").fill).toHaveBeenNthCalledWith(2, "30301");
+    expect(filledValues(page.define("#GLUXZipUpdateInput"))).toEqual(["", "30301"]);
+  });
+
+  it("types the ZIP without a pointer click so a modal overlay cannot block it", async () => {
+    const page = createMockPage();
+    const zipInput = page.define("#GLUXZipUpdateInput", { visible: true });
+    page.define("input[data-action-type=SELECT_LOCATION]", { visible: false });
+    page.define("#nav-global-location-popover-link", { visible: true });
+    page.define('#GLUXZipUpdate input[type="submit"]', {
+      visible: true,
+      onClick: () => applyZip(page, "10001")
+    });
+    // Amazon's locale/redirect dialog covers the widget and swallows pointer events.
+    const overlay = page.define("#redir-modal", { visible: true });
+    page.define("#nav-global-location-popover-link, #glow-ingress-block, #nav-global-location-slot", {
+      visible: true,
+      text: "Deliver to"
+    });
+    page.define("body", { visible: true, text: "Amazon home page" });
+
+    await setDeliveryZipCode(page as unknown as Page, "amazon.com", "10001");
+
+    // No pointer interaction with the input at all: `fill` focuses it directly.
+    expect(zipInput.click).not.toHaveBeenCalled();
+    expect(filledValues(zipInput)).toEqual(["", "10001"]);
+    // The overlay is still dismissed so later clicks on the page are not intercepted.
+    expect(overlay.click).toHaveBeenCalled();
   });
 
   it("uses visible alternate ZIP controls without waiting on missing selectors", async () => {
@@ -77,11 +102,16 @@ describe("setDeliveryZipCode", () => {
 
     expect(primaryInput.waitFor).not.toHaveBeenCalled();
     expect(primaryApply.waitFor).not.toHaveBeenCalled();
-    expect(alternateInput.fill).toHaveBeenLastCalledWith("10001");
+    expect(filledValues(alternateInput)).toEqual(["", "10001"]);
     expect(laterInput.fill).not.toHaveBeenCalled();
     expect(alternateApply.click).toHaveBeenCalledOnce();
   });
 });
+
+/** Values passed to `fill`, ignoring the per-call options object. */
+function filledValues(locator: MockLocator): string[] {
+  return (locator.fill.mock.calls as unknown[][]).map(([value]) => String(value));
+}
 
 function createMockPage(): MockPage {
   return new MockPage();

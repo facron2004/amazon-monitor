@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AsinWatchLevel, AsinWatchState, CompetitorFolder, CompetitorPoolItem, ProductActivityCalendar } from "@amazon-monitor/shared";
-import type { CompetitorSourceFilter, CompetitorTierFilter } from "../constants/competitors";
+import type { CompetitorSortMode, CompetitorSourceFilter, CompetitorTierFilter } from "../constants/competitors";
 import type { CompetitorInsightSuggestion, CompetitorKpi } from "../utils/competitor-pool";
 import CompetitorActivityCalendarPanel from "./CompetitorActivityCalendarPanel.vue";
 import CompetitorAddButton from "./CompetitorAddButton.vue";
@@ -18,6 +18,7 @@ interface Props {
   competitorQuery: string;
   competitorSourceFilter: CompetitorSourceFilter;
   competitorTierFilter: CompetitorTierFilter;
+  competitorSort: CompetitorSortMode;
   watchStates: AsinWatchState[];
   watchStateUpdatingAsin: string | null;
   selectedCompetitorKeywordId: number | null;
@@ -31,6 +32,7 @@ interface Emits {
   (e: "update:competitor-query", value: string): void;
   (e: "update:competitor-source-filter", value: CompetitorSourceFilter): void;
   (e: "update:competitor-tier-filter", value: CompetitorTierFilter): void;
+  (e: "update:competitor-sort", value: CompetitorSortMode): void;
   (e: "select-competitor-folder", keywordId: number | null): void;
   (e: "open-competitor-drawer", item: CompetitorPoolItem): void;
   (e: "close-competitor-drawer"): void;
@@ -66,6 +68,7 @@ const { canWrite: canManageCompetitors } = useWriteAccess("manage_competitors");
           :competitor-query="competitorQuery"
           :competitor-source-filter="competitorSourceFilter"
           :competitor-tier-filter="competitorTierFilter"
+          :competitor-sort="competitorSort"
           :watch-states="watchStates"
           :watch-state-updating-asin="watchStateUpdatingAsin"
           :selected-competitor-keyword-id="selectedCompetitorKeywordId"
@@ -73,6 +76,7 @@ const { canWrite: canManageCompetitors } = useWriteAccess("manage_competitors");
           @update:competitor-query="emit('update:competitor-query', $event)"
           @update:competitor-source-filter="emit('update:competitor-source-filter', $event)"
           @update:competitor-tier-filter="emit('update:competitor-tier-filter', $event)"
+          @update:competitor-sort="emit('update:competitor-sort', $event)"
           @select-competitor-folder="emit('select-competitor-folder', $event)"
           @open-competitor-drawer="emit('open-competitor-drawer', $event)"
           @toggle-key-competitor="emit('toggle-key-competitor', $event)"

@@ -1,0 +1,131 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Browser } from "playwright";
+import { createBrowserPool } from "./browser-lease.js";
+
+function fakeBrowser(connected = true) {
+  let online = connected;
+  return {
+    isConnected: () => online,
+    setConnected: (value: boolean) => {
+      online = value;
+    },
+    close: vi.fn(async () => undefined)
+  } as unknown as Browser & { setConnected(value: boolean): void };
+}
+
+function createPool(overrides: Partial<Parameters<typeof createBrowserPool>[0]> = {}) {
+  const launched: Browser[] = [];
+  const closed: Browser[] = [];
+  let reuse = true;
+  const pool = createBrowserPool({
+    launch: async () => {
+      const browser = fakeBrowser();
+      launched.push(browser);
+      return browser;
+    },
+    close: (browser) => {
+      closed.push(browser);
+    },
+    reuseEnabled: () => reuse,
+    idleMs: () => 60_000,
+    ...overrides
+  });
+  return {
+    pool,
+    launched,
+    closed,
+    setReuse: (value: boolean) => {
+      reuse = value;
+    }
+  };
+}
+
+describe("browser pool", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("keeps one browser warm across sequential jobs", async () => {
+    const { pool, launched, closed } = createPool();
+
+    const first = await pool.acquire();
+    first.release();
+    const second = await pool.acquire();
+    second.release();
+
+    expect(launched).toHaveLength(1);
+    expect(second.browser).toBe(first.browser);
+    expect(closed).toHaveLength(0);
+  });
+
+  it("closes the warm browser after the idle window", async () => {
+    const { pool, launched, closed } = createPool();
+
+    const lease = await pool.acquire();
+    lease.release();
+    expect(closed).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(60_001);
+
+    expect(closed).toEqual([launched[0]]);
+    // The next job launches a fresh browser.
+    const next = await pool.acquire();
+    expect(launched).toHaveLength(2);
+    next.release();
+  });
+
+  it("does not close a browser that another job still holds", async () => {
+    const { pool, closed } = createPool();
+
+    const first = await pool.acquire();
+    const second = await pool.acquire();
+    first.release();
+    await vi.advanceTimersByTimeAsync(60_001);
+    expect(closed).toHaveLength(0);
+
+    second.release();
+    await vi.advanceTimersByTimeAsync(60_001);
+    expect(closed).toHaveLength(1);
+  });
+
+  it("launches per job when reuse is disabled", async () => {
+    const { pool, launched, closed, setReuse } = createPool();
+    setReuse(false);
+
+    const first = await pool.acquire();
+    first.release();
+    const second = await pool.acquire();
+    second.release();
+
+    expect(launched).toHaveLength(2);
+    expect(closed).toHaveLength(2);
+  });
+
+  it("replaces a warm browser that crashed", async () => {
+    const { pool, launched } = createPool();
+
+    const first = await pool.acquire();
+    (first.browser as unknown as { setConnected(value: boolean): void }).setConnected(false);
+    first.release();
+
+    const second = await pool.acquire();
+    expect(launched).toHaveLength(2);
+    expect(second.browser).not.toBe(first.browser);
+    second.release();
+  });
+
+  it("forgets a browser closed elsewhere", async () => {
+    const { pool, launched, closed } = createPool();
+
+    const lease = await pool.acquire();
+    pool.forget(lease.browser);
+    lease.release();
+    await vi.advanceTimersByTimeAsync(60_001);
+
+    // The pool no longer owns it, so releasing does not schedule another close.
+    expect(closed).toEqual([launched[0]]);
+  });
+});

@@ -358,6 +358,40 @@ describe("competitor routes", () => {
     });
     expect(response.body.days[0].categoryRanks[0].reviewCount).toBe(120);
   });
+  it("serves collected competitor review samples newest-first with paging", async () => {
+    const { api, db, store, orgId } = await setupAuthenticatedApi("product_researcher");
+    try {
+      store.createManualCompetitor(
+        { asin: "B0REVIEW01", marketplace: "amazon.com", title: "Review Target", brand: "Acme" },
+        orgId
+      );
+      store.replaceCompetitorReviewSamples({
+        orgId,
+        marketplace: "amazon.com",
+        asin: "B0REVIEW01",
+        snapshotDate: "2026-12-01",
+        samples: [
+          { reviewDate: "2026-11-26", rating: 5, title: "Great", body: "Works well", verifiedPurchase: true },
+          { reviewDate: "2026-11-28", rating: 2, title: "Leaks", body: "Leaks after a week", verifiedPurchase: true },
+          { reviewDate: "2026-11-20", rating: 1, title: "Broken", body: "Arrived broken", verifiedPurchase: false }
+        ]
+      });
+
+      const all = await api.get("/api/competitors/B0REVIEW01/reviews").expect(200);
+      expect(all.body).toMatchObject({ asin: "B0REVIEW01", marketplace: "amazon.com", limit: 20, offset: 0 });
+      expect(all.body.samples.map((sample: { title: string }) => sample.title)).toEqual(["Leaks", "Great", "Broken"]);
+
+      const paged = await api.get("/api/competitors/B0REVIEW01/reviews?limit=1&offset=1").expect(200);
+      expect(paged.body.samples).toHaveLength(1);
+      expect(paged.body.samples[0].title).toBe("Great");
+
+      await api.get("/api/competitors/NOTANASIN/reviews").expect(400);
+      await api.get("/api/competitors/B0UNKNOWN1/reviews").expect(404);
+    } finally {
+      db.close();
+    }
+  });
+
 });
 
 function listingChangeEvent(
@@ -408,6 +442,7 @@ function listingChangeEvent(
   };
 }
 
+
 async function setupAuthenticatedApi(role: "product_researcher" | "viewer") {
   const db = new DatabaseSync(":memory:");
   initSchema(db);
@@ -419,7 +454,7 @@ async function setupAuthenticatedApi(role: "product_researcher" | "viewer") {
     password: "password-1234",
     role,
   });
-  const api = request.agent(createApiApp(store));
+    const api = request.agent(createApiApp(store));
   await api
     .post("/api/auth/login")
     .send({ username: `competitor-${role}`, password: "password-1234" })

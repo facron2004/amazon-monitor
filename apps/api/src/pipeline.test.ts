@@ -405,6 +405,108 @@ describe("collection pipeline", () => {
   });
 });
 
+  it("creates keyword-side merchandising events from detail-page snapshot fields", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const keyword = store.createKeyword({ keyword: "countertop ice maker", marketplace: "amazon.com", crawlPages: 1, status: "enabled" });
+    const before = {
+      ...product("B0KEYMERCH1", "Acme Ice Maker", 109.99, null, false),
+      cardBadge: null,
+      boughtInPastMonth: 1000,
+      ratingDistribution: { fiveStar: 90, fourStar: 6, threeStar: 2, twoStar: 1, oneStar: 1 },
+      hasAplusContent: false,
+      hasVideo: false,
+      hasBrandStory: false,
+      detailCollectedAt: "2026-05-16T10:00:00.000Z"
+    };
+    const after = {
+      ...product("B0KEYMERCH1", "Acme Ice Maker", 109.99, null, false),
+      cardBadge: "Amazon's Choice",
+      boughtInPastMonth: 5000,
+      ratingDistribution: { fiveStar: 70, fourStar: 20, threeStar: 6, twoStar: 2, oneStar: 2 },
+      hasAplusContent: true,
+      hasVideo: true,
+      hasBrandStory: false,
+      detailCollectedAt: "2026-05-17T10:00:00.000Z"
+    };
+    const collector = new ControlledAmazonSearchCollector({
+      "2026-05-16": [before],
+      "2026-05-17": [after]
+    });
+
+    await runCollectionForKeyword(store, keyword.id, "2026-05-16", { collector });
+    await runCollectionForKeyword(store, keyword.id, "2026-05-17", { collector });
+    // Rerunning the same day keeps a single event per type.
+    await runCollectionForKeyword(store, keyword.id, "2026-05-17", { collector });
+
+    const events = store.listInsightEvents({ orgId: keyword.orgId, date: "2026-05-17", asin: "B0KEYMERCH1", limit: 50 });
+    expect(events.map((event) => event.eventType)).toEqual(
+      expect.arrayContaining(["BADGE_CHANGED", "RATING_STRUCTURE_SHIFT", "PURCHASE_SURGE", "LISTING_ASSET_UPGRADE"])
+    );
+    expect(events.filter((event) => event.eventType === "BADGE_CHANGED")).toHaveLength(1);
+    expect(events.find((event) => event.eventType === "LISTING_ASSET_UPGRADE")).toMatchObject({
+      keywordId: keyword.id,
+      categoryId: null
+    });
+    expect(events.find((event) => event.eventType === "BADGE_CHANGED")).toMatchObject({
+      keywordId: keyword.id,
+      categoryId: null,
+      evidence: { badgeBefore: null, badgeAfter: "Amazon's Choice", keyword: "countertop ice maker" }
+    });
+    expect(events.find((event) => event.eventType === "RATING_STRUCTURE_SHIFT")?.evidence).toMatchObject({
+      fiveStarShareBefore: 90,
+      fiveStarShareAfter: 70
+    });
+    expect(events.find((event) => event.eventType === "PURCHASE_SURGE")?.evidence).toMatchObject({
+      boughtInPastMonthBefore: 1000,
+      boughtInPastMonthAfter: 5000
+    });
+
+    db.close();
+  });
+
+  it("stores the SERP results header per page as market-size evidence", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const keyword = store.createKeyword({ keyword: "countertop ice maker", marketplace: "amazon.com", crawlPages: 1, status: "enabled" });
+    const collector: AmazonSearchCollector = {
+      async collect(_keyword, _date, options) {
+        options?.onPhaseStats?.({ pageCount: 1, cardCount: 16, detailCount: 15, listMs: 1_700, detailMs: 21_400 });
+        return [{
+          pageNo: 1,
+          products: [product("B0SUMMARY01", "Acme Ice Maker", 109.99, null, false)],
+          url: "https://www.amazon.com/s?k=countertop+ice+maker&page=1",
+          meta: { start: 1, end: 16, total: 20000, perPage: 16, text: '1-16 of over 20,000 results for "countertop ice maker"' }
+        }];
+      }
+    };
+
+    const taskLog = await runCollectionForKeyword(store, keyword.id, "2026-05-18", { collector });
+    // The collector's phase split lands on the task log so performance history is queryable.
+    expect(taskLog).toMatchObject({
+      pageCount: 1,
+      listMs: 1_700,
+      detailMs: 21_400,
+      cardCount: 16,
+      detailCount: 15
+    });
+
+    const summary = store.listKeywordSerpSummaries({ keywordId: keyword.id, date: "2026-05-18" });
+    expect(summary).toHaveLength(1);
+    expect(summary[0]).toMatchObject({
+      pageNo: 1,
+      resultStart: 1,
+      resultEnd: 16,
+      resultTotal: 20000,
+      resultsPerPage: 16
+    });
+    expect(summary[0].resultText).toContain("20,000 results");
+
+    db.close();
+  });
+
 function product(asin: string, title: string, currentPrice: number, couponText: string | null, isSponsored: boolean): SerpProductInput {
   return {
     asin,

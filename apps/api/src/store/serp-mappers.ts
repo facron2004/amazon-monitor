@@ -1,6 +1,6 @@
 import { inferIceType, selectSpecificBestsellerRank } from "@amazon-monitor/shared";
-import type { IceTypeTag, ProductRanking, ProductSyncStatus, SerpSnapshot } from "@amazon-monitor/shared";
-import { parseJsonArray } from "./json-utils.js";
+import type { IceTypeTag, ProductRanking, ProductSyncStatus, RatingDistribution, SerpSnapshot } from "@amazon-monitor/shared";
+import { flagFromInt, parseJsonArray, parseJsonObject } from "./json-utils.js";
 
 export interface SnapshotRow {
   id: number;
@@ -37,6 +37,15 @@ export interface SnapshotRow {
   bsr_text: string | null;
   bestseller_ranks_json: string | null;
   detail_collected_at: string | null;
+  card_badge: string | null;
+  bought_in_past_month: number | null;
+  seller_text?: string | null;
+  availability_text?: string | null;
+  rating_distribution_json?: string | null;
+  has_aplus_content?: number | null;
+  date_first_available?: string | null;
+  has_video?: number | null;
+  has_brand_story?: number | null;
   data_source: string;
   last_synced_at: string | null;
   sync_status: ProductSyncStatus;
@@ -81,6 +90,15 @@ export function mapSnapshot(row: SnapshotRow): SerpSnapshot {
     bsrText: row.bsr_text,
     bestsellerRanks,
     detailCollectedAt: row.detail_collected_at,
+    cardBadge: row.card_badge ?? null,
+    boughtInPastMonth: row.bought_in_past_month ?? null,
+    sellerText: row.seller_text ?? null,
+    availabilityText: row.availability_text ?? null,
+    ratingDistribution: parseJsonObject<RatingDistribution>(row.rating_distribution_json),
+    hasAplusContent: flagFromInt(row.has_aplus_content),
+    hasVideo: flagFromInt(row.has_video),
+    hasBrandStory: flagFromInt(row.has_brand_story),
+    dateFirstAvailable: row.date_first_available ?? null,
     dataSource: row.data_source,
     lastSyncedAt: row.last_synced_at,
     syncStatus: row.sync_status,

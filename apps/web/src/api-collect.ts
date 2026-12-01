@@ -1,4 +1,5 @@
 import type {
+  CollectDurationTrendResponse,
   CollectJob,
   CollectTaskLog,
   CollectTaskLogListResponse,
@@ -8,7 +9,7 @@ import type {
 } from "@amazon-monitor/shared";
 import { request } from "./api-base";
 
-export type CollectorRunTaskType = "all" | "keyword" | "category" | "review_voc";
+export type CollectorRunTaskType = "all" | "keyword" | "category" | "review_voc" | "competitor_voc";
 
 export interface CollectorRunPayload {
   taskType?: CollectorRunTaskType;
@@ -30,6 +31,7 @@ export const collectApi = {
     request<CollectTaskLogListResponse>(`/collectors/logs/page?limit=${limit}&offset=${offset}`),
   fetchFreshness: () => request<CollectionFreshness[]>("/collectors/freshness"),
   fetchQueueStats: () => request<QueueStats>("/collectors/queue-stats"),
+  durationTrend: (days = 7) => request<CollectDurationTrendResponse>(`/collectors/duration-trend?days=${days}`),
   fetchWorkerStatus: () => request<WorkerStatus>("/collectors/worker-status"),
   restartWorker: () => request<{ started: boolean; pid: number | null }>("/collectors/worker-restart", { method: "POST" })
 };

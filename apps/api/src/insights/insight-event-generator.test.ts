@@ -271,6 +271,94 @@ describe("generateInsightEvents", () => {
       scoreBreakdown: { riskScore: 15 }
     });
   });
+  it("creates action-center events for detail-page merchandising signals", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const category = store.createCategoryMonitor({
+      name: "Ice Makers",
+      marketplace: "amazon.com",
+      categoryUrl: "https://www.amazon.com/Best-Sellers-Ice-Makers/zgbs",
+      crawlTopN: 1,
+      status: "enabled"
+    });
+    const collector = new ControlledBestSellerCollector({
+      "2026-07-01": [
+        product(1, "B0MERCH001", "Acme Ice Maker", "Acme", 199, null, null, 500, {
+          cardBadge: null,
+          boughtInPastMonth: 1000,
+          ratingDistribution: { fiveStar: 90, fourStar: 6, threeStar: 2, twoStar: 1, oneStar: 1 },
+          detailCollectedAt: "2026-07-01T10:00:00.000Z"
+        })
+      ],
+      "2026-07-02": [
+        product(1, "B0MERCH001", "Acme Ice Maker", "Acme", 199, null, null, 500, {
+          cardBadge: "Amazon's Choice",
+          boughtInPastMonth: 5000,
+          ratingDistribution: { fiveStar: 70, fourStar: 20, threeStar: 6, twoStar: 2, oneStar: 2 },
+          detailCollectedAt: "2026-07-02T10:00:00.000Z"
+        })
+      ]
+    });
+
+    await runCategoryCollectionForMonitor(store, category.id, "2026-07-01", { collector });
+    await runCategoryCollectionForMonitor(store, category.id, "2026-07-02", { collector });
+
+    const events = store.listInsightEvents({ date: "2026-07-02", asin: "B0MERCH001", limit: 50 });
+    expect(events.map((event) => event.eventType)).toEqual(
+      expect.arrayContaining(["BADGE_CHANGED", "RATING_STRUCTURE_SHIFT", "PURCHASE_SURGE"])
+    );
+    expect(events.find((event) => event.eventType === "BADGE_CHANGED")?.evidence).toMatchObject({
+      badgeBefore: null,
+      badgeAfter: "Amazon's Choice"
+    });
+    expect(events.find((event) => event.eventType === "RATING_STRUCTURE_SHIFT")?.evidence).toMatchObject({
+      fiveStarShareBefore: 90,
+      fiveStarShareAfter: 70
+    });
+    expect(events.find((event) => event.eventType === "PURCHASE_SURGE")?.evidence).toMatchObject({
+      boughtInPastMonthBefore: 1000,
+      boughtInPastMonthAfter: 5000
+    });
+  });
+  it("creates an action-center event when a competitor upgrades its listing assets", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const category = store.createCategoryMonitor({
+      name: "Ice Makers",
+      marketplace: "amazon.com",
+      categoryUrl: "https://www.amazon.com/Best-Sellers-Ice-Makers/zgbs",
+      crawlTopN: 1,
+      status: "enabled"
+    });
+    const collector = new ControlledBestSellerCollector({
+      "2026-08-01": [
+        product(2, "B0ASSET001", "Acme Ice Maker", "Acme", 199, null, null, 500, {
+          detailCollectedAt: "2026-08-01T10:00:00.000Z",
+          hasAplusContent: false,
+          hasVideo: false,
+          hasBrandStory: false
+        })
+      ],
+      "2026-08-02": [
+        product(2, "B0ASSET001", "Acme Ice Maker", "Acme", 199, null, null, 500, {
+          detailCollectedAt: "2026-08-02T10:00:00.000Z",
+          hasAplusContent: true,
+          hasVideo: true,
+          hasBrandStory: false
+        })
+      ]
+    });
+
+    await runCategoryCollectionForMonitor(store, category.id, "2026-08-01", { collector });
+    await runCategoryCollectionForMonitor(store, category.id, "2026-08-02", { collector });
+
+    const assetEvent = store.listInsightEvents({ date: "2026-08-02", asin: "B0ASSET001", eventType: "LISTING_ASSET_UPGRADE" })[0];
+    expect(assetEvent).toBeTruthy();
+    expect(assetEvent.evidence).toMatchObject({ currentRank: 2 });
+    expect(assetEvent.eventTitle).toContain("Listing 资产升级");
+  });
 });
 
 function product(

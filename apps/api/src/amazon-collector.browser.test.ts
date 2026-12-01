@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KeywordMonitor } from "@amazon-monitor/shared";
 import { chromium, type Page } from "playwright";
 import { setDeliveryZipCode } from "./amazon/delivery-location.js";
@@ -8,8 +8,10 @@ import {
   buildSearchUrl,
   extractBestSellerCards,
   extractProductDetailRanks,
-  extractStorePageBrand,
   extractSearchCards,
+  extractSearchCardsWithScroll,
+  extractSearchResultMeta,
+  extractStorePageBrand,
   isOptionalBestSellerPageEnd,
   isRetryableAmazonNetworkError,
   runLimitedConcurrency
@@ -223,6 +225,17 @@ Big Deal Days</span>
         </div>
         <div id="couponFeatureDiv">Save $30 with coupon Details</div>
         <div id="dealBadge_feature_div"><span class="a-badge-text">Prime-Day Deal</span></div>
+        <div id="acBadge_feature_div"><span class="ac-badge-rectangle">Amazon's Choice</span></div>
+        <div id="socialProofingAsinFaceout_feature_div">1K+ bought in past month</div>
+        <div id="merchant-info">Sold by Acme Store and Fulfilled by Amazon.</div>
+        <div id="availability"><span class="a-color-success">In Stock</span></div>
+        <div id="histogramTable">
+          <div role="row" aria-label="5 stars represent 70% of rating"><span>5 star</span><span>70%</span></div>
+          <div role="row" aria-label="4 stars represent 20% of rating"><span>4 star</span><span>20%</span></div>
+          <div role="row" aria-label="3 stars represent 5% of rating"><span>3 star</span><span>5%</span></div>
+          <div role="row" aria-label="2 stars represent 3% of rating"><span>2 star</span><span>3%</span></div>
+          <div role="row" aria-label="1 star represent 2% of rating"><span>1 star</span><span>2%</span></div>
+        </div>
         <ul>
           <li id="SalesRank">Best Sellers Rank #1,234 in Appliances (See Top 100 in Appliances) #12 in Ice Makers</li>
         </ul>
@@ -241,7 +254,52 @@ Big Deal Days</span>
         iceType: "nugget",
         bsrRank: 12,
         bsrCategory: "Ice Makers",
-        dealBadge: "Prime-Day Deal"
+        dealBadge: "Prime-Day Deal",
+        cardBadge: "Amazon's Choice",
+        boughtInPastMonth: 1000,
+        sellerText: "Sold by Acme Store and Fulfilled by Amazon.",
+        availabilityText: "In Stock",
+        ratingDistribution: { fiveStar: 70, fourStar: 20, threeStar: 5, twoStar: 3, oneStar: 2 }
+      });
+
+      await page.setContent(`
+        <span id="productTitle">Tabular Buy Box Ice Maker</span>
+        <div id="averageCustomerReviews">
+          <span id="acrPopover" title="4.4 out of 5 stars"></span>
+          <span id="acrCustomerReviewText">210 ratings</span>
+        </div>
+        <div id="tabular-buybox">
+          <div class="tabular-buybox-container"><span>Ships from</span><span>Amazon</span></div>
+          <div class="tabular-buybox-container"><span>Sold by</span><span>AcmeStore</span></div>
+        </div>
+        <div id="availability">Only 3 left in stock - order soon.</div>
+      `);
+      const tabularBuyBox = await page.evaluate(extractProductDetailRanks);
+      expect(tabularBuyBox.sellerText).toContain("Sold by");
+      expect(tabularBuyBox.sellerText).toContain("AcmeStore");
+      expect(tabularBuyBox.availabilityText).toBe("Only 3 left in stock - order soon.");
+
+      await page.setContent(`
+        <span id="productTitle">Partial Histogram Ice Maker</span>
+        <div id="histogramTable">
+          <div role="row"><span>5 star</span><span>90%</span></div>
+          <div role="row"><span>4 star</span><span>10%</span></div>
+        </div>
+      `);
+      // Fewer than three levels read as "not observed" rather than an all-zero mix.
+      expect((await page.evaluate(extractProductDetailRanks)).ratingDistribution).toBeNull();
+
+      await page.setContent(`
+        <span id="productTitle">Best Seller Ice Ball Maker</span>
+        <div id="zeitgeistBadge_feature_div"><a class="badge-link">#1 Best Seller in Ice Makers</a></div>
+        <div id="averageCustomerReviews">
+          <span id="acrCustomerReviewText">88 ratings</span>
+        </div>
+        <ul><li id="SalesRank">Best Sellers Rank #7 in Ice Makers</li></ul>
+      `);
+      expect(await page.evaluate(extractProductDetailRanks)).toMatchObject({
+        cardBadge: "Best Seller",
+        boughtInPastMonth: null
       });
 
       await page.setContent(`
@@ -417,7 +475,255 @@ describe("amazon delivery ZIP", () => {
     } finally {
       await browser.close();
     }
-  }, 20000);
+  }, 30000);
+});
+
+describe("SERP lazy-load scrolling", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("reads the date-first-available value across locales", async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+
+      await page.setContent(`
+        <span id="productTitle">Ice Maker US</span>
+        <div id="detailBullets_feature_div">
+          <ul><li><span class="a-list-item">Date First Available: June 21, 2024</span></li></ul>
+        </div>
+      `);
+      expect((await page.evaluate(extractProductDetailRanks)).dateFirstAvailable).toBe("2024-06-21");
+
+      await page.setContent(`
+        <span id="productTitle">Eismaschine DE</span>
+        <div id="detailBullets_feature_div">
+          <ul><li><span class="a-list-item">Im Angebot von amazon.de seit: 21. Juni 2024</span></li></ul>
+        </div>
+      `);
+      expect((await page.evaluate(extractProductDetailRanks)).dateFirstAvailable).toBe("2024-06-21");
+
+      await page.setContent(`
+        <span id="productTitle">製氷機 JP</span>
+        <div id="detailBullets_feature_div">
+          <ul><li><span class="a-list-item">発売日: 2024年6月21日</span></li></ul>
+        </div>
+      `);
+      expect((await page.evaluate(extractProductDetailRanks)).dateFirstAvailable).toBe("2024-06-21");
+
+      await page.setContent(`<span id="productTitle">No date listing</span>`);
+      expect((await page.evaluate(extractProductDetailRanks)).dateFirstAvailable).toBeNull();
+    } finally {
+      await browser.close();
+    }
+  }, 30000);
+
+  it("reads the listing-asset flags (A+ / video / brand story)", async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+
+      await page.setContent(`
+        <span id="productTitle">Premium Ice Maker With Assets</span>
+        <div id="averageCustomerReviews">
+          <span id="acrPopover" title="4.7 out of 5 stars"></span>
+          <span id="acrCustomerReviewText">120 ratings</span>
+        </div>
+        <div id="aplus_feature_div"><div class="aplus-module">A+ module</div></div>
+        <div id="videoBlock"><div class="vse-player-container"></div></div>
+        <div id="brandStory_feature_div">Brand story</div>
+      `);
+      expect(await page.evaluate(extractProductDetailRanks)).toMatchObject({
+        hasAplusContent: true,
+        hasVideo: true,
+        hasBrandStory: true
+      });
+
+      await page.setContent(`
+        <span id="productTitle">Bare Listing Ice Maker</span>
+        <div id="averageCustomerReviews">
+          <span id="acrPopover" title="4.1 out of 5 stars"></span>
+          <span id="acrCustomerReviewText">12 ratings</span>
+        </div>
+      `);
+      expect(await page.evaluate(extractProductDetailRanks)).toMatchObject({
+        hasAplusContent: false,
+        hasVideo: false,
+        hasBrandStory: false
+      });
+    } finally {
+      await browser.close();
+    }
+  }, 30000);
+
+  it("keeps scrolling until the lazily appended batches stop growing the list", async () => {
+    vi.stubEnv("AMAZON_SEARCH_SCROLL_DELAY_MS", "80");
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      await page.setContent(lazySearchFixture(16, 8, 48));
+
+      const { products } = await extractSearchCardsWithScroll(page);
+
+      expect(products).toHaveLength(48);
+      expect(products.at(-1)?.asin).toBe("B0SCROLL047");
+      expect(products[0]?.asin).toBe("B0SCROLL000");
+      expect(await page.evaluate("window.__scrolls")).toBeGreaterThan(0);
+    } finally {
+      await browser.close();
+    }
+  }, 30000);
+
+  it("does not scroll when the first paint already carries a full page", async () => {
+    vi.stubEnv("AMAZON_SEARCH_SCROLL_DELAY_MS", "10");
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      await page.setContent(lazySearchFixture(48, 8, 48));
+
+      const { products } = await extractSearchCardsWithScroll(page);
+
+      expect(products).toHaveLength(48);
+      expect(await page.evaluate("window.__scrolls")).toBe(0);
+    } finally {
+      await browser.close();
+    }
+  }, 30000);
+
+  it("stops after stable passes when no further batch ever renders", async () => {
+    vi.stubEnv("AMAZON_SEARCH_SCROLL_DELAY_MS", "10");
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      await page.setContent(lazySearchFixture(16, 0, 48));
+
+      const { products } = await extractSearchCardsWithScroll(page);
+
+      expect(products).toHaveLength(16);
+      // Stable-pass cutoff (default 2) beats the 8-pass ceiling.
+      expect(await page.evaluate("window.__scrolls")).toBeLessThanOrEqual(3);
+    } finally {
+      await browser.close();
+    }
+  }, 30000);
+
+  it("reads the results header and skips scrolling when the page is already full", async () => {
+    vi.stubEnv("AMAZON_SEARCH_SCROLL_DELAY_MS", "10");
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      const header = "1-16 of over 10,000 results for ice maker";
+      await page.setContent(lazySearchFixture(16, 8, 48, header));
+
+      expect(await page.evaluate(extractSearchResultMeta)).toMatchObject({
+        start: 1,
+        end: 16,
+        total: 10000,
+        perPage: 16,
+        text: header
+      });
+
+      const { products } = await extractSearchCardsWithScroll(page);
+
+      // 16 of 16 per page: nothing can lazy-load, so no scroll pass runs.
+      expect(products).toHaveLength(16);
+      expect(await page.evaluate("window.__scrolls")).toBe(0);
+    } finally {
+      await browser.close();
+    }
+  }, 30000);
+
+  it("returns what the first paint had when the job budget is already gone", async () => {
+    vi.stubEnv("AMAZON_SEARCH_SCROLL_DELAY_MS", "10");
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+      await page.setContent(lazySearchFixture(16, 8, 48));
+
+      const { products } = await extractSearchCardsWithScroll(page, { deadlineAt: Date.now() - 1_000 });
+
+      expect(products).toHaveLength(16);
+      expect(await page.evaluate("window.__scrolls")).toBe(0);
+    } finally {
+      await browser.close();
+    }
+  }, 30000);
+});
+
+/**
+ * A SERP-shaped document. Amazon writes the first batch of cards into the
+ * initial HTML and appends `perScroll` more every time the viewport reaches the
+ * bottom, which is exactly what the single-extract collector used to miss.
+ */
+function lazySearchFixture(initial: number, perScroll: number, total: number, headerText?: string): string {
+  return `
+    ${headerText ? `<div data-component-type="s-result-info-bar"><h2>${headerText}</h2></div>` : ""}
+    <div id="results"></div>
+    <script>
+      window.__scrolls = 0;
+      function makeCard(index) {
+        const asin = "B0SCROLL" + String(index).padStart(3, "0");
+        const card = document.createElement("div");
+        card.setAttribute("data-component-type", "s-search-result");
+        card.setAttribute("data-asin", asin);
+        card.style.height = "140px";
+        card.innerHTML =
+          '<h2><a href="/dp/' + asin + '"><span>Scrolled Ice Maker ' + index + '</span></a></h2>' +
+          '<img class="s-image" src="https://example.com/' + index + '.jpg">' +
+          '<span class="a-price"><span class="a-offscreen">$' + (40 + index) + '.99</span></span>';
+        return card;
+      }
+      function addCards(from, to) {
+        const results = document.getElementById("results");
+        for (let index = from; index < to; index += 1) results.appendChild(makeCard(index));
+      }
+      addCards(0, ${initial});
+      window.addEventListener("scroll", function () {
+        window.__scrolls += 1;
+        const current = document.querySelectorAll('[data-component-type="s-search-result"]').length;
+        if (current >= ${total}) return;
+        addCards(current, Math.min(${total}, current + ${perScroll}));
+      });
+    </script>`;
+}
+
+describe("SERP merchandising signals", () => {
+  it("reads the card badge and the monthly purchase social proof", async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`
+        <div data-component-type="s-search-result" data-asin="B0BADGE001">
+          <div data-cy="badge-recipe"><span class="a-badge-text">Amazon's Choice</span></div>
+          <h2><a href="/dp/B0BADGE001"><span>Acme Nugget Ice Maker</span></a></h2>
+          <i class="a-icon-star"><span class="a-icon-alt">4.6 out of 5 stars</span></i>
+          <span>1K+ bought in past month</span>
+          <span class="a-price"><span class="a-offscreen">$89.99</span></span>
+        </div>
+        <div data-component-type="s-search-result" data-asin="B0BADGE002">
+          <h2><a href="/dp/B0BADGE002"><span>Best Seller Ice Maker Collection</span></a></h2>
+          <span>2K+ bought in past month</span>
+          <span class="a-price"><span class="a-offscreen">$49.99</span></span>
+        </div>
+        <div data-component-type="s-search-result" data-asin="B0BADGE003">
+          <h2><a href="/dp/B0BADGE003"><span>GoveeLife Clear Ice Maker</span></a></h2>
+          <span class="a-price"><span class="a-offscreen">$129.99</span></span>
+        </div>
+      `);
+
+      const products = await page.evaluate(extractSearchCards);
+
+      expect(products.map(({ asin, cardBadge, boughtInPastMonth }) => ({ asin, cardBadge, boughtInPastMonth }))).toEqual([
+        { asin: "B0BADGE001", cardBadge: "Amazon's Choice", boughtInPastMonth: 1000 },
+        // A title that merely contains "Best Seller" must not become a badge.
+        { asin: "B0BADGE002", cardBadge: null, boughtInPastMonth: 2000 },
+        { asin: "B0BADGE003", cardBadge: null, boughtInPastMonth: null }
+      ]);
+    } finally {
+      await browser.close();
+    }
+  }, 30000);
 });
 
 describe("amazon collector retry rules", () => {

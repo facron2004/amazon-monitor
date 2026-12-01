@@ -21,6 +21,7 @@ import {
   type CompetitorFolderRow,
   type CompetitorRow,
 } from "./competitor-mappers.js";
+import { flagToInt } from "./json-utils.js";
 import { serpKeywordCountsByAsinMarket } from "./keyword-snapshot-store.js";
 import { buildWhere, nowIso, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
@@ -226,6 +227,15 @@ export function createCompetitorStore(
             item.bsrCategory,
             item.bsrText,
             JSON.stringify(item.bestsellerRanks ?? []),
+            item.cardBadge ?? null,
+            item.boughtInPastMonth ?? null,
+            item.sellerText ?? null,
+            item.availabilityText ?? null,
+            item.ratingDistribution ? JSON.stringify(item.ratingDistribution) : null,
+            flagToInt(item.hasAplusContent),
+            flagToInt(item.hasVideo),
+            flagToInt(item.hasBrandStory),
+            item.dateFirstAvailable ?? null,
             `keyword:${item.keyword}`,
             item.iceType ?? inferIceType(item.title),
             keywordCompetitorTier(item),
@@ -378,9 +388,12 @@ function keywordCompetitorUpsertStatement(db: DatabaseSync) {
      (org_id, asin, marketplace, title, brand, image_url, first_seen_keyword, first_seen_date, last_seen_date,
       appear_keyword_count, best_rank, latest_rank, lowest_price, latest_price, latest_review_count, latest_product_url,
       coupon_text, deal_badge, latest_bsr_rank, latest_bsr_category, latest_bsr_text, latest_bestseller_ranks_json,
+      card_badge, bought_in_past_month,
+      seller_text, availability_text, rating_distribution_json,
+      has_aplus_content, has_video, has_brand_story, date_first_available,
       source_type, first_seen_source, latest_category_name, latest_category_rank, ice_type, competitor_tier,
       competitor_reasons_json, is_key_competitor, status, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'keyword', ?, NULL, NULL, ?, ?, ?, 0, 1, ?)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'keyword', ?, NULL, NULL, ?, ?, ?, 0, 1, ?)
      ON CONFLICT(org_id, asin, marketplace) DO UPDATE SET
       title = excluded.title, brand = COALESCE(excluded.brand, amazon_competitor_pool.brand),
       image_url = excluded.image_url, last_seen_date = excluded.last_seen_date,
@@ -394,6 +407,15 @@ function keywordCompetitorUpsertStatement(db: DatabaseSync) {
       deal_badge = excluded.deal_badge, latest_bsr_rank = excluded.latest_bsr_rank,
       latest_bsr_category = excluded.latest_bsr_category, latest_bsr_text = excluded.latest_bsr_text,
       latest_bestseller_ranks_json = excluded.latest_bestseller_ranks_json,
+      card_badge = COALESCE(excluded.card_badge, amazon_competitor_pool.card_badge),
+      bought_in_past_month = COALESCE(excluded.bought_in_past_month, amazon_competitor_pool.bought_in_past_month),
+      seller_text = COALESCE(excluded.seller_text, amazon_competitor_pool.seller_text),
+      availability_text = COALESCE(excluded.availability_text, amazon_competitor_pool.availability_text),
+      rating_distribution_json = COALESCE(excluded.rating_distribution_json, amazon_competitor_pool.rating_distribution_json),
+      has_aplus_content = COALESCE(excluded.has_aplus_content, amazon_competitor_pool.has_aplus_content),
+      has_video = COALESCE(excluded.has_video, amazon_competitor_pool.has_video),
+      has_brand_story = COALESCE(excluded.has_brand_story, amazon_competitor_pool.has_brand_story),
+      date_first_available = COALESCE(excluded.date_first_available, amazon_competitor_pool.date_first_available),
       source_type = CASE WHEN amazon_competitor_pool.source_type IN ('category', 'hybrid') THEN 'hybrid' ELSE 'keyword' END,
       first_seen_source = COALESCE(amazon_competitor_pool.first_seen_source, excluded.first_seen_source),
       ice_type = excluded.ice_type,

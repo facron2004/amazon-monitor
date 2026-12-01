@@ -635,6 +635,122 @@
   border-bottom: none;
 }
 
+/* Competitor review samples in the drawer. */
+.competitor-review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.competitor-review-list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.competitor-review-list li {
+  padding: 6px 8px;
+  border: 1px solid var(--apple-separator);
+  border-radius: var(--radius-sm);
+}
+
+.review-stars {
+  color: var(--apple-orange-text);
+  letter-spacing: 0.05em;
+}
+
+.review-snippet {
+  margin: 2px 0 0;
+  color: var(--apple-label-secondary);
+  font-size: var(--text-xs);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.review-filter {
+  padding: 2px 8px;
+  font-size: var(--text-xs);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--apple-separator);
+  background: transparent;
+  color: var(--apple-label-secondary);
+  cursor: pointer;
+}
+
+.review-filter.active {
+  color: var(--apple-blue);
+  border-color: var(--apple-blue);
+}
+
+/* Collector phase-timing summary in the execution-detail header. */
+.collector-trend-summary {
+  color: var(--apple-label-secondary);
+  font-size: var(--text-xs);
+}
+
+.collector-trend-summary.is-warning {
+  color: var(--apple-orange-text);
+}
+
+/* Listing-asset chips (A+ content / video / brand story) in the product drawer. */
+.listing-assets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.asset-chip {
+  padding: 2px 8px;
+  font-size: var(--text-xs);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--apple-separator);
+}
+
+.asset-chip.is-on {
+  color: var(--apple-blue);
+  border-color: var(--apple-blue);
+  background: var(--apple-canvas-sunken);
+}
+
+.asset-chip.is-off {
+  color: var(--apple-label-tertiary);
+}
+
+/* Keyword market-size sparkline (compact inline trend in the panel head). */
+.market-size-spark {
+  width: 64px;
+  height: 18px;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+@media (max-width: 900px) {
+  .market-size-spark {
+    display: none;
+  }
+}
+
+/* Amazon merchandising badge on a search result row (Amazon's Choice / Overall Pick). */
+.product-row .product-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 0 6px;
+  height: var(--density-pill-h);
+  border-radius: 6px;
+  background: var(--apple-fill-tertiary);
+  color: var(--apple-label-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  vertical-align: middle;
+}
+
 .product-row img,
 .product-cell img {
   width: 52px;

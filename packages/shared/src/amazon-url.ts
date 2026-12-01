@@ -7,20 +7,35 @@
 const ALLOWED_AMAZON_HOSTS = new Set([
   "amazon.com",
   "www.amazon.com",
+  "amazon.ca",
+  "www.amazon.ca",
   "amazon.co.uk",
   "www.amazon.co.uk",
   "amazon.de",
   "www.amazon.de",
+  "amazon.fr",
+  "www.amazon.fr",
+  "amazon.it",
+  "www.amazon.it",
+  "amazon.es",
+  "www.amazon.es",
   "amazon.co.jp",
   "www.amazon.co.jp",
+  "amazon.com.au",
+  "www.amazon.com.au",
 ]);
 
 const MARKETPLACE_HOST_BY_CODE: Record<string, string> = {
   US: "www.amazon.com",
+  CA: "www.amazon.ca",
   UK: "www.amazon.co.uk",
   GB: "www.amazon.co.uk",
   DE: "www.amazon.de",
-  JP: "www.amazon.co.jp"
+  FR: "www.amazon.fr",
+  IT: "www.amazon.it",
+  ES: "www.amazon.es",
+  JP: "www.amazon.co.jp",
+  AU: "www.amazon.com.au"
 };
 
 /**

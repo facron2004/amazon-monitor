@@ -29,6 +29,10 @@ export const insightEventTypes = [
   "KEYWORD_PAGE_DROP",
   "OWNED_RATING_DROP",
   "NEW_PRODUCT_BREAKOUT",
+  "BADGE_CHANGED",
+  "RATING_STRUCTURE_SHIFT",
+  "PURCHASE_SURGE",
+  "LISTING_ASSET_UPGRADE",
   "LOW_REVIEW_HIGH_RANK",
   "BRAND_MATRIX_SURGE",
   "BRAND_MATRIX_DROP",
@@ -99,6 +103,10 @@ export const insightEventTypeLabels: Record<InsightEventType, string> = {
   DEAL_REMOVED: "取消 Deal",
   REVIEW_SPIKE: "Review 增长异常",
   NEW_PRODUCT_BREAKOUT: "新品黑马",
+  BADGE_CHANGED: "推荐位变化",
+  RATING_STRUCTURE_SHIFT: "评分结构变化",
+  PURCHASE_SURGE: "销量热度跃升",
+  LISTING_ASSET_UPGRADE: "Listing 资产升级",
   LOW_REVIEW_HIGH_RANK: "低评论高排名",
   BRAND_MATRIX_SURGE: "品牌矩阵上攻",
   BRAND_MATRIX_DROP: "品牌矩阵下滑",
@@ -189,6 +197,12 @@ export interface InsightEvidence {
   couponBefore?: string | null;
   couponAfter?: string | null;
   dealType?: string | null;
+  badgeBefore?: string | null;
+  badgeAfter?: string | null;
+  fiveStarShareBefore?: number | null;
+  fiveStarShareAfter?: number | null;
+  boughtInPastMonthBefore?: number | null;
+  boughtInPastMonthAfter?: number | null;
   brandRisingCount?: number | null;
   brandNewEntryCount?: number | null;
   brandDroppedCount?: number | null;

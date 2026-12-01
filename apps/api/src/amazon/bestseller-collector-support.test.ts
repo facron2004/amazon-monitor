@@ -5,16 +5,17 @@ import type { BestSellerProductInput, CategoryMonitor } from "@amazon-monitor/sh
 vi.mock("./page-guards.js", () => ({
   assertCategoryNotBlocked: vi.fn(async () => undefined)
 }));
-vi.mock("./context.js", () => ({
-  createAmazonContext: vi.fn()
-}));
+vi.mock("./context.js", async () => {
+  const actual = await vi.importActual<typeof import("./context.js")>("./context.js");
+  return { ...actual, createAmazonContext: vi.fn() };
+});
 
 import { createAmazonContext } from "./context.js";
 import { assertCategoryNotBlocked } from "./page-guards.js";
 import { createBestSellerContext, extractBestSellerCardsWithScroll, shouldRecoverCriticalMetrics } from "./bestseller-collector-support.js";
 
 describe("bestseller collector support", () => {
-  it("sets an explicit dollar currency for US Best Sellers", async () => {
+  it("sets the site currency preference for US and European Best Sellers", async () => {
     const context = { addCookies: vi.fn(async () => undefined) };
     const browser = {} as Browser;
     vi.mocked(createAmazonContext).mockResolvedValue(context as unknown as BrowserContext);
@@ -23,7 +24,11 @@ describe("bestseller collector support", () => {
     expect(context.addCookies).toHaveBeenCalledWith([{ name: "i18n-prefs", value: "USD", domain: ".amazon.com", path: "/" }]);
 
     await createBestSellerContext(browser, "amazon.de");
-    expect(context.addCookies).toHaveBeenCalledTimes(1);
+    expect(context.addCookies).toHaveBeenLastCalledWith([{ name: "i18n-prefs", value: "EUR", domain: ".amazon.de", path: "/" }]);
+
+    await createBestSellerContext(browser, "amazon.ca");
+    expect(context.addCookies).toHaveBeenLastCalledWith([{ name: "i18n-prefs", value: "CAD", domain: ".amazon.ca", path: "/" }]);
+    expect(context.addCookies).toHaveBeenCalledTimes(3);
   });
 
   it("scrolls and retries extraction when the current page is still short", async () => {

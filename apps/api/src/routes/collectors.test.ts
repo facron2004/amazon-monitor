@@ -51,7 +51,11 @@ describe("collector routes", () => {
       successCount: 12,
       failCount: 0,
       errorMessage: null,
-      retryCount: 0
+      retryCount: 0,
+      listMs: 1_300,
+      detailMs: 23_000,
+      cardCount: 16,
+      detailCount: 16
     });
     const api = request.agent(createApiApp(store));
     await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
@@ -73,7 +77,18 @@ describe("collector routes", () => {
     await api.get("/api/collectors/jobs/99999").expect(404);
 
     const logs = await api.get("/api/collectors/logs").expect(200);
-    expect(logs.body).toEqual([expect.objectContaining({ keyword: keyword.keyword, status: "success" })]);
+    expect(logs.body).toEqual([
+      expect.objectContaining({
+        keyword: keyword.keyword,
+        status: "success",
+        // Phase split is persisted and exposed, so the operators can see how much
+        // of a job went to SERP pages vs detail pages.
+        listMs: 1_300,
+        detailMs: 23_000,
+        cardCount: 16,
+        detailCount: 16
+      })
+    ]);
 
     const logPage = await api.get("/api/collectors/logs/page?limit=1&offset=0").expect(200);
     expect(logPage.body).toMatchObject({
@@ -220,5 +235,83 @@ describe("collector routes", () => {
         await api.post("/api/collectors/worker-restart").expect(403);
       }
     }
+  });
+
+  it("reports per-day list/detail timings for the performance trend", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const keyword = store.createKeyword({
+      keyword: "countertop ice maker",
+      marketplace: "amazon.com",
+      crawlPages: 1,
+      status: "enabled"
+    });
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const day = (offset: number) => new Date(Date.now() - offset * 86_400_000).toISOString().slice(0, 10);
+    const log = (date: string, listMs: number | null, detailMs: number | null) => ({
+      taskType: "keyword_collect",
+      keywordId: keyword.id,
+      keyword: keyword.keyword,
+      marketplace: keyword.marketplace,
+      status: "success" as const,
+      startTime: `${date}T01:00:00.000Z`,
+      endTime: `${date}T01:01:00.000Z`,
+      pageCount: 1,
+      successCount: 16,
+      failCount: 0,
+      errorMessage: null,
+      retryCount: 0,
+      listMs,
+      detailMs,
+      cardCount: 16,
+      detailCount: 16
+    });
+    store.insertTaskLog(log(day(0), 1_200, 20_000));
+    store.insertTaskLog(log(day(1), 1_600, 24_000));
+    // Logs without phase timings (older rows) must not skew the averages.
+    store.insertTaskLog({ ...log(day(0), null, null) });
+
+    const trend = await api.get("/api/collectors/duration-trend?days=7").expect(200);
+
+    expect(trend.body.days).toBe(7);
+    expect(trend.body.points).toEqual([
+      { date: day(1), jobCount: 1, avgListMs: 1_600, avgDetailMs: 24_000 },
+      { date: day(0), jobCount: 1, avgListMs: 1_200, avgDetailMs: 20_000 }
+    ]);
+  });
+
+  it("queues competitor review jobs only on explicit request", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const competitor = store.createManualCompetitor(
+      { asin: "B0QUEUE001", marketplace: "amazon.com", title: "Queued Competitor", brand: "Acme" },
+      1
+    );
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const run = await api
+      .post("/api/collectors/run")
+      .send({ taskType: "competitor_voc", date: "2026-12-02" })
+      .expect(202);
+    expect(run.body).toEqual([
+      expect.objectContaining({ taskType: "competitor_voc", targetId: competitor.id, status: "pending" })
+    ]);
+
+    // "all" must not silently spend review-page visits on competitors.
+    const all = await api.post("/api/collectors/run").send({ taskType: "all", date: "2026-12-02" }).expect(202);
+    expect(all.body.some((job: { taskType: string }) => job.taskType === "competitor_voc")).toBe(false);
+
+    // An unknown competitor target is rejected before it reaches the queue.
+    await api
+      .post("/api/collectors/run")
+      .send({ taskType: "competitor_voc", targetId: 9999, date: "2026-12-02" })
+      .expect(404);
+
+    db.close();
   });
 });

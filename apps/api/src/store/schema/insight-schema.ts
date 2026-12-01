@@ -38,6 +38,12 @@ CREATE INDEX IF NOT EXISTS idx_insight_events_review_due ON insight_events(revie
 -- review_due_date; without this composite the planner picks the status index
 -- and pays a temp b-tree sort per query (measured 71ms on 17k rows).
 CREATE INDEX IF NOT EXISTS idx_insight_events_status_due ON insight_events(status, review_due_date);
+-- "Event on date X OR reviewed on date X" reads as an OR across two columns. With
+-- only the date index the planner gave up and full-scanned the table (measured
+-- 581ms on 17k rows, plus 260ms for the matching COUNT). Expressing the reviewed
+-- side as an updated_at range instead of substr() lets SQLite use this index and
+-- switch to MULTI-INDEX OR: 7ms, and the COUNT drops to 0.1ms.
+CREATE INDEX IF NOT EXISTS idx_insight_events_updated_at ON insight_events(updated_at, review_result);
 
 CREATE TABLE IF NOT EXISTS insight_event_notes (
   id TEXT PRIMARY KEY,

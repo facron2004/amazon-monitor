@@ -4,7 +4,8 @@ import { storeToRefs } from "pinia";
 import { ArrowDown, ArrowUp, Minus } from "@lucide/vue";
 import { isoDateOffset, type CategorySnapshotDiffItem, type CategorySnapshotDiffType } from "@amazon-monitor/shared";
 import { useCategoryStore } from "../../stores/category";
-import { formatCount, formatMoney, imgFallback } from "../../utils/formatters";
+import { formatCount, imgFallback } from "../../utils/formatters";
+import { formatMoneyForMarketplace, formatSignedMoneyForMarketplace } from "../../utils/marketplace-money";
 
 type DiffPeriod = "1" | "7" | "30" | "custom";
 type DiffFilter = "all" | CategorySnapshotDiffType | "promotion";
@@ -65,11 +66,6 @@ function rankDelta(item: CategorySnapshotDiffItem): string {
   if (item.rankChange === null) return "";
   if (item.rankChange === 0) return "持平";
   return `${item.rankChange > 0 ? "+" : ""}${item.rankChange}`;
-}
-
-function signedMoney(change: number): string {
-  if (change === 0) return formatMoney(0);
-  return `${change > 0 ? "+" : "-"}${formatMoney(Math.abs(change))}`;
 }
 
 const DIFF_TAG_LIMIT = 3;
@@ -180,7 +176,7 @@ function changeLabel(type: CategorySnapshotDiffType): string {
                 </b>
               </div>
             </td>
-            <td><div class="diff-value"><span>{{ formatMoney(item.previousPrice) }} → {{ formatMoney(item.currentPrice) }}</span><b v-if="item.priceChange !== null && item.changeTypes.includes('price_changed')">{{ signedMoney(item.priceChange) }}</b></div></td>
+            <td><div class="diff-value"><span>{{ formatMoneyForMarketplace(item.previousPrice, item.marketplace) }} → {{ formatMoneyForMarketplace(item.currentPrice, item.marketplace) }}</span><b v-if="item.priceChange !== null && item.changeTypes.includes('price_changed')">{{ formatSignedMoneyForMarketplace(item.priceChange, item.marketplace) }}</b></div></td>
             <td class="diff-promo">
               <small>Coupon：{{ item.previousCoupon || "-" }} → {{ item.currentCoupon || "-" }}</small>
               <small>Deal：{{ item.previousDeal || "-" }} → {{ item.currentDeal || "-" }}</small>

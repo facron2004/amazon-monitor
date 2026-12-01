@@ -159,6 +159,21 @@ $env:AMAZON_COLLECT_KEYWORD_CONCURRENCY="3"      # 关键词采集并发数
 $env:AMAZON_COLLECT_CATEGORY_CONCURRENCY="1"     # 类目采集并发数
 $env:AMAZON_COLLECT_DETAIL_CONCURRENCY="5"       # 商品详情页并发数
 
+# 详情页熔断：连续多少个详情页失败后停止本任务的详情补采（0 = 关闭）
+$env:AMAZON_COLLECT_DETAIL_FAILURE_LIMIT="5"
+
+# 想量化限流时的收益，可运行本地 fixture 基准（不访问真实 Amazon）：
+#   npm run benchmark:detail-breaker
+# 输出关闭/开启熔断两种场景的耗时与请求数。
+
+# 想测量真实采集的相位耗时与跨任务详情缓存复用（只采集、不写库）：
+#   npm run diagnose:collection -- --keyword "ice maker" --pages 3
+#   npm run diagnose:collection -- --keywords "ice maker,nugget ice maker" --pages 1
+# 默认 marketplace 守卫设为 warn（地理跳转只告警）；输出 list/detail 耗时与数据完整度。
+# 注意：这是真实 Amazon 请求，请低频使用（例如每次调优跑一轮），
+# 连续多次探测会触发 Amazon 封锁（实测同一天多次探测后 page 1/2 都被拦截），
+# 封锁时诊断脚本会按 page-guards 的规范错误失败并保存 data/collector-screenshots 截图。
+
 # 延迟与等待
 $env:AMAZON_COLLECT_DETAIL_SETTLE_MS="300"
 $env:AMAZON_COLLECT_PAGE_DELAY_MS="3000"
@@ -169,6 +184,47 @@ $env:AMAZON_COLLECT_WAIT_NETWORK_IDLE="false"
 $env:AMAZON_COLLECT_BLOCK_RESOURCES="true"
 $env:AMAZON_COLLECT_CATEGORY_BLOCK_RESOURCES="true"
 $env:AMAZON_COLLECT_CATEGORY_BLOCK_IMAGES="false"
+
+# 搜索结果懒加载补采（Amazon 首屏只渲染一部分卡片，其余滚动后追加）
+$env:AMAZON_SEARCH_EXPECTED_CARDS="48"           # 一页期望的卡片数，达到即停止滚动
+$env:AMAZON_SEARCH_SCROLL_PASSES="8"             # 每次最多滚动几轮；0 = 只读首屏
+$env:AMAZON_SEARCH_SCROLL_DELAY_MS="500"         # 每轮滚动后的等待
+$env:AMAZON_SEARCH_STABLE_PASSES="2"             # 连续几轮没有新增卡片就结束
+
+# 采集器会先读结果头（如 "1-16 of over 10,000 results"）：首屏已满一页就不再滚动
+# （实测美国版式每页 16 条、滚动不追加），并把每页条数/结果总数写入
+# amazon_keyword_serp_summary。按 16 条/页换算：覆盖 Top 100 约需 crawlPages=7。
+
+# 市场错配守卫：Amazon 会按出口 IP 跳转站点（例如 amazon.com → amazon.sg）。
+# strict（默认）拒绝把境外市场的价格/排名写进监控；warn 只记一次日志继续；off 关闭。
+$env:AMAZON_MARKETPLACE_FIDELITY="strict"
+# 需要目标市场数据时给采集配出口代理：
+$env:AMAZON_COLLECT_PROXIES="http://user:pass@host:port"
+
+# 支持的市场（关键词/类目/竞品手加入池）：
+#   amazon.com / amazon.ca / amazon.co.uk / amazon.de / amazon.fr
+#   amazon.it / amazon.es / amazon.co.jp / amazon.com.au
+# 抓取时会按站点自动设置浏览器时区与货币偏好；地理跳转由上面的守卫拦截。
+#
+# 配送位置按站点自动选邮编（美国站读 AMAZON_ZIP_CODE，其余站点可用
+# AMAZON_ZIP_CODE_CA/_UK/_DE/_FR/_IT/_ES/_JP/_AU 覆盖）：
+#   amazon.com 97201 · amazon.ca M5V 2T6 · amazon.co.uk SW1A 1AA · amazon.de 10115
+#   amazon.fr 75001 · amazon.it 00144 · amazon.es 28001 · amazon.co.jp 100-0001 · amazon.com.au 2000
+# 采集中心「运行范围」也可选「仅竞品评论」把竞品评论任务排入 Worker 队列；
+# 「全部采集」不包含竞品评论（评论页风控最严，需显式触发）。
+# 竞品 Review 采集（默认只覆盖追踪中的 Top 5 竞品，按 核心/上升/活动/观察 排序）：
+#   npm run collect:competitor-voc
+#   npm run collect:competitor-voc 10
+# 与自有商品 Review 共用风控：进程级节奏控制、每 ASIN 新鲜度 TTL、封锁冷却与熔断。
+# 目标数量用 AMAZON_COMPETITOR_VOC_MAX_TARGETS 调整。
+#
+# 浏览器进程复用：任务之间保持一个 Chromium 热进程（省每任务约 1s 启动），
+# 空闲 AMAZON_BROWSER_IDLE_MS 后关闭；配置了代理池时自动禁用（避免沿用旧出口）。
+#   AMAZON_BROWSER_REUSE=true
+#   AMAZON_BROWSER_IDLE_MS=60000
+#
+# 某站点多次设置失败后会进入冷却（默认 5 分钟），冷却期内新的采集任务跳过 ZIP 设置；
+# 用 AMAZON_ZIP_COOLDOWN_MS 调整（0 = 每次都重试）。
 
 $env:PLAYWRIGHT_HEADLESS="true"
 ```

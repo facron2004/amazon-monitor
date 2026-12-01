@@ -10,7 +10,28 @@ export type DetailRankCacheValue = DetailPayload & {
 
 export type BestSellerDetailCacheValue = Pick<
   BestSellerProductInput,
-  "title" | "brand" | "couponText" | "dealBadge" | "rating" | "reviewCount" | "iceType" | "currentPrice" | "originalPrice" | "currency" | "bsrRank" | "bsrCategory"
+  | "title"
+  | "brand"
+  | "couponText"
+  | "dealBadge"
+  | "rating"
+  | "reviewCount"
+  | "iceType"
+  | "currentPrice"
+  | "originalPrice"
+  | "currency"
+  | "bsrRank"
+  | "bsrCategory"
+  | "cardBadge"
+  | "boughtInPastMonth"
+  | "detailCollectedAt"
+  | "sellerText"
+  | "availabilityText"
+  | "ratingDistribution"
+  | "hasAplusContent"
+  | "hasVideo"
+  | "hasBrandStory"
+  | "dateFirstAvailable"
 >;
 
 export function shouldCollectBestSellerDetails(product: BestSellerProductInput): boolean {
@@ -35,7 +56,17 @@ export function applyCachedBestSellerDetails(
         originalPrice: product.originalPrice ?? cached.originalPrice,
         currency: product.currentPrice === null && cached.currency ? cached.currency : product.currency,
         bsrRank: cached.bsrRank ?? product.bsrRank,
-        bsrCategory: cached.bsrCategory ?? product.bsrCategory
+        bsrCategory: cached.bsrCategory ?? product.bsrCategory,
+        cardBadge: cached.cardBadge ?? product.cardBadge ?? null,
+        boughtInPastMonth: cached.boughtInPastMonth ?? product.boughtInPastMonth ?? null,
+        detailCollectedAt: cached.detailCollectedAt ?? product.detailCollectedAt ?? null,
+        sellerText: cached.sellerText ?? product.sellerText ?? null,
+        availabilityText: cached.availabilityText ?? product.availabilityText ?? null,
+        ratingDistribution: cached.ratingDistribution ?? product.ratingDistribution ?? null,
+        hasAplusContent: cached.hasAplusContent ?? product.hasAplusContent ?? null,
+        hasVideo: cached.hasVideo ?? product.hasVideo ?? null,
+        hasBrandStory: cached.hasBrandStory ?? product.hasBrandStory ?? null,
+        dateFirstAvailable: cached.dateFirstAvailable ?? product.dateFirstAvailable ?? null
       }
     : product;
 }
@@ -53,7 +84,17 @@ export function pickBestSellerDetail(product: BestSellerProductInput): BestSelle
     originalPrice: product.originalPrice,
     currency: product.currency,
     bsrRank: product.bsrRank ?? null,
-    bsrCategory: product.bsrCategory ?? null
+    bsrCategory: product.bsrCategory ?? null,
+    cardBadge: product.cardBadge ?? null,
+    boughtInPastMonth: product.boughtInPastMonth ?? null,
+    detailCollectedAt: product.detailCollectedAt ?? null,
+    sellerText: product.sellerText ?? null,
+    availabilityText: product.availabilityText ?? null,
+    ratingDistribution: product.ratingDistribution ?? null,
+    hasAplusContent: product.hasAplusContent ?? null,
+    hasVideo: product.hasVideo ?? null,
+    hasBrandStory: product.hasBrandStory ?? null,
+    dateFirstAvailable: product.dateFirstAvailable ?? null
   };
 }
 
@@ -93,6 +134,15 @@ export function applySearchDetailRanks(product: SerpProductInput, detail: Detail
     bsrCategory: detail.bsrCategory,
     bsrText: detail.bsrText,
     bestsellerRanks: detail.bestsellerRanks,
+    cardBadge: detail.cardBadge ?? product.cardBadge ?? null,
+    boughtInPastMonth: detail.boughtInPastMonth ?? product.boughtInPastMonth ?? null,
+    sellerText: detail.sellerText ?? product.sellerText ?? null,
+    availabilityText: detail.availabilityText ?? product.availabilityText ?? null,
+    ratingDistribution: detail.ratingDistribution ?? product.ratingDistribution ?? null,
+    hasAplusContent: detail.hasAplusContent ?? product.hasAplusContent ?? null,
+    hasVideo: detail.hasVideo ?? product.hasVideo ?? null,
+    hasBrandStory: detail.hasBrandStory ?? product.hasBrandStory ?? null,
+    dateFirstAvailable: detail.dateFirstAvailable ?? product.dateFirstAvailable ?? null,
     detailCollectedAt: detail.detailCollectedAt
   };
 }
@@ -114,10 +164,24 @@ export function rememberDetailRanks(cache: Map<string, DetailRankCacheValue>, ke
 
 const SEARCH_TRACKING_PARAMS = ["dib", "dib_tag", "keywords", "qid", "sr"];
 
-export function searchDetailCacheKey(keyword: KeywordMonitor, date: string, product: SerpProductInput): string {
+/**
+ * Cache key for a keyword detail read.
+ *
+ * `deliveryScope` records whether the browser context actually applied the
+ * configured ZIP. A page read under Amazon's own location is still reusable
+ * across jobs from the same egress, but it must never be mixed with a page read
+ * under the requested ZIP — prices/BSR would silently swap markets.
+ */
+export function searchDetailCacheKey(
+  keyword: KeywordMonitor,
+  date: string,
+  product: SerpProductInput,
+  deliveryScope: "verified" | "unverified" = "verified"
+): string {
   const host = normalizeMarketplaceHost(keyword.marketplace);
   return JSON.stringify([
-    keyword.orgId, date, host, defaultZipCode(keyword.zipCode), normalizeLocale(keyword.language),
+    keyword.orgId, date, host, defaultZipCode(keyword.zipCode, keyword.marketplace), normalizeLocale(keyword.language),
+    deliveryScope,
     product.asin, searchDetailUrlKey(product.productUrl, product.asin, host)
   ]);
 }
@@ -138,7 +202,7 @@ function searchDetailUrlKey(productUrl: string, asin: string, host: string): str
 }
 
 export function detailCacheKey(date: string, marketplace: string, asin: string): string {
-  // Version 5: promo fields are latest-page state, including null when ended.
-  const parserVersion = "v5";
+  // Version 11: "date first available" joined the cached detail value.
+  const parserVersion = "v11";
   return `${parserVersion}|${date}|${normalizeMarketplaceHost(marketplace)}|${asin}`;
 }

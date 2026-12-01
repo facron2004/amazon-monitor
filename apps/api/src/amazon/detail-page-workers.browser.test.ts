@@ -9,7 +9,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("detail page workers", () => {
+describe("detail page workers", { timeout: 20_000 }, () => {
   it("reuses one tab per lane and clears per-tab state before another product", async () => {
     await withFixtureContext(2, async (context) => {
       const created = vi.spyOn(context, "newPage");

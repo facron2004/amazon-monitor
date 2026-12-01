@@ -170,6 +170,18 @@ function evaluateAsinEvent(
   if (event.eventType === "LISTING_CHANGED") {
     return evaluateListingChange(event, snapshot);
   }
+  if (event.eventType === "BADGE_CHANGED") {
+    return evaluateBadgeChanged(event, snapshot);
+  }
+  if (event.eventType === "RATING_STRUCTURE_SHIFT") {
+    return evaluateRatingStructureShift(event, snapshot);
+  }
+  if (event.eventType === "PURCHASE_SURGE") {
+    return evaluatePurchaseSurge(event, snapshot);
+  }
+  if (event.eventType === "LISTING_ASSET_UPGRADE") {
+    return evaluateListingAssetUpgrade(event, snapshot);
+  }
   if (dropAsinEventTypes.has(event.eventType)) {
     return evaluateDropAsinEvent(event, snapshot);
   }
@@ -216,6 +228,73 @@ function evaluateListingChange(event: InsightEvent, snapshot: BestsellerRankSnap
     return { result: "REVERTED", reason: `Listing 的 ${fields.join(", ")} 已回退到事件前的状态` };
   }
   return { result: "UNCLEAR", reason: `Listing 在事件（${fields.join(", ")}）之后又发生了新的变化` };
+}
+
+/** Recommendation badge can disappear between reads; require a detail read to judge. */
+function evaluateBadgeChanged(event: InsightEvent, snapshot: BestsellerRankSnapshot): ReviewDecision {
+  if (!snapshot.detailCollectedAt) {
+    return { result: "UNCLEAR", reason: "复盘快照没有读取详情页，无法确认推荐位状态" };
+  }
+  const current = snapshot.cardBadge ?? null;
+  const after = event.evidence.badgeAfter ?? null;
+  const before = event.evidence.badgeBefore ?? null;
+  if (current === after) {
+    return { result: "CONTINUING", reason: `推荐位仍为 ${current ?? "无"}` };
+  }
+  if (current === before) {
+    return { result: "REVERTED", reason: `推荐位已回到事件前的 ${before ?? "无"}` };
+  }
+  return { result: "UNCLEAR", reason: `推荐位在事件后再次变化（当前 ${current ?? "无"}）` };
+}
+
+function evaluateRatingStructureShift(event: InsightEvent, snapshot: BestsellerRankSnapshot): ReviewDecision {
+  const current = snapshot.ratingDistribution?.fiveStar ?? null;
+  const after = event.evidence.fiveStarShareAfter ?? null;
+  const before = event.evidence.fiveStarShareBefore ?? null;
+  if (current === null || after === null) {
+    return { result: "UNCLEAR", reason: "复盘快照缺少评分分布" };
+  }
+  // Percentages wobble by a point or two day to day; only a real move counts.
+  if (Math.abs(current - after) <= 2) {
+    return { result: "CONTINUING", reason: `五星占比仍接近事件时的 ${after}%` };
+  }
+  if (before !== null && Math.abs(current - before) <= 2) {
+    return { result: "REVERTED", reason: `五星占比已回到事件前的 ${before}%` };
+  }
+  return { result: "UNCLEAR", reason: `五星占比在事件后继续变化（当前 ${current}%）` };
+}
+
+function evaluateListingAssetUpgrade(event: InsightEvent, snapshot: BestsellerRankSnapshot): ReviewDecision {
+  if (!snapshot.detailCollectedAt) {
+    return { result: "UNCLEAR", reason: "复盘快照没有读取详情页，无法确认 Listing 资产状态" };
+  }
+  // The signal does not record which asset appeared, so continuation means "the
+  // listing still shows at least one of them" rather than a per-asset comparison.
+  const assets = [
+    snapshot.hasAplusContent ? "A+" : null,
+    snapshot.hasVideo ? "视频" : null,
+    snapshot.hasBrandStory ? "品牌故事" : null
+  ].filter((value): value is string => value !== null);
+  if (assets.length > 0) {
+    return { result: "CONTINUING", reason: `Listing 资产仍在：${assets.join("、")}` };
+  }
+  return { result: "REVERTED", reason: "A+ 内容、视频与品牌故事均已不可见" };
+}
+
+function evaluatePurchaseSurge(event: InsightEvent, snapshot: BestsellerRankSnapshot): ReviewDecision {
+  const current = snapshot.boughtInPastMonth ?? null;
+  const after = event.evidence.boughtInPastMonthAfter ?? null;
+  const before = event.evidence.boughtInPastMonthBefore ?? null;
+  if (current === null || after === null) {
+    return { result: "UNCLEAR", reason: "复盘快照缺少月购量" };
+  }
+  if (current >= after) {
+    return { result: "CONTINUING", reason: `月购仍不低于事件时的 ${after}+` };
+  }
+  if (before !== null && current <= before) {
+    return { result: "REVERTED", reason: `月购已回落到事件前的 ${before}+` };
+  }
+  return { result: "UNCLEAR", reason: `月购回落到 ${current}+，低于事件时但高于事件前` };
 }
 
 function evaluateMissingAsin(event: InsightEvent): ReviewDecision {

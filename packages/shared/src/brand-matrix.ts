@@ -29,6 +29,22 @@ export function buildBrandMatrixSnapshots(input: BrandMatrixInput): BrandMatrixS
         }
       }
 
+      // Merchandising / sales-heat aggregates from the detail-page fields. A
+      // brand whose listings are all "Amazon's Choice" behaves very differently
+      // from one that only occupies rank slots, so the count belongs next to the
+      // rank counts.
+      const badgeCount = countBy(today, (item) => Boolean(item.cardBadge));
+      const boughtInPastMonthTotal = today.reduce((sum, item) => {
+        const bought = item.boughtInPastMonth ?? 0;
+        return sum + (Number.isFinite(bought) && bought > 0 ? bought : 0);
+      }, 0);
+      const fiveStarShares = today
+        .map((item) => item.ratingDistribution?.fiveStar)
+        .filter((share): share is number => typeof share === "number" && Number.isFinite(share));
+      const fiveStarShareAvg = fiveStarShares.length
+        ? Math.round((fiveStarShares.reduce((sum, share) => sum + share, 0) / fiveStarShares.length) * 10) / 10
+        : null;
+
       return {
         categoryId: input.category.id,
         categoryName: input.category.name,
@@ -48,6 +64,9 @@ export function buildBrandMatrixSnapshots(input: BrandMatrixInput): BrandMatrixS
         priceDownCount,
         couponCount: countBy(today, (item) => Boolean(item.couponText || item.couponValue || item.couponRate)),
         dealCount: countBy(today, (item) => Boolean(item.dealBadge)),
+        badgeCount,
+        boughtInPastMonthTotal,
+        fiveStarShareAvg,
         topAsins: today.slice(0, 5).map((item) => item.asin)
       };
     })

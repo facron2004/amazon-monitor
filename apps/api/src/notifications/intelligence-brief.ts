@@ -368,6 +368,7 @@ function buildMarketMetrics(input: { insightEvents: InsightEvent[]; categorySign
     if (signal.signalType === "major_rank_up" || signal.signalType.startsWith("new_top")) sets.rankingSurges.add(key);
     if (signal.signalType === "new_product_breakout" || signal.signalType === "new_top_100") sets.newListings.add(key);
     if (signal.signalType === "new_coupon" || signal.signalType === "new_deal") sets.couponChanges.add(key);
+    if (signal.signalType === "badge_gained" || signal.signalType === "badge_lost") sets.couponChanges.add(key);
   }
   for (const event of input.activityEvents) {
     const key = `${event.asin ?? event.categoryId}|${event.eventType}`;
@@ -390,7 +391,7 @@ function buildMarketMetrics(input: { insightEvents: InsightEvent[]; categorySign
 }
 
 function buildOtherChanges(input: { insightEvents: InsightEvent[]; categorySignals: CategorySignalLog[]; activityEvents: CompetitorActivityEvent[]; dailyChanges: DailyChange[] }): NotificationBriefData["otherChanges"] {
-  const buckets = new Map<string, Set<string>>([["价格变化", new Set<string>()], ["评论变化", new Set<string>()], ["Listing 更新", new Set<string>()], ["Coupon / Deal 更新", new Set<string>()], ["评分变化", new Set<string>()]]);
+  const buckets = new Map<string, Set<string>>([["价格变化", new Set<string>()], ["评论变化", new Set<string>()], ["Listing 更新", new Set<string>()], ["Coupon / Deal 更新", new Set<string>()], ["推荐位变化", new Set<string>()], ["评分变化", new Set<string>()], ["销量热度", new Set<string>()]]);
   for (const change of input.dailyChanges) {
     if (change.changeType.includes("price") || change.changeType === "historical_low") buckets.get("价格变化")!.add(`${change.asin}|${change.keyword}`);
     if (change.changeType.includes("coupon")) buckets.get("Coupon / Deal 更新")!.add(`${change.asin}|${change.keyword}`);
@@ -398,6 +399,10 @@ function buildOtherChanges(input: { insightEvents: InsightEvent[]; categorySigna
   for (const signal of input.categorySignals) {
     if (signal.signalType === "price_drop") buckets.get("价格变化")!.add(`${signal.asin}|${signal.categoryId}`);
     if (["new_coupon", "new_deal"].includes(signal.signalType)) buckets.get("Coupon / Deal 更新")!.add(`${signal.asin}|${signal.categoryId}`);
+    if (["badge_gained", "badge_lost"].includes(signal.signalType)) buckets.get("推荐位变化")!.add(`${signal.asin}|${signal.categoryId}`);
+    if (["rating_share_up", "rating_share_down"].includes(signal.signalType)) buckets.get("评分变化")!.add(`${signal.asin}|${signal.categoryId}`);
+    if (signal.signalType === "purchases_surge") buckets.get("销量热度")!.add(`${signal.asin}|${signal.categoryId}`);
+    if (signal.signalType === "listing_asset_gained") buckets.get("Listing 更新")!.add(`${signal.asin}|${signal.categoryId}`);
   }
   for (const event of input.activityEvents) {
     if (event.eventType === "price_drop") buckets.get("价格变化")!.add(`${event.asin}|${event.eventKey}`);
@@ -446,13 +451,17 @@ function eventTag(eventType: InsightEvent["eventType"]): string {
   if (["PRICE_DROP", "PRICE_NEW_LOW"].includes(eventType)) return "💰 价格异动";
   if (["COUPON_ADDED", "COUPON_REMOVED", "DEAL_ADDED", "DEAL_REMOVED"].includes(eventType)) return "🎟 促销变化";
   if (eventType === "NEW_PRODUCT_BREAKOUT") return "🆕 新品突破";
+  if (eventType === "BADGE_CHANGED") return "🏅 推荐位变化";
+  if (eventType === "RATING_STRUCTURE_SHIFT") return "⭐ 评分结构变化";
+  if (eventType === "PURCHASE_SURGE") return "🔥 销量热度跃升";
+  if (eventType === "LISTING_ASSET_UPGRADE") return "🧩 Listing 资产升级";
   if (["REVIEW_SPIKE", "REVIEW_NEGATIVE_CLUSTER"].includes(eventType)) return "⭐ Review 异动";
   if (["LISTING_CHANGED", "LISTING_HEALTH_LOW"].includes(eventType)) return "📝 Listing 变化";
   if (["CORE_COMPETITOR_RISK", "RANK_DROP", "DROPPED_FROM_TOP100"].includes(eventType)) return "⚠ 市场威胁";
   return `${insightEventTypeLabels[eventType]} / 市场信号`;
 }
-function signalTag(signalType: CategorySignalLog["signalType"]): string { if (signalType === "major_rank_up" || signalType.startsWith("new_top")) return "🚀 排名拉升"; if (signalType === "price_drop") return "💰 价格异动"; if (["new_coupon", "new_deal"].includes(signalType)) return "🎟 促销变化"; if (signalType === "new_product_breakout") return "🆕 新品突破"; return "⚠ 市场信号"; }
-function signalAction(signalType: CategorySignalLog["signalType"]): string { return signalType === "price_drop" || signalType === "new_coupon" || signalType === "new_deal" ? "检查该 ASIN 的价格、Coupon、Deal 与 Sponsored Ads 是否同步变化。" : "检查该 ASIN 的核心关键词和排名历史，确认信号是否形成持续趋势。"; }
+function signalTag(signalType: CategorySignalLog["signalType"]): string { if (signalType === "major_rank_up" || signalType.startsWith("new_top")) return "🚀 排名拉升"; if (signalType === "price_drop") return "💰 价格异动"; if (["new_coupon", "new_deal"].includes(signalType)) return "🎟 促销变化"; if (signalType === "badge_gained" || signalType === "badge_lost") return "🏅 推荐位变化"; if (signalType === "rating_share_up" || signalType === "rating_share_down") return "⭐ 评分结构变化"; if (signalType === "purchases_surge") return "🔥 销量热度跃升"; if (signalType === "listing_asset_gained") return "🧩 Listing 资产升级"; if (signalType === "new_product_breakout") return "🆕 新品突破"; return "⚠ 市场信号"; }
+function signalAction(signalType: CategorySignalLog["signalType"]): string { if (signalType === "price_drop" || signalType === "new_coupon" || signalType === "new_deal") return "检查该 ASIN 的价格、Coupon、Deal 与 Sponsored Ads 是否同步变化。"; if (signalType === "badge_gained" || signalType === "badge_lost") return "检查该 ASIN 的 Listing 质量、Review 变化与类目排名，确认推荐位变化是否来自详情页改动。"; if (signalType === "rating_share_up" || signalType === "rating_share_down") return "核对评分分布与评论增长来源，确认是否为集中差评、补评或合并变体导致。"; if (signalType === "purchases_surge") return "检查价格、Coupon/Deal 与广告投放节奏，判断销量热度是否可持续。"; if (signalType === "listing_asset_gained") return "拆解该竞品新增的 A+/视频/品牌故事内容，评估是否需要跟进详情页改版。"; return "检查该 ASIN 的核心关键词和排名历史，确认信号是否形成持续趋势。"; }
 function activityLabel(eventType: CompetitorActivityEvent["eventType"]): string { return eventType === "price_drop" ? "降价" : eventType === "deal_start" ? "Deal 开始" : "新增 Coupon"; }
 
 function rankMetric(before: number | null, now: number | null, change?: number | null): NotificationBriefMetric | null { if (before === null && now === null) return null; const delta = change ?? (before !== null && now !== null ? before - now : null); return { label: "BSR", before: formatRank(before), now: formatRank(now), delta: delta && delta !== 0 ? `${delta > 0 ? "↑" : "↓"}${Math.abs(delta)} 名` : undefined }; }

@@ -1,6 +1,6 @@
 {
   "name": "amazon-keyword-competitor-monitor",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Amazon 关键词竞品价格与排名监控系统",
   "author": "Amazon Monitor Team",
   "private": true,
@@ -77,9 +77,12 @@
     "collect:sp-api-shadow-evidence": "node --import tsx scripts/collect-sp-api-shadow-evidence.ts",
     "benchmark:effective-metrics": "node --import tsx scripts/benchmark-effective-metrics.ts",
     "benchmark:effective-metrics:storage": "node --import tsx scripts/benchmark-effective-metrics.ts --file-backed",
+    "benchmark:detail-breaker": "node --no-warnings --import tsx scripts/benchmark-detail-breaker.ts",
+    "diagnose:collection": "node --no-warnings --import tsx scripts/benchmark-collection-timing.ts",
     "inspect:db-storage": "node --import tsx scripts/inspect-sqlite-storage.ts",
     "worker": "cross-env ENABLE_CRON=false tsx apps/api/src/worker.ts",
-    "collect:review-voc": "cross-env ENABLE_CRON=false tsx apps/api/src/cli.ts review-voc"
+    "collect:review-voc": "cross-env ENABLE_CRON=false tsx apps/api/src/cli.ts review-voc",
+    "collect:competitor-voc": "cross-env ENABLE_CRON=false tsx apps/api/src/cli.ts competitor-voc"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",

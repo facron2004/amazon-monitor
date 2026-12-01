@@ -64,6 +64,12 @@ interface BuildInsightInput {
   couponBefore: string | null;
   couponAfter: string | null;
   dealType: string | null;
+  badgeBefore?: string | null;
+  badgeAfter?: string | null;
+  fiveStarShareBefore?: number | null;
+  fiveStarShareAfter?: number | null;
+  boughtInPastMonthBefore?: number | null;
+  boughtInPastMonthAfter?: number | null;
   priceLowWindow: "T30" | "T60" | "T90" | "ALL" | null;
   attributionTags: AttributionTag[];
   evidenceItems: string[];
@@ -121,6 +127,12 @@ export function buildInsightEvent(context: InsightBuildContext, input: BuildInsi
       couponBefore: input.couponBefore,
       couponAfter: input.couponAfter,
       dealType: input.dealType,
+      badgeBefore: input.badgeBefore,
+      badgeAfter: input.badgeAfter,
+      fiveStarShareBefore: input.fiveStarShareBefore,
+      fiveStarShareAfter: input.fiveStarShareAfter,
+      boughtInPastMonthBefore: input.boughtInPastMonthBefore,
+      boughtInPastMonthAfter: input.boughtInPastMonthAfter,
       brandRisingCount: input.brand?.rankUpCount ?? null,
       brandNewEntryCount: input.brand?.newEntryCount ?? null,
       brandDroppedCount: input.brand?.droppedCount ?? null,
@@ -285,6 +297,20 @@ function eventTitle(input: BuildInsightInput): string {
   }
   if (input.eventType === "PRICE_NEW_LOW") {
     return `【价格新低】${target} 触达 ${input.priceLowWindow ?? ""} 低价`;
+  }
+  if (input.eventType === "BADGE_CHANGED") {
+    const direction = input.badgeAfter ? `获得 ${input.badgeAfter}` : `失去 ${input.badgeBefore ?? "推荐位"}`;
+    return `【推荐位变化】${target} ${direction}`;
+  }
+  if (input.eventType === "RATING_STRUCTURE_SHIFT") {
+    const direction = (input.fiveStarShareAfter ?? 0) < (input.fiveStarShareBefore ?? 0) ? "下降" : "上升";
+    return `【评分结构变化】${target} 五星占比${direction}`;
+  }
+  if (input.eventType === "PURCHASE_SURGE") {
+    return `【销量热度跃升】${target} 月购 ${input.boughtInPastMonthBefore ?? "-"}+ -> ${input.boughtInPastMonthAfter ?? "-"}+`;
+  }
+  if (input.eventType === "LISTING_ASSET_UPGRADE") {
+    return `【Listing 资产升级】${target} 新增详情页资产，评估是否需要跟进改版`;
   }
   return `【${eventTypeLabel(input.eventType)}】${target}`;
 }

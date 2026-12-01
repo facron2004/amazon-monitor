@@ -1054,6 +1054,34 @@
         "responses": { "200": { "description": "Organization-scoped competitor folders" } }
       }
     },
+    "/competitors/{asin}/reviews": {
+      "get": {
+        "summary": "Get collected competitor review samples",
+        "parameters": [
+          {
+            "name": "asin",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[A-Z0-9]{10}$" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 0, "default": 0 }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Competitor review samples, newest first" },
+          "400": { "description": "Invalid ASIN" },
+          "404": { "description": "Competitor not tracked by this organization" }
+        }
+      }
+    },
     "/competitors/{asin}/link": {
       "get": {
         "summary": "Get a competitor Amazon product link",
@@ -3640,6 +3668,33 @@
         }
       }
     },
+    "/keywords/{id}/market-size": {
+      "get": {
+        "summary": "Get keyword SERP market size over time",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "schema": { "type": "string", "format": "date" }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 180, "default": 30 }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Per-day result totals and the change rate" },
+          "404": { "description": "Keyword not found" }
+        }
+      }
+    },
     "/categories": {
       "get": {
         "summary": "List monitored categories",
@@ -5865,6 +5920,21 @@
             "description": "Structured period insight report with markdown and optional aiSummary metadata"
           },
           "400": { "description": "Invalid query input" }
+        }
+      }
+    },
+    "/collectors/duration-trend": {
+      "get": {
+        "summary": "Get per-day collection phase timings",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 90, "default": 7 }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Daily average list/detail timings and job counts" }
         }
       }
     },

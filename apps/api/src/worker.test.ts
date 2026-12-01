@@ -21,12 +21,15 @@ describe("worker job timeout", () => {
 
   it("aborts the running job and rejects at the deadline", async () => {
     let signal: AbortSignal | undefined;
-    const startedAt = Date.now();
     const store = openAppStore(":memory:");
     store.reset();
     const queued = store.pushJob("keyword", 1, "2026-05-17");
     const job = store.claimNextJob("timeout-test-worker", 60_000)!;
 
+    // Measure the deadline itself, not the in-memory schema build above: on a loaded
+    // CI box openAppStore() alone can exceed a second, which made this assertion
+    // report a timeout regression whenever the machine was busy.
+    const startedAt = Date.now();
     await expect(
       runJobWithTimeout(
         store,

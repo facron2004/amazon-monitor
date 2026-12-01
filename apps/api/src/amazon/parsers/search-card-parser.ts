@@ -13,7 +13,10 @@ import {
   uniqueElements,
   normalizeSpace,
   reviewCandidate,
-  findReviewText
+  findReviewText,
+  boughtInPastMonthPatterns,
+  parseBoughtInPastMonth,
+  normalizeCardBadge
 } from "./parser-utils.js";
 
 // Re-export shared utils so consumers can import from the parser barrel.
@@ -31,8 +34,21 @@ export {
   uniqueElements,
   normalizeSpace,
   reviewCandidate,
-  findReviewText
+  findReviewText,
+  boughtInPastMonthPatterns,
+  parseBoughtInPastMonth,
+  normalizeCardBadge
 };
+
+/** Badge-scoped containers: text inside these is a merchandising badge, not a title. */
+export const CARD_BADGE_SELECTOR = [
+  '[data-cy="badge-recipe"]',
+  '[data-a-badge-type]',
+  ".a-badge",
+  ".a-badge-label",
+  ".a-badge-label-inner",
+  ".s-label-popover-default"
+].join(", ");
 
 export const SEARCH_CARD_SELECTOR = [
   '[data-component-type="s-search-result"][data-asin]',
@@ -40,6 +56,59 @@ export const SEARCH_CARD_SELECTOR = [
   ".s-result-item[data-asin]",
   '[data-asin]:not([data-asin=""])'
 ].join(", ");
+
+export interface SearchResultMeta {
+  /** Index of the first result on the page (1-based). */
+  start: number;
+  /** Index of the last result on the page. */
+  end: number;
+  /** Total result count, when Amazon prints a concrete number. */
+  total: number | null;
+  /** Results per page derived from the range (end - start + 1). */
+  perPage: number;
+  /** Raw header text, for diagnostics. */
+  text: string;
+}
+
+/**
+ * Read the "1-16 of over 10,000 results" header.
+ *
+ * The results-per-page figure is what the collector needs to decide whether a
+ * SERP really is lazily appending more cards: the US layout ships 16 results per
+ * page and appends nothing on scroll, so scrolling to 48 wastes time on every
+ * page. (The total is also the only public "market size" figure Amazon prints.)
+ */
+export function extractSearchResultMeta(): SearchResultMeta | null {
+  const selectors = [
+    '[data-component-type="s-result-info-bar"] h2',
+    '[data-component-type="s-result-info-bar"] span',
+    '[data-component-type="s-search-results"] h2',
+    "h2.a-size-base.a-color-base",
+    ".s-breadcrumb h2",
+    "span.a-color-state"
+  ];
+  const rangePattern = /(\d[\d.,]*)\s*[-\u2013]\s*(\d[\d.,]*)/;
+  for (const element of Array.from(document.querySelectorAll<HTMLElement>(selectors.join(", ")))) {
+    const text = (element.innerText ?? element.textContent ?? "").replace(/\s+/g, " ").trim();
+    const match = rangePattern.exec(text);
+    if (!match || text.length > 200) continue;
+    const start = Number(match[1].replace(/[.,]/g, ""));
+    const end = Number(match[2].replace(/[.,]/g, ""));
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start > 500) continue;
+    // Total: the largest number after the range, e.g. "1-16 of over 10,000 results".
+    const totalCandidates = (text.slice(match.index + match[0].length).match(/\d[\d.,]*/g) ?? [])
+      .map((value) => Number(value.replace(/[.,]/g, "")))
+      .filter((value) => Number.isFinite(value) && value >= end);
+    return {
+      start,
+      end,
+      total: totalCandidates.length ? Math.max(...totalCandidates) : null,
+      perPage: end - start + 1,
+      text
+    };
+  }
+  return null;
+}
 
 export function extractSearchCards(): SerpProductInput[] {
   // Inlined from parser-utils.ts for page.evaluate serialization
@@ -210,6 +279,18 @@ export function extractSearchCards(): SerpProductInput[] {
       if (/GBP/i.test(trimmed)) return "GBP";
       if (/EUR/i.test(trimmed)) return "EUR";
       if (/JPY/i.test(trimmed)) return "JPY";
+      const prefixed = /(?:^|[^A-Za-z])(CDN|CA|AU|US|C|A|S|HK|MX|R|NZ)\$/i.exec(trimmed);
+      if (prefixed) {
+        const code = prefixed[1].toUpperCase();
+        if (code === "CDN" || code === "CA" || code === "C") return "CAD";
+        if (code === "AU" || code === "A") return "AUD";
+        if (code === "US") return "USD";
+        if (code === "S") return "SGD";
+        if (code === "HK") return "HKD";
+        if (code === "MX") return "MXN";
+        if (code === "R") return "BRL";
+        if (code === "NZ") return "NZD";
+      }
       const match = trimmed.match(/[$£€¥]/);
       if (match?.[0] === '£') return "GBP";
       if (match?.[0] === '€') return "EUR";
@@ -285,6 +366,65 @@ export function extractSearchCards(): SerpProductInput[] {
       const firstWord = title.trim().split(/\s+/)[0];
       return firstWord || null;
     },
+    // Shared logic from parser-utils.ts (inlined for page.evaluate)
+    boughtInPastMonthPatterns(): RegExp[] {
+      return [
+        /\b([\d.,]+)\s*(k|m)?\+?\s*(?:bought|purchased)\s+in\s+past\s+month\b/i,
+        /\b([\d.,]+)\s*(k|m)?\+?\s*mal\s+im\s+letzten\s+monat\s+gekauft\b/i,
+        /\b([\d.,]+)\s*(k|m)?\+?\s*achet[ée]s?\s+au\s+cours\s+du\s+mois\s+dernier\b/i,
+        /\b([\d.,]+)\s*(k|m)?\+?\s*comprados?\s+en\s+el\s+[úu]ltimo\s+mes\b/i,
+        /\b([\d.,]+)\s*(k|m)?\+?\s*acquistati\s+nel\s+mese\s+scorso\b/i,
+        /過去\s*1\s*か月で\s*([\d.,]+)\s*(k|m)?\s*(?:点|個)?購入/i
+      ];
+    },
+    parseBoughtInPastMonth(value: string): number | null {
+      const text = (value || "").replace(/\s+/g, " ").trim();
+      if (!text) return null;
+      let match: RegExpMatchArray | undefined;
+      for (const pattern of h.boughtInPastMonthPatterns()) {
+        match = text.match(pattern) ?? undefined;
+        if (match) break;
+      }
+      const rawNumber = match?.[1]?.trim();
+      if (!rawNumber) return null;
+      const unit = (match?.[2] ?? "").toLowerCase();
+      const base = unit ? Number(rawNumber.replace(/,/g, ".")) : Number(rawNumber.replace(/[.,]/g, ""));
+      if (!Number.isFinite(base) || base < 0) return null;
+      const multiplier = unit === "k" ? 1000 : unit === "m" ? 1000000 : 1;
+      return Math.round(base * multiplier);
+    },
+    normalizeCardBadge(value: string): string | null {
+      const text = (value || "").replace(/\s+/g, " ").trim();
+      if (!text || text.length > 80) return null;
+      if (/amazon['\u2019]?s\s+choice/i.test(text)) return "Amazon's Choice";
+      if (/overall\s+pick/i.test(text)) return "Overall Pick";
+      if (/(?:#1\s+)?best\s*seller/i.test(text)) return "Best Seller";
+      if (/new\s+release/i.test(text)) return "New Release";
+      return null;
+    },
+    findBoughtInPastMonth(root: HTMLElement): number | null {
+      const lines = (root.innerText || "").split(/\r?\n/);
+      for (const line of lines) {
+        const value = h.parseBoughtInPastMonth(line);
+        if (value !== null) return value;
+      }
+      return null;
+    },
+    findCardBadge(root: HTMLElement): string | null {
+      const badgeSelector = '[data-cy="badge-recipe"], [data-a-badge-type], .a-badge, .a-badge-label, .a-badge-label-inner, .s-label-popover-default';
+      for (const element of Array.from(root.querySelectorAll<HTMLElement>(badgeSelector))) {
+        const badge = h.normalizeCardBadge(
+          `${element.getAttribute("aria-label") ?? ""} ${element.innerText ?? ""} ${element.textContent ?? ""}`
+        );
+        if (badge) return badge;
+      }
+      // Some variants paint the badge as the first token of the card text. Only
+      // the two unambiguous badges may be taken from free text: product titles
+      // routinely contain the words "best seller".
+      const firstLine = ((root.innerText || "").split(/\r?\n/)[0] ?? "").slice(0, 80);
+      const fallback = h.normalizeCardBadge(firstLine);
+      return fallback === "Amazon's Choice" || fallback === "Overall Pick" ? fallback : null;
+    },
     uniqueElements(elements: HTMLElement[]): HTMLElement[] {
       return Array.from(new Set(elements));
     },
@@ -350,7 +490,9 @@ export function extractSearchCards(): SerpProductInput[] {
         isSponsored,
         isPrime: Boolean(card.querySelector('[aria-label*="Prime"], .s-prime, i.a-icon-prime')),
         dealBadge,
-        deliveryText: h.textOf(card, ['[data-cy="delivery-recipe"]', '[data-cy="delivery-block"]', ".a-color-base.a-text-bold"])
+        deliveryText: h.textOf(card, ['[data-cy="delivery-recipe"]', '[data-cy="delivery-block"]', ".a-color-base.a-text-bold"]),
+        cardBadge: h.findCardBadge(card),
+        boughtInPastMonth: h.findBoughtInPastMonth(card)
       };
     })
     .filter((item): item is SerpProductInput => item !== null);

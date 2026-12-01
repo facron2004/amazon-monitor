@@ -2,8 +2,10 @@
 import { FolderOpen } from "@lucide/vue";
 import type { CompetitorFolder } from "@amazon-monitor/shared";
 import {
+  competitorSortOptions,
   competitorSourceOptions,
   competitorTierOptions,
+  type CompetitorSortMode,
   type CompetitorSourceFilter,
   type CompetitorTierFilter
 } from "../constants/competitors";
@@ -15,6 +17,7 @@ interface Props {
   competitorQuery: string;
   competitorSourceFilter: CompetitorSourceFilter;
   competitorTierFilter: CompetitorTierFilter;
+  competitorSort: CompetitorSortMode;
   selectedCompetitorKeywordId: number | null;
 }
 
@@ -22,6 +25,7 @@ interface Emits {
   (e: "update:competitor-query", value: string): void;
   (e: "update:competitor-source-filter", value: CompetitorSourceFilter): void;
   (e: "update:competitor-tier-filter", value: CompetitorTierFilter): void;
+  (e: "update:competitor-sort", value: CompetitorSortMode): void;
   (e: "select-competitor-folder", keywordId: number | null): void;
 }
 
@@ -45,6 +49,11 @@ const emit = defineEmits<Emits>();
       </select>
       <select :value="competitorTierFilter" aria-label="按竞品分层筛选" @change="emit('update:competitor-tier-filter', ($event.target as HTMLSelectElement).value as CompetitorTierFilter)">
         <option v-for="option in competitorTierOptions" :key="option.value" :value="option.value">
+          {{ option.label }}
+        </option>
+      </select>
+      <select :value="competitorSort" aria-label="竞品排序方式" @change="emit('update:competitor-sort', ($event.target as HTMLSelectElement).value as CompetitorSortMode)">
+        <option v-for="option in competitorSortOptions" :key="option.value" :value="option.value">
           {{ option.label }}
         </option>
       </select>

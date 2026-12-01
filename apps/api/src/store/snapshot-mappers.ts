@@ -7,9 +7,10 @@ import type {
   CompetitorActivityEvent,
   IceTypeTag,
   ProductSyncStatus,
-  ProductPriceHistory
+  ProductPriceHistory,
+  RatingDistribution
 } from "@amazon-monitor/shared";
-import { parseJsonArray } from "./json-utils.js";
+import { flagFromInt, parseJsonArray, parseJsonObject } from "./json-utils.js";
 
 export interface BestsellerSnapshotRow {
   id: number;
@@ -39,6 +40,16 @@ export interface BestsellerSnapshotRow {
   effective_deal_badge?: string | null;
   bsr_rank: number | null;
   bsr_category: string | null;
+  card_badge?: string | null;
+  bought_in_past_month?: number | null;
+  detail_collected_at?: string | null;
+  seller_text?: string | null;
+  availability_text?: string | null;
+  rating_distribution_json?: string | null;
+  has_aplus_content?: number | null;
+  date_first_available?: string | null;
+  has_video?: number | null;
+  has_brand_story?: number | null;
   data_source: string;
   last_synced_at: string | null;
   sync_status: ProductSyncStatus;
@@ -72,6 +83,16 @@ export function mapBestsellerSnapshot(row: BestsellerSnapshotRow): BestsellerRan
     dealBadge: row.effective_deal_badge !== undefined ? row.effective_deal_badge : row.deal_badge,
     bsrRank: row.bsr_rank,
     bsrCategory: row.bsr_category,
+    cardBadge: row.card_badge ?? null,
+    boughtInPastMonth: row.bought_in_past_month ?? null,
+    detailCollectedAt: row.detail_collected_at ?? null,
+    sellerText: row.seller_text ?? null,
+    availabilityText: row.availability_text ?? null,
+    ratingDistribution: parseJsonObject<RatingDistribution>(row.rating_distribution_json),
+    hasAplusContent: flagFromInt(row.has_aplus_content),
+    hasVideo: flagFromInt(row.has_video),
+    hasBrandStory: flagFromInt(row.has_brand_story),
+    dateFirstAvailable: row.date_first_available ?? null,
     dataSource: row.data_source,
     lastSyncedAt: row.last_synced_at,
     syncStatus: row.sync_status,
@@ -98,6 +119,9 @@ export interface BrandMatrixRow {
   price_down_count: number;
   coupon_count: number;
   deal_count: number;
+  badge_count?: number | null;
+  bought_in_past_month_total?: number | null;
+  five_star_share_avg?: number | null;
   top_asins_json: string | null;
   created_at: string;
 }
@@ -122,6 +146,9 @@ export function mapBrandMatrix(row: BrandMatrixRow): BrandMatrixSnapshot {
     priceDownCount: row.price_down_count,
     couponCount: row.coupon_count,
     dealCount: row.deal_count,
+    badgeCount: row.badge_count ?? 0,
+    boughtInPastMonthTotal: row.bought_in_past_month_total ?? 0,
+    fiveStarShareAvg: row.five_star_share_avg ?? null,
     topAsins: parseJsonArray<string>(row.top_asins_json),
     createdAt: row.created_at
   };

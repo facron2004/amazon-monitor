@@ -156,7 +156,10 @@ function formatNumber(value: number | null): string {
     </div>
 
     <div v-if="showEmptyState" class="overview-operations__empty">
-      <img src="/operations-empty-state.png" alt="" />
+      <picture>
+        <source srcset="/operations-empty-state.webp" type="image/webp" />
+        <img src="/operations-empty-state.png" alt="" width="72" height="46" decoding="async" />
+      </picture>
       <div>
         <strong>尚无经营指标</strong>
         <p>添加自营 SKU 并完成首次数据同步后，这里会呈现销售、广告与库存状态。</p>

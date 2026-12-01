@@ -14,6 +14,7 @@ import {
   reviewTimeoutMs
 } from "./config.js";
 import { createAmazonContext } from "./context.js";
+import { assertMarketplaceFidelity } from "./marketplace-fidelity.js";
 import { assertReviewPageNotBlocked, saveReviewCollectorScreenshot } from "./page-guards.js";
 import { extractRawReviewCards, mapRawReviewCard, REVIEW_CARD_SELECTOR } from "./parsers/review-card-parser.js";
 import { sharedReviewRequestPacer } from "./review-rate-limiter.js";
@@ -21,7 +22,8 @@ import { isAmazonReviewBlockError, isRetryableReviewError } from "./retry.js";
 import { buildReviewPageUrl } from "./urls.js";
 
 export interface ReviewCollectTarget {
-  productId: number;
+  /** Owned product row; omitted when collecting a competitor ASIN. */
+  productId?: number;
   asin: string;
   marketplace: string;
   /** Cap of review list pages for this run; defaults to AMAZON_REVIEW_MAX_PAGES. */
@@ -85,6 +87,9 @@ export class PlaywrightAmazonReviewCollector implements AmazonReviewCollector {
             await pacer.waitForSlot(options.signal);
             await page.goto(url, { waitUntil: "domcontentloaded", timeout: reviewTimeoutMs() });
             await waitForNetworkIdleIfEnabled(page, reviewTimeoutMs());
+            // Geo-redirected reviews belong to another catalogue; refuse them before
+            // they are attributed to an ASIN the monitor never asked about.
+            await assertMarketplaceFidelity(page, target.marketplace, `reviews ASIN ${target.asin}`);
             await assertReviewPageNotBlocked(page, target.asin, pageNo, date);
             collected = await readReviewPage(page, pageNo, target.asin, date);
             break;

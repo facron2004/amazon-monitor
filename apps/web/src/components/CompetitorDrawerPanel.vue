@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, watch } from "vue";
 import { CalendarDays, ExternalLink, Star, StarOff, X } from "@lucide/vue";
 import { ElOption, ElSelect, ElTag } from "element-plus";
-import type { AsinWatchLevel, AsinWatchState, CompetitorPoolItem } from "@amazon-monitor/shared";
+import type { AsinWatchLevel, AsinWatchState, CompetitorPoolItem, RatingDistribution } from "@amazon-monitor/shared";
+import ListingAssetChips from "./ListingAssetChips.vue";
+import { presentListingAssetChips } from "../utils/listing-assets";
+import { listingAgeLabel } from "../utils/listing-age";
 import {
   competitorSourceLabel,
   competitorTierLabel,
+  formatCompactCount,
   formatCount,
-  formatMoney,
   iceTypeLabel,
   imgFallback,
   validCouponText,
@@ -21,7 +24,9 @@ import {
   findCompetitorWatchState,
   normalizeCompetitorWatchLevel
 } from "../utils/competitorWatchState";
+import { useCompetitorReviewSamples } from "../composables/useCompetitorReviewSamples";
 import { useWriteAccess } from "../composables/useWriteAccess";
+import { formatMoneyForMarketplace } from "../utils/marketplace-money";
 
 interface Props {
   selectedCompetitor: CompetitorPoolItem | null;
@@ -46,6 +51,52 @@ const selectedWatchState = computed(() => {
   return competitor ? findCompetitorWatchState(props.watchStates, competitor.asin) : null;
 });
 const selectedWatchLevel = computed(() => competitorWatchLevel(selectedWatchState.value));
+
+/** Compact one-line star mix for the drawer (5★ 70% · 4★ 20% · …). */
+function ratingShareText(distribution: RatingDistribution): string {
+  return [
+    [5, distribution.fiveStar],
+    [4, distribution.fourStar],
+    [3, distribution.threeStar],
+    [2, distribution.twoStar],
+    [1, distribution.oneStar]
+  ]
+    .map(([star, share]) => `${star}★ ${share}%`)
+    .join(" · ");
+}
+
+const assetFlags = computed(() => ({
+  hasAplusContent: props.selectedCompetitor?.hasAplusContent ?? null,
+  hasVideo: props.selectedCompetitor?.hasVideo ?? null,
+  hasBrandStory: props.selectedCompetitor?.hasBrandStory ?? null
+}));
+const assetsKnown = computed(() =>
+  [assetFlags.value.hasAplusContent, assetFlags.value.hasVideo, assetFlags.value.hasBrandStory]
+    .some((value) => value !== null && value !== undefined)
+);
+const assetsPresent = computed(() => presentListingAssetChips(assetFlags.value));
+
+const {
+  samples: reviewSamples,
+  visibleSamples: visibleReviewSamples,
+  negativeCount: negativeReviewCount,
+  showNegativeOnly: showNegativeReviewsOnly,
+  loading: reviewSamplesLoading,
+  error: reviewSamplesError,
+  load: loadReviewSamples
+} = useCompetitorReviewSamples();
+
+watch(
+  () => props.selectedCompetitor?.asin ?? null,
+  (asin) => {
+    void loadReviewSamples(asin);
+  },
+  { immediate: true }
+);
+
+function reviewStars(rating: number): string {
+  return "★".repeat(Math.max(0, Math.min(5, Math.round(rating)))) + "☆".repeat(Math.max(0, 5 - Math.round(rating)));
+}
 
 function updateWatchLevel(value: unknown): void {
   if (!props.selectedCompetitor || !canManageCompetitors.value) return;
@@ -120,18 +171,69 @@ function updateWatchLevel(value: unknown): void {
       </article>
       <article>
         <span>最新价 / 最低价</span>
-        <strong>{{ formatMoney(selectedCompetitor.latestPrice) }}</strong>
-        <small>{{ formatMoney(selectedCompetitor.lowestPrice) }}</small>
+        <strong>{{ formatMoneyForMarketplace(selectedCompetitor.latestPrice, selectedCompetitor.marketplace) }}</strong>
+        <small>{{ formatMoneyForMarketplace(selectedCompetitor.lowestPrice, selectedCompetitor.marketplace) }}</small>
       </article>
       <article>
         <span>评论数</span>
         <strong>{{ formatCount(selectedCompetitor.latestReviewCount) }}</strong>
       </article>
       <article>
+        <span>徽章 / 近月购</span>
+        <strong>{{ selectedCompetitor.cardBadge || "-" }}</strong>
+        <small>{{ selectedCompetitor.boughtInPastMonth ? `${formatCompactCount(selectedCompetitor.boughtInPastMonth)}+` : "-" }}</small>
+      </article>
+      <article>
         <span>BSR</span>
         <strong>{{ selectedCompetitor.latestBsrRank ? `#${selectedCompetitor.latestBsrRank}` : "-" }}</strong>
         <small>{{ selectedCompetitor.latestBsrCategory || "-" }}</small>
       </article>
+    </div>
+
+    <div v-if="selectedCompetitor.sellerText || selectedCompetitor.availabilityText" class="drawer-section">
+      <h3>卖家 / 库存</h3>
+      <p v-if="selectedCompetitor.sellerText">{{ selectedCompetitor.sellerText }}</p>
+      <p v-if="selectedCompetitor.availabilityText">库存：{{ selectedCompetitor.availabilityText }}</p>
+    </div>
+
+    <div v-if="selectedCompetitor.ratingDistribution" class="drawer-section">
+      <h3>评分分布</h3>
+      <p>{{ ratingShareText(selectedCompetitor.ratingDistribution) }}</p>
+    </div>
+
+    <div class="drawer-section competitor-review-section">
+      <h3>买家评论</h3>
+      <p v-if="reviewSamplesLoading"><small>正在读取评论…</small></p>
+      <p v-else-if="reviewSamplesError"><small>评论读取失败：{{ reviewSamplesError }}</small></p>
+      <template v-else-if="reviewSamples.length > 0">
+        <div class="competitor-review-head">
+          <small>已采集 {{ reviewSamples.length }} 条 · 差评 {{ negativeReviewCount }} 条</small>
+          <button type="button" class="review-filter" :class="{ active: showNegativeReviewsOnly }" @click="showNegativeReviewsOnly = !showNegativeReviewsOnly">
+            只看差评
+          </button>
+        </div>
+        <ul class="competitor-review-list">
+          <li v-for="sample in visibleReviewSamples.slice(0, 8)" :key="`${sample.reviewDate}-${sample.title}`">
+            <div class="competitor-review-head">
+              <span class="review-stars" :title="`${sample.rating} 星`">{{ reviewStars(sample.rating) }}</span>
+              <small>{{ sample.reviewDate }}<template v-if="sample.verifiedPurchase"> · 已验证购买</template></small>
+            </div>
+            <strong>{{ sample.title || "(无标题)" }}</strong>
+            <p class="review-snippet">{{ sample.body }}</p>
+          </li>
+        </ul>
+        <p v-if="visibleReviewSamples.length === 0"><small>没有差评样本</small></p>
+      </template>
+      <p v-else><small>尚未采集到评论；运行 npm run collect:competitor-voc 后显示</small></p>
+    </div>
+
+    <div v-if="assetsKnown" class="drawer-section">
+      <h3>Listing 资产</h3>
+      <ListingAssetChips v-if="assetsPresent.length > 0" :flags="assetFlags" compact />
+      <p v-else><small>未发现 A+ 内容 / 视频 / 品牌故事</small></p>
+      <p v-if="selectedCompetitor.dateFirstAvailable">
+        <small>上架时间：{{ listingAgeLabel(selectedCompetitor.dateFirstAvailable) ?? selectedCompetitor.dateFirstAvailable }}</small>
+      </p>
     </div>
 
     <div class="drawer-section">

@@ -92,6 +92,18 @@ export function inferCurrency(value: string): string {
   if (/GBP/i.test(trimmed)) return "GBP";
   if (/EUR/i.test(trimmed)) return "EUR";
   if (/JPY/i.test(trimmed)) return "JPY";
+  const prefixed = /(?:^|[^A-Za-z])(CDN|CA|AU|US|C|A|S|HK|MX|R|NZ)\$/i.exec(trimmed);
+  if (prefixed) {
+    const code = prefixed[1].toUpperCase();
+    if (code === "CDN" || code === "CA" || code === "C") return "CAD";
+    if (code === "AU" || code === "A") return "AUD";
+    if (code === "US") return "USD";
+    if (code === "S") return "SGD";
+    if (code === "HK") return "HKD";
+    if (code === "MX") return "MXN";
+    if (code === "R") return "BRL";
+    if (code === "NZ") return "NZD";
+  }
   const match = trimmed.match(/[$\u00A3\u20AC\u00A5]/);
   if (match?.[0] === "\u00A3") return "GBP";
   if (match?.[0] === "\u20AC") return "EUR";
@@ -119,6 +131,74 @@ export function parseRating(value: string): number | null {
 export function parseInteger(value: string): number | null {
   const match = value.replace(/,/g, "").match(/([0-9]+)/);
   return match ? Number(match[1]) : null;
+}
+
+// ── Merchandising badge & social proof ──────────────────────────────────
+
+/**
+ * Patterns for Amazon's "bought in past month" social-proof line across the
+ * marketplaces this project supports (en/de/fr/es/it/ja).
+ *
+ * Amazon renders a bucketed lower bound ("1K+", "500+", "2M+"), so the parsed
+ * value is an estimate, not an exact unit count — it is still the only public
+ * sales-velocity signal a keyword page exposes.
+ */
+export function boughtInPastMonthPatterns(): RegExp[] {
+  return [
+    /\b([\d.,]+)\s*(k|m)?\+?\s*(?:bought|purchased)\s+in\s+past\s+month\b/i,
+    /\b([\d.,]+)\s*(k|m)?\+?\s*mal\s+im\s+letzten\s+monat\s+gekauft\b/i,
+    /\b([\d.,]+)\s*(k|m)?\+?\s*achet[ée]s?\s+au\s+cours\s+du\s+mois\s+dernier\b/i,
+    /\b([\d.,]+)\s*(k|m)?\+?\s*comprados?\s+en\s+el\s+[úu]ltimo\s+mes\b/i,
+    /\b([\d.,]+)\s*(k|m)?\+?\s*acquistati\s+nel\s+mese\s+scorso\b/i,
+    /過去\s*1\s*か月で\s*([\d.,]+)\s*(k|m)?\s*(?:点|個)?購入/i
+  ];
+}
+
+/**
+ * Parse "1K+ bought in past month" into a count (1000). Returns `null` when the
+ * text carries no such line.
+ */
+export function parseBoughtInPastMonth(value: string): number | null {
+  const text = normalizeSpace(value);
+  if (!text) {
+    return null;
+  }
+  let match: RegExpMatchArray | undefined;
+  for (const pattern of boughtInPastMonthPatterns()) {
+    match = text.match(pattern) ?? undefined;
+    if (match) break;
+  }
+  const rawNumber = match?.[1]?.trim();
+  if (!rawNumber) {
+    return null;
+  }
+  const unit = (match?.[2] ?? "").toLowerCase();
+  // "1,5k" (decimal) vs "1.000" (thousands) — only the k/m suffix form carries
+  // a decimal separator, so the separator handling depends on it.
+  const base = unit ? Number(rawNumber.replace(/,/g, ".")) : Number(rawNumber.replace(/[.,]/g, ""));
+  if (!Number.isFinite(base) || base < 0) {
+    return null;
+  }
+  const multiplier = unit === "k" ? 1_000 : unit === "m" ? 1_000_000 : 1;
+  return Math.round(base * multiplier);
+}
+
+/**
+ * Canonical merchandising badge text. Amazon's Choice and Overall Pick are
+ * unambiguous; the "Best Seller" badge is only accepted from a badge element
+ * (callers pass badge-scoped text), because product titles often contain the
+ * words "best seller".
+ */
+export function normalizeCardBadge(value: string): string | null {
+  const text = normalizeSpace(value);
+  if (!text || text.length > 80) {
+    return null;
+  }
+  if (/amazon['\u2019]?s\s+choice/i.test(text)) return "Amazon's Choice";
+  if (/overall\s+pick/i.test(text)) return "Overall Pick";
+  if (/(?:#1\s+)?best\s*seller/i.test(text)) return "Best Seller";
+  if (/new\s+release/i.test(text)) return "New Release";
+  return null;
 }
 
 // ── Promo text processing ───────────────────────────────────────────────

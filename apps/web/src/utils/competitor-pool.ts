@@ -7,6 +7,7 @@ import type {
 } from "@amazon-monitor/shared";
 import { validCouponText } from "./formatters-promotions";
 import type {
+  CompetitorSortMode,
   CompetitorSourceFilter,
   CompetitorTierFilter,
 } from "../constants/competitors";
@@ -16,6 +17,7 @@ export interface FilterVisibleCompetitorsOptions {
   competitorQuery: string;
   competitorSourceFilter: CompetitorSourceFilter;
   competitorTierFilter: CompetitorTierFilter;
+  competitorSort?: CompetitorSortMode;
   watchStates?: AsinWatchState[];
 }
 
@@ -25,7 +27,7 @@ export function filterVisibleCompetitors(
   const query = options.competitorQuery.trim().toLowerCase();
   const watchByAsin = watchStateByAsin(options.watchStates ?? []);
 
-  return options.competitors.filter((item) => {
+  const matched = options.competitors.filter((item) => {
     const matchesSource =
       options.competitorSourceFilter === "all" ||
       item.sourceType === options.competitorSourceFilter ||
@@ -56,6 +58,56 @@ export function filterVisibleCompetitors(
         ))
     );
   });
+  return sortCompetitors(matched, options.competitorSort ?? "default");
+}
+
+/** How many of the detail-page assets a listing has (0–3). */
+function listingAssetScore(item: CompetitorPoolItem): number {
+  return [item.hasAplusContent, item.hasVideo, item.hasBrandStory].filter((value) => value === true).length;
+}
+
+function listingTimestamp(item: CompetitorPoolItem): number | null {
+  if (!item.dateFirstAvailable) return null;
+  const parsed = Date.parse(`${item.dateFirstAvailable}T00:00:00.000Z`);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Null values always sort last so "unknown" never looks best or worst. */
+function compareNullable(left: number | null, right: number | null, direction: "asc" | "desc"): number {
+  if (left === null && right === null) return 0;
+  if (left === null) return 1;
+  if (right === null) return -1;
+  return direction === "asc" ? left - right : right - left;
+}
+
+/**
+ * Reorder the filtered pool for the operator's current question ("what launched
+ * recently?", "who is investing in the listing?", "who ranks best?"). Sorting is
+ * stable for equal keys so the default order is preserved within ties.
+ */
+export function sortCompetitors(items: CompetitorPoolItem[], mode: CompetitorSortMode): CompetitorPoolItem[] {
+  if (mode === "default") return items;
+  const ranked = [...items];
+  const tieBreak = (left: CompetitorPoolItem, right: CompetitorPoolItem) =>
+    compareNullable(left.latestRank ?? null, right.latestRank ?? null, "asc");
+  ranked.sort((left, right) => {
+    if (mode === "new_listing") {
+      return (compareNullable(listingTimestamp(left), listingTimestamp(right), "desc")
+        || compareNullable(listingAssetScore(left), listingAssetScore(right), "desc")
+        || tieBreak(left, right));
+    }
+    if (mode === "assets") {
+      return (compareNullable(listingAssetScore(left), listingAssetScore(right), "desc") || tieBreak(left, right));
+    }
+    if (mode === "rank") {
+      return tieBreak(left, right);
+    }
+    if (mode === "reviews") {
+      return (compareNullable(left.latestReviewCount ?? null, right.latestReviewCount ?? null, "desc") || tieBreak(left, right));
+    }
+    return (compareNullable(left.latestPrice ?? null, right.latestPrice ?? null, "asc") || tieBreak(left, right));
+  });
+  return ranked;
 }
 
 export function findSelectedCompetitor(

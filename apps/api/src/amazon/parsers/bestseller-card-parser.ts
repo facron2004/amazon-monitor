@@ -205,6 +205,18 @@ export function extractBestSellerCards(input: { categoryName: string; categoryUr
       const trimmed = value.trim().replace(/\s+/g, "");
       if (/HKD/i.test(trimmed)) return "HKD";
       if (/USD/i.test(trimmed)) return "USD";
+      const prefixed = /(?:^|[^A-Za-z])(CDN|CA|AU|US|C|A|S|HK|MX|R|NZ)\$/i.exec(trimmed);
+      if (prefixed) {
+        const code = prefixed[1].toUpperCase();
+        if (code === "CDN" || code === "CA" || code === "C") return "CAD";
+        if (code === "AU" || code === "A") return "AUD";
+        if (code === "US") return "USD";
+        if (code === "S") return "SGD";
+        if (code === "HK") return "HKD";
+        if (code === "MX") return "MXN";
+        if (code === "R") return "BRL";
+        if (code === "NZ") return "NZD";
+      }
       const match = trimmed.match(/[$£€¥]/);
       return match?.[0] ?? "$";
     },

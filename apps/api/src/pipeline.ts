@@ -9,10 +9,12 @@ import {
   type BsrRankHistory,
   type CollectTaskLog,
   type KeywordMonitor,
+  type KeywordSerpSummary,
   type SerpSnapshot
 } from "@amazon-monitor/shared";
 import { PlaywrightAmazonSearchCollector, runLimitedConcurrency, type AmazonSearchCollector } from "./amazon-collector.js";
 import { abortErrorIfSignaled, throwIfAborted } from "./amazon/abort.js";
+import type { CollectionPhaseStats } from "./amazon/types.js";
 import { intEnv } from "./amazon/config.js";
 import { resolveCollectionDataSource } from "./collection-provenance.js";
 import { generateKeywordSnapshotDiffEvents } from "./insights/keyword-snapshot-diff-generator.js";
@@ -25,6 +27,12 @@ export interface CollectionOptions {
   forceRefresh?: boolean;
   dataSource?: string;
   ensureActive?: () => void;
+  /**
+   * Epoch ms after which the collector stops starting new pages/products so the
+   * worker's wall-clock deadline is not hit with nothing stored. `undefined`
+   * for CLI runs, which stay unbounded.
+   */
+  deadlineAt?: number;
 }
 
 const defaultCollector = new PlaywrightAmazonSearchCollector();
@@ -60,13 +68,41 @@ export async function runCollectionForKeyword(
   try {
     ensureCollectionActive(options);
     console.log(`[${ts()}] [Pipeline] Collecting keyword="${keyword.keyword}" marketplace=${keyword.marketplace} pages=${keyword.crawlPages}...`);
+    const phaseStats: { value: CollectionPhaseStats | null } = { value: null };
     const pages = await collector.collect(keyword, date, {
       signal: options.signal,
-      forceRefresh: options.forceRefresh
+      forceRefresh: options.forceRefresh,
+      deadlineAt: options.deadlineAt,
+      onPhaseStats: (stats) => {
+        phaseStats.value = stats;
+      }
     });
     ensureCollectionActive(options);
     const t1 = Date.now();
     console.log(`[${ts()}] [Pipeline] Crawl done in ${formatDuration(t1 - t0)} — ${pages.length} pages, processing snapshots...`);
+    // Market-size evidence: the per-page results header ("1-16 of over 10,000 results").
+    const serpSummaries: KeywordSerpSummary[] = pages.map((page) => ({
+      keywordId: keyword.id,
+      keyword: keyword.keyword,
+      marketplace: keyword.marketplace,
+      snapshotDate: date,
+      pageNo: page.pageNo,
+      resultStart: page.meta?.start ?? null,
+      resultEnd: page.meta?.end ?? null,
+      resultTotal: page.meta?.total ?? null,
+      resultsPerPage: page.meta?.perPage ?? null,
+      resultText: page.meta?.text ?? null
+    }));
+    // The collector stops early when the job budget runs out; keep the pages it
+    // did collect and record the shortfall on the task log instead of failing.
+    const expectedPages = Math.max(1, keyword.crawlPages);
+    const partialNote =
+      pages.length > 0 && pages.length < expectedPages
+        ? `Partial collection: ${pages.length}/${expectedPages} pages (job time budget exhausted)`
+        : null;
+    if (partialNote) {
+      console.warn(`[${ts()}] [Pipeline] Keyword "${keyword.keyword}" ${partialNote}`);
+    }
     const allSnapshots = pages.flatMap((page) =>
       decorateSnapshotRanks({
         keywordId: keyword.id,
@@ -132,6 +168,7 @@ export async function runCollectionForKeyword(
     store.runInTransaction(() => {
       store.deleteSnapshotsForKeywordDate(keyword.id, date);
       store.insertSnapshots(snapshots);
+      store.replaceKeywordSerpSummaries(keyword.id, date, serpSummaries);
       store.replaceBsrRankHistoryForDate({
         sourceType: "keyword_detail",
         sourceId: keyword.id,
@@ -172,8 +209,12 @@ export async function runCollectionForKeyword(
       pageCount: pages.length,
       successCount: snapshots.length,
       failCount: 0,
-      errorMessage: null,
-      retryCount: 0
+      errorMessage: partialNote,
+      retryCount: 0,
+      listMs: phaseStats.value?.listMs ?? null,
+      detailMs: phaseStats.value?.detailMs ?? null,
+      cardCount: phaseStats.value?.cardCount ?? null,
+      detailCount: phaseStats.value?.detailCount ?? null
     });
     ensureCollectionActive(options);
     markKeywordCollected(store, keyword, "success");

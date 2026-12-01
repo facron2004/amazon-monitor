@@ -95,6 +95,7 @@ const emptyMessage = computed(() => {
           <ElOption label="类目榜单" value="category" />
           <ElOption label="数据源同步" value="data_source_sync" />
           <ElOption label="Review VOC" value="review_voc" />
+          <ElOption label="竞品评论" value="competitor_voc" />
         </ElSelect>
         <ElSelect v-model="statusFilter" aria-label="任务状态" class="collector-filter-select">
           <ElOption label="全部状态" value="all" />

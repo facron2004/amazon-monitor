@@ -61,7 +61,11 @@ CREATE TABLE IF NOT EXISTS amazon_collect_task_log (
   fail_count INTEGER,
   error_message TEXT,
   retry_count INTEGER DEFAULT 0,
-  created_at TEXT DEFAULT CURRENT_TIMESTAMP
+  created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+  list_ms INTEGER,
+  detail_ms INTEGER,
+  card_count INTEGER,
+  detail_count INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_collect_task_log_org_id ON amazon_collect_task_log(org_id, id DESC);
 

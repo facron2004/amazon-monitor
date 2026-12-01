@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { ProductActivityCalendar } from "@amazon-monitor/shared";
-import { bestDayPrice, categoryLabel, changeLabel, formatCount, formatMoney, formatSignedCount, validCouponText, validDealBadge } from "../utils/formatters";
+import { bestDayPrice, categoryLabel, changeLabel, formatCount, formatSignedCount, validCouponText, validDealBadge } from "../utils/formatters";
 import CompetitorTrendPanel from "./CompetitorTrendPanel.vue";
+import { formatMoneyForMarketplace } from "../utils/marketplace-money";
 
 interface Props {
   productActivityCalendar: ProductActivityCalendar | null;
@@ -31,7 +32,7 @@ defineProps<Props>();
       </article>
       <article>
         <span>价格区间</span>
-        <strong>{{ formatMoney(productActivityCalendar.summary.priceLow) }} - {{ formatMoney(productActivityCalendar.summary.priceHigh) }}</strong>
+        <strong>{{ formatMoneyForMarketplace(productActivityCalendar.summary.priceLow, productActivityCalendar.marketplace) }} - {{ formatMoneyForMarketplace(productActivityCalendar.summary.priceHigh, productActivityCalendar.marketplace) }}</strong>
       </article>
       <article>
         <span>评价数</span>
@@ -64,7 +65,7 @@ defineProps<Props>();
               <span v-if="day.keywordRanks.length">#{{ day.keywordRanks[0].absoluteRank }} {{ day.keywordRanks[0].keyword }}</span>
               <span v-else>-</span>
             </td>
-            <td>{{ formatMoney(bestDayPrice(day)) }}</td>
+            <td>{{ formatMoneyForMarketplace(bestDayPrice(day), productActivityCalendar.marketplace) }}</td>
             <td>{{ formatCount(day.priceHistory?.reviewCount ?? day.categoryRanks[0]?.reviewCount) }} <small>{{ formatSignedCount(day.priceHistory?.reviewCountChange) }}</small></td>
             <td>
               <span v-if="validDealBadge(day.categoryRanks[0]?.dealBadge ?? day.keywordRanks[0]?.dealBadge ?? null)">

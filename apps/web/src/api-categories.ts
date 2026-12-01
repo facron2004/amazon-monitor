@@ -82,7 +82,9 @@ export const categoryApi = {
     return request<CategorySignalLog[]>(`/category-signals?${params.toString()}`);
   },
   productPriceHistory: (payload: CategoryPriceHistoryQuery) =>
-    request<ProductPriceHistory[]>(`/product-price-history?${buildCategoryScopeParams({ ...payload, brand: undefined }).toString()}`),
+    request<ProductPriceHistory[]>(
+      `/product-price-history?${buildCategoryScopeParams(payload, payload.limit ?? 500).toString()}`
+    ),
   activityEvents: (payload: CategoryActivityEventsQuery) =>
     request<CompetitorActivityEvent[]>(`/activity-events?${buildCategoryScopeParams(payload).toString()}`),
   bsrHistory: (payload: BsrHistoryQuery = {}) =>

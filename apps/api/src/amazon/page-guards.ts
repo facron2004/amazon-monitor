@@ -48,10 +48,95 @@ const BLOCKED_TEXT_PATTERNS: readonly RegExp[] = [
   /このページはご覧いただけません/i
 ];
 
+/**
+ * Amazon's interactive "are you a human" gate. This is NOT the classic
+ * captcha-character page: it renders a normal Amazon chrome with a checkbox
+ * challenge in the middle of an otherwise empty document.
+ *
+ *   Check the box to continue.
+ *   [ ] I am human
+ *   ( Continue shopping )
+ *
+ * None of the classic captcha phrases appear, so before this group existed the
+ * gate read as "navigation succeeded, cards just haven't rendered yet" and the
+ * collector burned the full navigation timeout on every attempt (90s × 3
+ * attempts, plus the home-page fallback that navigates four times) before the
+ * job was finally killed at the worker's 10-minute deadline — with every
+ * scraped byte thrown away.
+ *
+ * The gate phrase alone is unambiguous. The human/continue labels are matched
+ * as a pair so ordinary page copy can never trip the classifier on its own.
+ */
+const ROBOT_CHECK_GATE_PATTERNS: readonly RegExp[] = [
+  /check the box to continue/i,
+  /aktivieren sie das kontrollk[aä]stchen,? um fortzufahren/i,
+  /cochez la case pour continuer/i,
+  /marca (?:la )?casilla para continuar/i,
+  /seleziona la casella per continuare/i,
+  /チェックボックス.*(?:続行|次へ)/i
+];
+
+const ROBOT_CHECK_HUMAN_PATTERNS: readonly RegExp[] = [
+  /i am human/i,
+  /ich bin (?:ein )?mensch/i,
+  /je suis (?:un )?(?:être )?humain/i,
+  /soy (?:un )?humano/i,
+  /sono (?:un essere )?umano/i,
+  /私は人間/i
+];
+
+const ROBOT_CHECK_CONTINUE_PATTERNS: readonly RegExp[] = [
+  /continue shopping/i,
+  /einkauf fortsetzen/i,
+  /continuer mes achats/i,
+  /seguir comprando/i,
+  /continua lo shopping/i,
+  /買い物を続ける/i
+];
+
+/** Titles Amazon uses for the challenge gate. */
+const BLOCKED_TITLE_PATTERNS: readonly RegExp[] = [
+  /robot check/i,
+  /bots? cannot access/i,
+  /are you a human/i,
+  /sorry,? something went wrong/i
+];
+
+/** Pure classifier for the interactive challenge gate. */
+export function isAmazonRobotCheckText(bodyText: string): boolean {
+  if (ROBOT_CHECK_GATE_PATTERNS.some((pattern) => pattern.test(bodyText))) {
+    return true;
+  }
+  return (
+    ROBOT_CHECK_HUMAN_PATTERNS.some((pattern) => pattern.test(bodyText)) &&
+    ROBOT_CHECK_CONTINUE_PATTERNS.some((pattern) => pattern.test(bodyText))
+  );
+}
+
+/** Pure classifier for a page title that indicates a block. */
+export function isAmazonBlockedTitle(title: string): boolean {
+  return BLOCKED_TITLE_PATTERNS.some((pattern) => pattern.test(title));
+}
+
 /** Pure classifier for a page body's text. Exported for focused unit tests. */
 export function isAmazonBlockedText(bodyText: string): boolean {
-  return BLOCKED_TEXT_PATTERNS.some((pattern) => pattern.test(bodyText));
+  return (
+    BLOCKED_TEXT_PATTERNS.some((pattern) => pattern.test(bodyText)) ||
+    isAmazonRobotCheckText(bodyText)
+  );
 }
+
+/**
+ * Locale-independent DOM markers for an interactive challenge. Covers the
+ * classic captcha form *and* Amazon's checkbox gate, whose only stable markers
+ * are the captcha form action and the challenge iframe.
+ */
+export const CHALLENGE_DOM_SELECTOR = [
+  'input[name="captchacharacters"]',
+  "#captchacharacters",
+  'form[action*="validateCaptcha"]',
+  'iframe[src*="captcha"]'
+].join(", ");
 
 /**
  * CAPTCHA widgets carry stable DOM markers regardless of locale. Fully
@@ -61,12 +146,50 @@ export function isAmazonBlockedText(bodyText: string): boolean {
  */
 async function hasCaptchaDom(page: Page): Promise<boolean> {
   try {
-    const count = await page
-      .locator('input[name="captchacharacters"], #captchacharacters, iframe[src*="captcha"]')
-      .count();
+    const count = await page.locator(CHALLENGE_DOM_SELECTOR).count();
     return typeof count === "number" && count > 0;
   } catch {
     return false;
+  }
+}
+
+/** Every Best Sellers card shape the parser can read. */
+export const BESTSELLER_CARD_SELECTOR = [
+  '[data-testid="product-card"]',
+  ".zg-grid-general-faceout",
+  ".p13n-sc-uncoverable-faceout",
+  "#gridItemRoot",
+  "[data-asin]"
+].join(", ");
+
+export type ContentOrChallenge = "content" | "challenge" | "timeout";
+
+/**
+ * Wait for `selector` while watching for an interactive challenge.
+ *
+ * Playwright's `waitForSelector` only ever learns about the selector, so on a
+ * block page it sits out the entire navigation timeout. Polling both signals
+ * lets a refresh/new challenge variant fail in a few hundred milliseconds
+ * instead of minutes. The poll interval is deliberately coarse: a SERP page is
+ * large and `count()` forces selector matching, so this is only ever used on
+ * the handful of list pages per job, never per product.
+ */
+export async function waitForContentOrChallenge(
+  page: Page,
+  selector: string,
+  timeout: number,
+  pollIntervalMs = 250
+): Promise<ContentOrChallenge> {
+  const deadline = Date.now() + Math.max(0, timeout);
+  for (;;) {
+    const [contentCount, challengeCount] = await Promise.all([
+      page.locator(selector).count().catch(() => 0),
+      page.locator(CHALLENGE_DOM_SELECTOR).count().catch(() => 0)
+    ]);
+    if (challengeCount > 0) return "challenge";
+    if (contentCount > 0) return "content";
+    if (Date.now() >= deadline) return "timeout";
+    await page.waitForTimeout(Math.min(pollIntervalMs, Math.max(0, deadline - Date.now()))).catch(() => undefined);
   }
 }
 
@@ -99,18 +222,18 @@ async function checkPageBlocked(
   captureError: () => Promise<string>,
   label: string
 ): Promise<void> {
-  const [bodyText, captchaDom] = await Promise.all([
+  const [bodyText, captchaDom, title] = await Promise.all([
     page.locator("body").innerText({ timeout: 5000 }).catch(() => ""),
-    hasCaptchaDom(page)
+    hasCaptchaDom(page),
+    page.title().catch(() => "")
   ]);
-  const blocked = captchaDom || isAmazonBlockedText(bodyText);
+  const blocked = captchaDom || isAmazonBlockedText(bodyText) || isAmazonBlockedTitle(title);
 
   if (blocked) {
     const screenshot = await captureBlocked();
     throw new Error(`Amazon blocked ${label.toLowerCase()} collection for ${context}. Screenshot: ${screenshot}`);
   }
 
-  const title = await page.title().catch(() => "");
   const isAmazonError = /Sorry! Something went wrong!/i.test(title) || /something went wrong on our end/i.test(bodyText);
   if (isAmazonError) {
     const screenshot = await captureError();
@@ -127,15 +250,24 @@ async function checkPageBlocked(
   }
 }
 
-export async function waitForBestSellerCards(page: Page, category: CategoryMonitor, pageNo: number, date: string): Promise<void> {
-  await page
-    .waitForSelector('[data-testid="product-card"], .zg-grid-general-faceout, .p13n-sc-uncoverable-faceout, #gridItemRoot, [data-asin]', {
-      timeout: timeoutMs()
-    })
-    .catch(async (error) => {
-      const screenshot = await saveCategoryCollectorScreenshot(page, category, pageNo, date, "no-bestseller-cards");
-      throw new Error(`${error instanceof Error ? error.message : String(error)} Screenshot: ${screenshot}`);
-    });
+export async function waitForBestSellerCards(
+  page: Page,
+  category: CategoryMonitor,
+  pageNo: number,
+  date: string,
+  timeout = timeoutMs()
+): Promise<void> {
+  const ready = await waitForContentOrChallenge(page, BESTSELLER_CARD_SELECTOR, timeout);
+  if (ready === "content") {
+    return;
+  }
+  if (ready === "challenge") {
+    // Turns the challenge into the canonical block error, which is deliberately
+    // NOT retryable: retrying a gate page only burns the job's time budget.
+    await assertCategoryNotBlocked(page, category, pageNo, date);
+  }
+  const screenshot = await saveCategoryCollectorScreenshot(page, category, pageNo, date, "no-bestseller-cards");
+  throw new Error(`page.waitForSelector: Timeout ${timeout}ms exceeded. Screenshot: ${screenshot}`);
 }
 
 export async function saveCollectorScreenshot(

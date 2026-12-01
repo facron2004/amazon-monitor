@@ -6,6 +6,7 @@ import { isoDateOffset } from "./date-utils.js";
 import { serpKeywordCountsByAsinMarket } from "./keyword-snapshot-store.js";
 import { mapBestsellerSnapshot, type BestsellerSnapshotRow } from "./snapshot-mappers.js";
 import { sanitizeBestsellerSnapshotRows } from "./review-guards.js";
+import { flagToInt } from "./json-utils.js";
 import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, whereGte, whereLte, whereMarketplace, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
@@ -53,8 +54,11 @@ export function createCategorySnapshotStore(db: DatabaseSync): CategorySnapshotS
         `INSERT INTO amazon_bestseller_rank_snapshot
         (category_id, category_name, marketplace, snapshot_date, rank_no, asin, title, brand, image_url, product_url,
          current_price, original_price, coupon_text, coupon_value, coupon_rate, final_estimated_price, currency,
-         rating, review_count, ice_type, is_prime, deal_badge, bsr_rank, bsr_category, data_source, last_synced_at, sync_status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         rating, review_count, ice_type, is_prime, deal_badge, bsr_rank, bsr_category, card_badge, bought_in_past_month,
+         detail_collected_at, seller_text, availability_text, rating_distribution_json,
+         has_aplus_content, has_video, has_brand_story, date_first_available,
+         data_source, last_synced_at, sync_status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const storedAt = nowIso();
       withTransaction(db, () => {
@@ -84,6 +88,16 @@ export function createCategorySnapshotStore(db: DatabaseSync): CategorySnapshotS
             item.dealBadge,
             item.bsrRank,
             item.bsrCategory,
+            item.cardBadge ?? null,
+            item.boughtInPastMonth ?? null,
+            item.detailCollectedAt ?? null,
+            item.sellerText ?? null,
+            item.availabilityText ?? null,
+            item.ratingDistribution ? JSON.stringify(item.ratingDistribution) : null,
+            flagToInt(item.hasAplusContent),
+            flagToInt(item.hasVideo),
+            flagToInt(item.hasBrandStory),
+            item.dateFirstAvailable ?? null,
             item.dataSource?.trim() || "manual",
             item.lastSyncedAt ?? storedAt,
             item.syncStatus ?? "manual"
@@ -222,9 +236,12 @@ export function createCategorySnapshotStore(db: DatabaseSync): CategorySnapshotS
           appear_keyword_count, best_rank, latest_rank, lowest_price, latest_price, latest_review_count, latest_product_url,
           coupon_text, deal_badge,
           latest_bsr_rank, latest_bsr_category, latest_bsr_text, latest_bestseller_ranks_json,
+          card_badge, bought_in_past_month,
+          seller_text, availability_text, rating_distribution_json,
+          has_aplus_content, has_video, has_brand_story, date_first_available,
           source_type, first_seen_source, latest_category_name, latest_category_rank, ice_type, competitor_tier, competitor_reasons_json,
           is_key_competitor, status, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'category', ?, ?, ?, ?, ?, ?, 0, 1, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'category', ?, ?, ?, ?, ?, ?, 0, 1, ?)
          ON CONFLICT(org_id, asin, marketplace) DO UPDATE SET
           title = excluded.title,
           brand = COALESCE(excluded.brand, amazon_competitor_pool.brand),
@@ -252,6 +269,15 @@ export function createCategorySnapshotStore(db: DatabaseSync): CategorySnapshotS
           deal_badge = excluded.deal_badge,
           latest_bsr_rank = excluded.latest_bsr_rank,
           latest_bsr_category = excluded.latest_bsr_category,
+          card_badge = COALESCE(excluded.card_badge, amazon_competitor_pool.card_badge),
+          bought_in_past_month = COALESCE(excluded.bought_in_past_month, amazon_competitor_pool.bought_in_past_month),
+          seller_text = COALESCE(excluded.seller_text, amazon_competitor_pool.seller_text),
+          availability_text = COALESCE(excluded.availability_text, amazon_competitor_pool.availability_text),
+          rating_distribution_json = COALESCE(excluded.rating_distribution_json, amazon_competitor_pool.rating_distribution_json),
+          has_aplus_content = COALESCE(excluded.has_aplus_content, amazon_competitor_pool.has_aplus_content),
+          has_video = COALESCE(excluded.has_video, amazon_competitor_pool.has_video),
+          has_brand_story = COALESCE(excluded.has_brand_story, amazon_competitor_pool.has_brand_story),
+          date_first_available = COALESCE(excluded.date_first_available, amazon_competitor_pool.date_first_available),
           source_type = CASE
             WHEN amazon_competitor_pool.source_type = 'keyword' THEN 'hybrid'
             WHEN amazon_competitor_pool.source_type = 'hybrid' THEN 'hybrid'
@@ -297,6 +323,15 @@ export function createCategorySnapshotStore(db: DatabaseSync): CategorySnapshotS
             item.bsrCategory,
             null,
             JSON.stringify([{ rank: item.bsrRank ?? item.rank, category: item.bsrCategory ?? item.categoryName, url: null }]),
+            item.cardBadge ?? null,
+            item.boughtInPastMonth ?? null,
+            item.sellerText ?? null,
+            item.availabilityText ?? null,
+            item.ratingDistribution ? JSON.stringify(item.ratingDistribution) : null,
+            flagToInt(item.hasAplusContent),
+            flagToInt(item.hasVideo),
+            flagToInt(item.hasBrandStory),
+            item.dateFirstAvailable ?? null,
             `category:${item.categoryName}`,
             item.categoryName,
             item.rank,
