@@ -6,6 +6,7 @@ import {
   collectorTypeLabel,
   collectFailureRateLabel,
   qualityGapStreaks,
+  collectorHealthAdvice,
   collectorHealthScore,
   collectFailureTrendLabel,
   matchCollectorLog,
@@ -359,5 +360,22 @@ describe("collectorHealthScore with keyword partial rate", () => {
     expect(collectorHealthScore({ ...base, keywordPartialRate: 60 }).breakdown).toContain(
       "关键词 partial 率 60%（-20）"
     );
+  });
+});
+
+describe("collectorHealthAdvice", () => {
+  it("prioritises failures over everything else", () => {
+    const advice = collectorHealthAdvice(["失败率 30%（-24）", "类目采集质量 ok 率 40%（-20）"]);
+    expect(advice?.label).toBe("先查失败原因");
+  });
+
+  it("suggests the matching fix for each deduction", () => {
+    expect(collectorHealthAdvice(["关键词 partial 率 60%（-20）"])?.label).toBe("调整关键词时间预算");
+    expect(collectorHealthAdvice(["类目采集质量 ok 率 40%（-20）"])?.label).toBe("检查类目采集缺口");
+    expect(collectorHealthAdvice(["2 个详情页冷却中（-6）"])?.label).toBe("处理冷却中的详情页");
+  });
+
+  it("returns null for a clean score", () => {
+    expect(collectorHealthAdvice([])).toBeNull();
   });
 });

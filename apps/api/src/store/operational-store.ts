@@ -281,9 +281,25 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
              AND (? IS NULL OR org_id = ?)`
         )
         .get(startDate, orgId ?? null, orgId ?? null) as { jobs: number; partial_jobs: number } | undefined;
+      const keywordRows = db
+        .prepare(
+          `SELECT keyword, COUNT(*) AS partial_jobs
+           FROM amazon_collect_task_log
+           WHERE task_type = 'keyword_collect' AND start_time >= ?
+             AND error_message LIKE '%Partial collection%'
+             AND (? IS NULL OR org_id = ?)
+           GROUP BY keyword
+           ORDER BY partial_jobs DESC
+           LIMIT 5`
+        )
+        .all(startDate, orgId ?? null, orgId ?? null) as unknown as Array<{ keyword: string; partial_jobs: number }>;
       return {
         jobs: Number(row?.jobs ?? 0),
-        partialJobs: Number(row?.partial_jobs ?? 0)
+        partialJobs: Number(row?.partial_jobs ?? 0),
+        topKeywords: keywordRows.map((item) => ({
+          keyword: item.keyword,
+          partialJobs: Number(item.partial_jobs ?? 0)
+        }))
       };
     },
 

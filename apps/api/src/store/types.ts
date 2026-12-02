@@ -351,7 +351,7 @@ export interface BsrStore {
   getKeywordCoverageSummary(
     days: number,
     orgId?: number,
-  ): { jobs: number; partialJobs: number };
+  ): { jobs: number; partialJobs: number; topKeywords: Array<{ keyword: string; partialJobs: number }> };
 
   getBsrQualitySummary(
     days: number,

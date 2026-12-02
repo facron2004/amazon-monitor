@@ -8,6 +8,7 @@ import { useCollectorsStore } from "../../stores/collectors";
 import {
   collectionFreshnessState,
   collectorDetailShareWarning,
+  collectorHealthAdvice,
   collectorHealthScore,
   collectorTaskTypeLabels,
   collectFailureRateLabel,
@@ -71,6 +72,10 @@ const keywordCoverageLabel = computed(() =>
     ? `近 7 天 ${keywordCoverage.value.jobs} 次 · partial ${keywordCoverage.value.partialJobs}（${keywordCoverage.value.partialRate}%）`
     : "近 7 天暂无关键词采集"
 );
+const keywordCoverageDetail = computed(() => {
+  const top = keywordCoverage.value?.topKeywords ?? [];
+  return top.length > 0 ? `高频 partial：${top.map((item) => `${item.keyword} ×${item.partialJobs}`).join(" · ")}` : undefined;
+});
 const bsrQualityTone = computed(() =>
   bsrQuality.value && (bsrQuality.value.partial > 0 || bsrQuality.value.empty > 0) ? "is-warning" : "is-healthy"
 );
@@ -84,6 +89,7 @@ const persistentGapCount = computed(() => qualityStreaks.value.filter((streak) =
 function streakDaysFor(row: { category: string; sourceName: string }): number {
   return qualityStreaks.value.find((streak) => streak.category === row.category && streak.sourceName === row.sourceName)?.days ?? 1;
 }
+const healthAdvice = computed(() => collectorHealthAdvice(healthScore.value.breakdown));
 const healthTone = computed(() => `is-${healthScore.value.tone}`);
 const healthLabel = computed(() => ({ healthy: "良好", warning: "注意", danger: "风险" })[healthScore.value.tone]);
 const healthDetail = computed(() =>
@@ -131,7 +137,7 @@ const oldestWait = computed(() =>
       <div>
         <span>关键词采集覆盖</span>
         <strong>{{ keywordCoverage ? `${keywordCoverage.jobs - keywordCoverage.partialJobs}/${keywordCoverage.jobs}` : "—" }}</strong>
-        <small>{{ keywordCoverageLabel }}</small>
+        <small :title="keywordCoverageDetail">{{ keywordCoverageLabel }}</small>
       </div>
     </article>
     <article class="collector-health-card">
@@ -147,7 +153,8 @@ const oldestWait = computed(() =>
       <div>
         <span>采集健康评分</span>
         <strong>{{ healthLabel }}</strong>
-        <small :title="healthDetail">{{ healthDetail }}</small>
+        <small v-if="healthAdvice" :title="healthAdvice.detail">{{ healthAdvice.label }}</small>
+        <small v-else :title="healthDetail">{{ healthDetail }}</small>
       </div>
     </article>
     <article class="collector-health-card">

@@ -608,7 +608,13 @@ describe("collector routes", () => {
     log("Partial collection: 1/3 pages (job time budget exhausted)");
 
     const response = await api.get("/api/collectors/keyword-coverage?days=7").expect(200);
-    expect(response.body).toEqual({ days: 7, jobs: 2, partialJobs: 1, partialRate: 50 });
+    expect(response.body).toEqual({
+      days: 7,
+      jobs: 2,
+      partialJobs: 1,
+      partialRate: 50,
+      topKeywords: [{ keyword: "ice maker", partialJobs: 1 }]
+    });
 
     db.close();
   });

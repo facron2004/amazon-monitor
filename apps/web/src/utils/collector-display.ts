@@ -550,3 +550,61 @@ export function qualityGapStreaks(
 
   return streaks.sort((left, right) => right.days - left.days || right.latestDate.localeCompare(left.latestDate));
 }
+
+export interface CollectorHealthAdvice {
+  label: string;
+  detail: string;
+}
+
+/**
+ * Turn the score breakdown into one actionable next step.
+ *
+ * The score already explains *what* is wrong; operators still need to know what
+ * to look at first. Rules follow the deduction weights (failure rate first).
+ */
+export function collectorHealthAdvice(breakdown: readonly string[]): CollectorHealthAdvice | null {
+  const has = (prefix: string) => breakdown.some((item) => item.includes(prefix));
+  if (has("失败率")) {
+    return {
+      label: "先查失败原因",
+      detail: "展开失败分布查看高频错误：封锁类需要换出口/降频，解析类需要更新选择器。"
+    };
+  }
+  if (has("类目采集质量")) {
+    return {
+      label: "检查类目采集缺口",
+      detail: "在「近 7 天类目采集缺口」里确认缺失排名属于偶发还是连续，连续缺口优先排查页面结构变化。"
+    };
+  }
+  if (has("关键词 partial 率")) {
+    return {
+      label: "调整关键词时间预算",
+      detail: "高频 partial 词通常翻页深/详情多，可提高单任务时间预算或减少这些词的 crawlPages。"
+    };
+  }
+  if (has("详情页冷却")) {
+    return {
+      label: "处理冷却中的详情页",
+      detail: "详情页连续失败可能是一时限流或页面已失效，可在冷却面板手动解除或等待到期重试。"
+    };
+  }
+  if (has("差评补采触发率")) {
+    return {
+      label: "复核评论样本偏差",
+      detail: "差评补采频繁说明最新评论偏正面，评估是否需要更多补采页数或调整评论采集策略。"
+    };
+  }
+  if (has("浏览器复用率")) {
+    return {
+      label: "检查浏览器稳定性",
+      detail: "复用率低通常意味着浏览器崩溃或反复重启，查看采集日志中的启动失败原因。"
+    };
+  }
+  if (has("详情页耗时占比")) {
+    return {
+      label: "优化详情页耗时",
+      detail: "详情页占比过高时优先降详情并发或缩短等待，把时间留给列表页覆盖。"
+    };
+  }
+  return null;
+}

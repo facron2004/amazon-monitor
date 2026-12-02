@@ -169,7 +169,13 @@ export function registerCollectorRoutes(
     const days = Math.min(90, Math.max(1, Math.floor(optionalNumber(request.query.days) ?? 7)));
     const summary = store.getKeywordCoverageSummary(days, context.organization.id);
     const partialRate = summary.jobs > 0 ? Math.round((summary.partialJobs / summary.jobs) * 100) : 0;
-    response.json({ days, jobs: summary.jobs, partialJobs: summary.partialJobs, partialRate });
+    response.json({
+      days,
+      jobs: summary.jobs,
+      partialJobs: summary.partialJobs,
+      partialRate,
+      topKeywords: summary.topKeywords
+    });
   });
 
   // Category BSR quality: ok/partial/empty counts for the recent window.

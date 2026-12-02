@@ -16,6 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.0] - 2026-12-02
+
+### Added
+
+- **健康评分可执行建议**：评分卡片在非满分时直接显示下一步动作（如「先查失败原因」「调整关键词时间预算」「检查类目采集缺口」），悬停给出具体操作说明；建议按扣分权重排序（失败率 > 类目质量 > partial > 冷却 > 补采 > 复用 > 耗时），由纯函数 `collectorHealthAdvice` 生成（+3 用例：优先级、逐项映射、满分返回 null）。
+
+
+### Added
+
+- **关键词 partial 高频词**：`keyword-coverage` 响应新增 `topKeywords`（窗口内 partial 次数最多的 5 个关键词）；健康面板覆盖卡片悬停显示「高频 partial：ice maker ×3 · blender ×1」，把 partial 率从"多少比例"下钻到"哪些词在拖后腿"。
+
 ## [1.15.0] - 2026-12-02
 
 ### Added

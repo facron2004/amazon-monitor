@@ -218,6 +218,8 @@ export interface KeywordCoverageSummaryResponse {
   /** Jobs whose task log carried the "Partial collection" note. */
   partialJobs: number;
   partialRate: number;
+  /** Keywords responsible for most partial runs (top 5). */
+  topKeywords: Array<{ keyword: string; partialJobs: number }>;
 }
 
 /** BSR snapshot quality counts for the collectors health view. */
