@@ -123,6 +123,7 @@ npm run test:unit                      # 全量测试（按 workspace 依次运�
 - node:sqlite 实验性 API — 需要 `--no-warnings` 抑制警告
 - SQLite OFFSET 需要 LIMIT — 使用 `LIMIT -1 OFFSET n` 处理无 limit 场景
 - Playwright 和 node-cron 仅在 `apps/api/package.json` 声明（已从 root 去重）
+- API 集成测试的超时由 `apps/api/vitest.config.ts` 统一设为 15 秒（vitest 默认 5 秒）：整套并行跑时单个用例常需 5 秒以上，超时的用例还会把 `process.env` 留在脏状态、让同文件后续用例以无关的 401 失败。调低这个值前先单跑对应文件确认耗时。
 
 ## 审计报告
 

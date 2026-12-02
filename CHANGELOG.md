@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`.env` 白名单补齐**：`loadEnv()` 此前只放行 87 个键，`.env.example` 里 34 个已文档化的配置（`AGENT_*`、`OPENAI_API_KEY`、`INSIGHT_REPORT_LLM_*`、`REVIEW_EMBEDDING_*`、`AMAZON_SEARCH_*`、`AMAZON_MARKETPLACE_FIDELITY`、`AMAZON_COMPETITOR_VOC_MAX_TARGETS` 与评论采集节奏参数等）写在 `.env` 里会被静默忽略；白名单已与模板对齐（89 个键全部生效），并新增「模板里的键必须全部在名单内」回归用例防止再次漂移。
 - **评论采集参数名与默认值对齐**：模板里的 `AMAZON_REVIEW_CONCURRENCY` 代码从未读取（实际读 `AMAZON_REVIEW_COLLECTION_CONCURRENCY`），已改名；`AMAZON_REVIEW_SYNC_TTL_HOURS`（24→12）、`AMAZON_REVIEW_MAX_PAGES`（3→1）、`AMAZON_REVIEW_BREAKER_PAUSE_MS`（10→30 分钟）、`AMAZON_REVIEW_BLOCKED_COOLDOWN_MS`（30→15 分钟）与源码默认值不一致，模板按源码校正。
 - **详情缓存兜底值**：`AMAZON_COLLECT_DETAIL_CACHE_ITEMS` 源码兜底 1000、`.env.example` 用 5000，导致无 `.env` 的运行（桌面端、CI）缓存更小；兜底值改为 5000，并新增与模板同步的用例。
+- **API 测试套件偶发超时**：`apps/api` 之前没有 vitest 配置，沿用 5 秒默认超时；整套并行跑时（SQLite + supertest + scrypt 口令哈希）个别用例耗时超过 5 秒随机失败，超时用例还会把 `process.env` 留在脏状态，使同文件后续用例以无关的 401 失败。新增 `apps/api/vitest.config.ts`，把 `testTimeout` / `hookTimeout` 提到 15 秒；连跑两轮全量 299 个文件 / 1913 个用例稳定通过。
 
 ### Changed
 
