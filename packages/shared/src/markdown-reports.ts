@@ -8,6 +8,7 @@ export function buildCategoryReportMarkdown(input: CategoryReportInput): string 
     .map(
       (brand, index) =>
         `${index + 1}. ${brand.brand}: Top20 ${brand.productCountTop20}, Top50 ${brand.productCountTop50}, Top100 ${brand.productCountTop100}, best #${brand.bestRank ?? "-"}, new ${brand.newEntryCount}, activity ${brand.couponCount + brand.dealCount + brand.priceDownCount}`
+          + (typeof brand.avgPrice === "number" ? `, avg ${formatNullableMoney(brand.avgPrice)}` : "")
     );
   const topSignals = input.signals
     .slice(0, 12)

@@ -41,6 +41,13 @@ export function buildBrandMatrixSnapshots(input: BrandMatrixInput): BrandMatrixS
       const fiveStarShares = today
         .map((item) => item.ratingDistribution?.fiveStar)
         .filter((share): share is number => typeof share === "number" && Number.isFinite(share));
+      const prices = today
+        .map((item) => item.currentPrice)
+        .filter((price): price is number => typeof price === "number" && Number.isFinite(price));
+      const avgPrice = prices.length ? roundCurrency(prices.reduce((sum, price) => sum + price, 0) / prices.length) : null;
+      const minPrice = prices.length ? Math.min(...prices) : null;
+      const maxPrice = prices.length ? Math.max(...prices) : null;
+
       const fiveStarShareAvg = fiveStarShares.length
         ? Math.round((fiveStarShares.reduce((sum, share) => sum + share, 0) / fiveStarShares.length) * 10) / 10
         : null;
@@ -67,6 +74,9 @@ export function buildBrandMatrixSnapshots(input: BrandMatrixInput): BrandMatrixS
         badgeCount,
         boughtInPastMonthTotal,
         fiveStarShareAvg,
+        avgPrice,
+        minPrice,
+        maxPrice,
         topAsins: today.slice(0, 5).map((item) => item.asin)
       };
     })

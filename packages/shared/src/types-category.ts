@@ -31,6 +31,10 @@ export interface BrandMatrixSnapshot {
   fiveStarShareAvg?: NullableNumber;
   topAsins: string[];
   createdAt?: string;
+  /** Price band of the brand's ranked listings on this day. */
+  avgPrice?: NullableNumber;
+  minPrice?: NullableNumber;
+  maxPrice?: NullableNumber;
 }
 
 export type CategorySignalType =

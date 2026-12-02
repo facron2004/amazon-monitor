@@ -1,3 +1,4 @@
+import { formatMoneyForMarketplace } from "./marketplace-money";
 import type {
   BestsellerRankSnapshot,
   BrandMatrixSnapshot,
@@ -151,3 +152,13 @@ export function rankExtremeEntries(items: readonly BsrRankChange[]): {
 }
 
 export { rankPath };
+
+/** Price band of a brand's ranked listings ("$109.99（$89.99–$129.99）"). */
+export function brandPriceBandLabel(brand: BrandMatrixSnapshot): string | null {
+  if (typeof brand.avgPrice !== "number" || !Number.isFinite(brand.avgPrice)) return null;
+  const marketplace = brand.marketplace;
+  const average = formatMoneyForMarketplace(brand.avgPrice, marketplace);
+  const min = typeof brand.minPrice === "number" ? formatMoneyForMarketplace(brand.minPrice, marketplace) : null;
+  const max = typeof brand.maxPrice === "number" ? formatMoneyForMarketplace(brand.maxPrice, marketplace) : null;
+  return min !== null && max !== null ? `${average}（${min}–${max}）` : average;
+}

@@ -9,6 +9,7 @@ import {
   promoText,
 } from "../utils/formatters";
 import { rankPath } from "../utils/category-intelligence";
+import { brandPriceBandLabel } from "../utils/categoryDailyBriefing";
 import type { DrawerState } from "../composables/useCategoryDailyBriefing";
 import { formatMoneyForMarketplace } from "../utils/marketplace-money";
 
@@ -148,6 +149,10 @@ function closeDrawer(): void {
             ><strong>{{
               drawer.item.bestRank ? `#${drawer.item.bestRank}` : "-"
             }}</strong>
+          </article>
+          <article v-if="brandPriceBandLabel(drawer.item)">
+            <span>价格带</span
+            ><strong>{{ brandPriceBandLabel(drawer.item) }}</strong>
           </article>
           <article>
             <span>上升 ASIN</span><strong>{{ drawer.item.rankUpCount }}</strong>

@@ -16,6 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.20.0] - 2026-12-02
+
+### Added
+
+- **品牌价格带可视化**：类目简报的品牌抽屉新增「价格带」指标（如 `$109.99（$89.99–$129.99）`），来源为品牌矩阵的平均/最低/最高价并按站点货币格式化；无价格观测时不显示该指标。配 2 个用例（格式化与空值）。
+
+
+### Added
+
+- **品牌价格带（数据扩展）**：品牌矩阵新增 `avgPrice/minPrice/maxPrice`（当日该品牌上榜商品的价格带），类目日报的品牌矩阵行在有价格时追加「avg $X」；品牌竞争从"占了多少坑位"延伸到"卖在什么价位"，便于定位价格带空档。共享 `buildBrandMatrixSnapshots` 计算并加用例。
+
 ## [1.19.0] - 2026-12-02
 
 ### Added

@@ -88,3 +88,19 @@ function snapshot(
     ...rest
   };
 }
+
+describe("brand matrix price band", () => {
+  it("summarises the price band of a brand's ranked listings", () => {
+    const snapshots = buildBrandMatrixSnapshots({
+      category: { id: 1, name: "Ice Makers", marketplace: "amazon.com", crawlTopN: 100 } as never,
+      date: "2026-12-02",
+      today: [
+        { asin: "B0PRICE001", rank: 3, brand: "Acme", currentPrice: 100, productCount: 1 } as never,
+        { asin: "B0PRICE002", rank: 9, brand: "Acme", currentPrice: 300, productCount: 1 } as never
+      ],
+      yesterday: []
+    });
+
+    expect(snapshots[0]).toMatchObject({ brand: "Acme", avgPrice: 200, minPrice: 100, maxPrice: 300 });
+  });
+});
