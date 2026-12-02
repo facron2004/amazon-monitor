@@ -668,4 +668,19 @@ describe("collector routes", () => {
     db.close();
   });
 
+  it("exposes the detail-page cache counters", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const response = await api.get("/api/collectors/detail-cache").expect(200);
+    expect(response.body).toEqual({ hits: expect.any(Number), misses: expect.any(Number) });
+    expect(response.body.hits).toBeGreaterThanOrEqual(0);
+    expect(response.body.misses).toBeGreaterThanOrEqual(0);
+
+    db.close();
+  });
+
 });

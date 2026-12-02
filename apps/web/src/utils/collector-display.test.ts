@@ -379,3 +379,20 @@ describe("collectorHealthAdvice", () => {
     expect(collectorHealthAdvice([])).toBeNull();
   });
 });
+
+describe("collectorHealthScore with detail cache hit rate", () => {
+  const base = {
+    failureRate: 0,
+    criticalTriggerRate: 0,
+    coolingAsinCount: 0,
+    detailShareWarning: null
+  };
+
+  it("flags a cache that almost never hits", () => {
+    expect(collectorHealthScore({ ...base, detailCacheHitRate: 5 }).score).toBe(95);
+    expect(collectorHealthScore({ ...base, detailCacheHitRate: 5 }).breakdown).toContain(
+      "详情缓存命中率 5%（-5）"
+    );
+    expect(collectorHealthScore({ ...base, detailCacheHitRate: 40 }).score).toBe(100);
+  });
+});

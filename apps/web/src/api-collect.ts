@@ -13,7 +13,7 @@ import type {
   WorkerStatus
 } from "@amazon-monitor/shared";
 import { request } from "./api-base";
-import type { BrowserPoolStats, DetailRetryStatesResponse } from "./api-types";
+import type { BrowserPoolStats, DetailCacheStats, DetailRetryStatesResponse } from "./api-types";
 
 export type CollectorRunTaskType = "all" | "keyword" | "category" | "review_voc" | "competitor_voc";
 
@@ -38,6 +38,7 @@ export const collectApi = {
   fetchFreshness: () => request<CollectionFreshness[]>("/collectors/freshness"),
   fetchQueueStats: () => request<QueueStats>("/collectors/queue-stats"),
   browserPool: () => request<BrowserPoolStats>("/collectors/browser-pool"),
+  detailCache: () => request<DetailCacheStats>("/collectors/detail-cache"),
   bsrQualitySummary: (days = 7) => request<BsrQualitySummaryResponse>(`/collectors/bsr-quality-summary?days=${days}`),
   bsrQualityIssues: (days = 7) => request<BsrQualityIssuesResponse>(`/collectors/bsr-quality-issues?days=${days}`),
   pruneScreenshots: (days = 14) =>

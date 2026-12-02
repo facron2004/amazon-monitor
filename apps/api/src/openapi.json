@@ -5946,6 +5946,14 @@
         }
       }
     },
+    "/collectors/detail-cache": {
+      "get": {
+        "summary": "Process-lifetime detail-page cache hit/miss counters",
+        "responses": {
+          "200": { "description": "hits and misses" }
+        }
+      }
+    },
     "/collectors/browser-pool": {
       "get": {
         "summary": "Shared browser pool reuse counters (process lifetime)",

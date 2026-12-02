@@ -17,7 +17,7 @@ import type {
   QueueStats,
   WorkerStatus
 } from "@amazon-monitor/shared";
-import type { BrowserPoolStats } from "../api-types";
+import type { BrowserPoolStats, DetailCacheStats } from "../api-types";
 import { clearRequestCache } from "../api-base";
 import { categoryApi } from "../api-categories";
 import { collectApi, type CollectorRunPayload } from "../api-collect";
@@ -38,6 +38,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
   const failureSummary = ref<CollectFailureSummary | null>(null);
   const failureDays = ref(7);
   const browserPoolStats = ref<BrowserPoolStats | null>(null);
+  const detailCache = ref<DetailCacheStats | null>(null);
   const bsrQuality = ref<BsrQualitySummaryResponse | null>(null);
   const bsrQualityIssues = ref<BsrQualityIssueRow[]>([]);
   const keywordCoverage = ref<KeywordCoverageSummaryResponse | null>(null);
@@ -112,7 +113,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
 
   async function loadCenter(initialLoad: boolean): Promise<void> {
     try {
-      const [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextBsrQuality, nextBsrIssues, nextKeywordCoverage, nextQueueStats, nextWorkerStatus, nextTargets] = await Promise.allSettled([
+      const [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextDetailCache, nextBsrQuality, nextBsrIssues, nextKeywordCoverage, nextQueueStats, nextWorkerStatus, nextTargets] = await Promise.allSettled([
         collectApi.listJobs(200, 0),
         collectApi.listLogsPage(logsLimit.value, logsOffset.value),
         collectApi.fetchFreshness(),
@@ -120,6 +121,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
         collectApi.failureSummary(failureDays.value),
         collectApi.detailRetries({ limit: 20 }),
         collectApi.browserPool(),
+        collectApi.detailCache(),
         collectApi.bsrQualitySummary(7),
         collectApi.bsrQualityIssues(7),
         collectApi.keywordCoverage(7),
@@ -139,13 +141,14 @@ export const useCollectorsStore = defineStore("collectors", () => {
       failureSummary.value = nextFailures.status === "fulfilled" ? nextFailures.value : null;
       if (nextDetailRetries.status === "fulfilled") detailRetries.value = nextDetailRetries.value.states;
       browserPoolStats.value = nextBrowserPool.status === "fulfilled" ? nextBrowserPool.value : null;
+      detailCache.value = nextDetailCache.status === "fulfilled" ? nextDetailCache.value : null;
       bsrQuality.value = nextBsrQuality.status === "fulfilled" ? nextBsrQuality.value : null;
       bsrQualityIssues.value = nextBsrIssues.status === "fulfilled" ? nextBsrIssues.value.rows : [];
       keywordCoverage.value = nextKeywordCoverage.status === "fulfilled" ? nextKeywordCoverage.value : null;
       if (nextQueueStats.status === "fulfilled") queueStats.value = nextQueueStats.value;
       if (nextWorkerStatus.status === "fulfilled") workerStatus.value = nextWorkerStatus.value;
 
-      const failures = [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextBsrQuality, nextBsrIssues, nextKeywordCoverage, nextQueueStats, nextWorkerStatus, nextTargets]
+      const failures = [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextDetailCache, nextBsrQuality, nextBsrIssues, nextKeywordCoverage, nextQueueStats, nextWorkerStatus, nextTargets]
         .filter((item) => item.status === "rejected");
       if (failures.length > 0) {
         const first = failures[0] as PromiseRejectedResult;
@@ -279,6 +282,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
     durationTrend,
     detailRetries,
     browserPoolStats,
+    detailCache,
     bsrQuality,
     bsrQualityIssues,
     keywordCoverage,

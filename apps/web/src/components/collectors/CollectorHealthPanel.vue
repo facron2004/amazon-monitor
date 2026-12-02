@@ -22,7 +22,7 @@ import {
 } from "../../utils/collector-display";
 
 const store = useCollectorsStore();
-const { freshness, queueStats, workerStatus, failedJobs, loadedAt, reviewCriticalStats, failureSummary, failureDays, detailRetries, durationTrend, browserPoolStats, bsrQuality, bsrQualityIssues, keywordCoverage } = storeToRefs(store);
+const { freshness, queueStats, workerStatus, failedJobs, loadedAt, reviewCriticalStats, failureSummary, failureDays, detailRetries, durationTrend, browserPoolStats, bsrQuality, bsrQualityIssues, keywordCoverage, detailCache } = storeToRefs(store);
 
 const worker = computed(() => workerDisplay(workerStatus.value));
 const activeQueueCount = computed(() =>
@@ -62,7 +62,10 @@ const healthScore = computed(() => collectorHealthScore({
   detailShareWarning: detailShareWarning.value,
   browserReuseRate: browserReuseRate.value,
   bsrQualityOkRate: bsrQualityOkRate.value,
-  keywordPartialRate: keywordCoverage.value?.partialRate ?? null
+  keywordPartialRate: keywordCoverage.value?.partialRate ?? null,
+  detailCacheHitRate: detailCache.value && detailCache.value.hits + detailCache.value.misses > 0
+    ? Math.round((detailCache.value.hits / (detailCache.value.hits + detailCache.value.misses)) * 100)
+    : null
 }));
 const keywordCoverageTone = computed(() =>
   keywordCoverage.value && keywordCoverage.value.partialJobs > 0 ? "is-warning" : "is-healthy"

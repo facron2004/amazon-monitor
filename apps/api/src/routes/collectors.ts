@@ -7,6 +7,7 @@ import { ts } from "../log.js";
 import { isoDate } from "../pipeline.js";
 import type { Store } from "../store.js";
 import { amazonBrowserPoolStats } from "../amazon/browser.js";
+import { detailCacheStats } from "../amazon/detail-cache-stats.js";
 import { pruneOldCollectorScreenshots } from "../collectors/screenshot-retention.js";
 import { asyncHandler, optionalNumber, optionalString } from "./http-utils.js";
 import {
@@ -128,6 +129,11 @@ export function registerCollectorRoutes(
     // Idempotent: releasing an ASIN that is not cooling down is a no-op.
     store.clearDetailRetryState(context.organization.id, marketplace, asin);
     response.status(204).end();
+  });
+
+  // Detail-page cache counters: how often the process-wide cache saved a page load.
+  app.get("/api/collectors/detail-cache", (_request, response) => {
+    response.json(detailCacheStats());
   });
 
   // Browser reuse counters: proves whether the warm pool actually saves launches.

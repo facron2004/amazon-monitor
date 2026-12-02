@@ -3,6 +3,7 @@ import type { BestSellerProductInput, CategoryMonitor, KeywordMonitor, SerpProdu
 import { abortableWait, type AbortableCollectOptions, throwIfAborted } from "./abort.js";
 import { bestSellerDetailTopN, detailCacheMaxItems, maxDetailProducts } from "./config.js";
 import { DETAIL_PAGE_BUDGET_MS, hasCollectionBudget } from "./deadline.js";
+import { recordDetailCacheHit, recordDetailCacheMiss } from "./detail-cache-stats.js";
 import { DetailFailureBreaker } from "./detail-failure-breaker.js";
 import { runDetailPageWorkers } from "./detail-page-workers.js";
 import { assertCategoryNotBlocked, assertNotBlocked } from "./page-guards.js";
@@ -205,6 +206,7 @@ export async function collectPageProductDetailRanks(
   for (const [product, key] of keys) {
     const cached = canReadCache ? detailRankCache.get(key) : undefined;
     if (cached && canReuseSearchDetail(product, cached)) details.set(product, cached);
+    if (cached && details.has(product)) recordDetailCacheHit();
   }
   const toCollect = prioritizeDetailCollection(products.filter((product) => !details.has(product)))
     .slice(0, Math.max(0, detailLimit));
@@ -252,6 +254,7 @@ export async function collectPageProductDetailRanks(
         const detail = await request;
         throwIfAborted(options.signal);
         rememberDetailRanks(detailRankCache, key, detail);
+        recordDetailCacheMiss();
         details.set(product, detail);
         collectedCount += 1;
         detailBreaker.recordSuccess();

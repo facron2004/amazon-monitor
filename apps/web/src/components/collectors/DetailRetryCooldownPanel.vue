@@ -9,7 +9,7 @@ import { detailCooldownLabel, detailRetryFailureLabel, recentlyRecoveredStates }
 import { formatLocalDateTime } from "../../utils/formatters";
 
 const store = useCollectorsStore();
-const { detailRetries, browserPoolStats } = storeToRefs(store);
+const { detailRetries, browserPoolStats, detailCache } = storeToRefs(store);
 
 const { canWrite } = useWriteAccess("manage_collection");
 const releasingAsin = ref<string | null>(null);
@@ -75,6 +75,14 @@ async function releaseCooldown(state: { asin: string; marketplace: string }): Pr
     <div v-else class="empty-state collector-empty-state">
       <p>当前没有冷却中的详情页；连续失败的详情页会自动进入冷却，避免每次任务重复加载。</p>
     </div>
+    <p v-if="detailCache" class="collector-browser-pool">
+      <small>
+        详情缓存：命中 {{ detailCache.hits }} 次 / 加载 {{ detailCache.misses }} 次
+        <template v-if="detailCache.hits + detailCache.misses > 0">
+          （{{ Math.round((detailCache.hits / (detailCache.hits + detailCache.misses)) * 100) }}%）
+        </template>
+      </small>
+    </p>
     <p v-if="browserPoolStats" class="collector-browser-pool">
       <small>
         浏览器池：启动 {{ browserPoolStats.launches }} 次 · 复用 {{ browserPoolStats.reuses }} 次 ·

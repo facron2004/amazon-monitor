@@ -24,6 +24,11 @@ import type {
   CompetitorTierFilter,
 } from "./constants/competitors";
 
+export interface DetailCacheStats {
+  hits: number;
+  misses: number;
+}
+
 export interface BrowserPoolStats {
   launches: number;
   reuses: number;

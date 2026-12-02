@@ -414,6 +414,8 @@ export interface CollectorHealthInput {
   bsrQualityOkRate?: number | null;
   /** Share of keyword runs that stopped before the page plan (percent), null when unknown. */
   keywordPartialRate?: number | null;
+  /** Detail-page cache hit rate in percent, null when there were no reads yet. */
+  detailCacheHitRate?: number | null;
 }
 
 export interface CollectorHealthScore {
@@ -472,6 +474,10 @@ export function collectorHealthScore(input: CollectorHealthInput): CollectorHeal
       score -= penalty;
       breakdown.push(`关键词 partial 率 ${input.keywordPartialRate}%（-${penalty}）`);
     }
+  }
+  if (input.detailCacheHitRate !== null && input.detailCacheHitRate !== undefined && input.detailCacheHitRate < 20) {
+    score -= 5;
+    breakdown.push(`详情缓存命中率 ${input.detailCacheHitRate}%（-5）`);
   }
 
   const clamped = Math.max(0, Math.min(100, score));

@@ -27,8 +27,12 @@ import { isRetryableSearchError } from "./retry.js";
 import type { AmazonSearchCollector, CollectedSearchPage } from "./types.js";
 import { buildSearchUrl } from "./urls.js";
 
+// Shared across collector instances: reruns and sibling keywords on the same day
+// and delivery scope reuse detail reads instead of reloading every page.
+const sharedDetailRankCache = new Map<string, DetailRankCacheValue>();
+
 export class PlaywrightAmazonSearchCollector implements AmazonSearchCollector {
-  private readonly detailRankCache = new Map<string, DetailRankCacheValue>();
+  private readonly detailRankCache = sharedDetailRankCache;
 
   async collect(keyword: KeywordMonitor, date: string, options: AbortableCollectOptions = {}): Promise<CollectedSearchPage[]> {
     const lease = await acquireAmazonBrowser();
