@@ -1,5 +1,29 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { adsPressureThresholdPoints, brandConcentrationThresholdPoints, defaultZipCode, detailConcurrency, expectedDeliveryLocation, pageDelayMs, searchRetryCount, timeoutMs } from "./config.js";
+import {
+  adsPressureThresholdPoints,
+  brandConcentrationThresholdPoints,
+  defaultZipCode,
+  detailCacheMaxItems,
+  detailConcurrency,
+  expectedDeliveryLocation,
+  pageDelayMs,
+  reviewSyncTtlHours,
+  searchRetryCount,
+  timeoutMs
+} from "./config.js";
+
+const envExamplePath = fileURLToPath(new URL("../../../../.env.example", import.meta.url));
+
+/** Reads the value `.env.example` documents for a key (commented or active). */
+function templateDefault(key: string): number {
+  for (const line of readFileSync(envExamplePath, "utf-8").split(/\r?\n/)) {
+    const match = /^#?\s*([A-Z][A-Z0-9_]{2,})\s*=\s*(.*?)\s*(?:#.*)?$/.exec(line);
+    if (match && match[1] === key) return Number(match[2]);
+  }
+  throw new Error(`${key} is not documented in .env.example`);
+}
 
 describe("amazon config env parsing", () => {
   afterEach(() => {
@@ -78,5 +102,19 @@ describe("brandConcentrationThresholdPoints", () => {
     vi.stubEnv("AMAZON_BRAND_CONCENTRATION_THRESHOLD_POINTS", "20");
     expect(brandConcentrationThresholdPoints()).toBe(20);
     vi.unstubAllEnvs();
+  });
+});
+
+describe("documented defaults", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("keeps the detail cache size in sync with .env.example", () => {
+    expect(detailCacheMaxItems()).toBe(templateDefault("AMAZON_COLLECT_DETAIL_CACHE_ITEMS"));
+  });
+
+  it("keeps the review sync TTL in sync with .env.example", () => {
+    expect(reviewSyncTtlHours()).toBe(templateDefault("AMAZON_REVIEW_SYNC_TTL_HOURS"));
   });
 });

@@ -176,8 +176,10 @@ export function maxDetailProducts(): number {
 
 export function detailCacheMaxItems(): number {
   // Keyword detail reads are reusable for the same day, organization, marketplace,
-  // ZIP code, language and product URL. Set to 0 to disable.
-  return intEnv("AMAZON_COLLECT_DETAIL_CACHE_ITEMS", 1000, 0, 50000);
+  // ZIP code, language and product URL. Set to 0 to disable. The fallback matches
+  // the value shipped in `.env.example` so source runs, the desktop bundle and
+  // template-based deployments cache the same number of detail pages.
+  return intEnv("AMAZON_COLLECT_DETAIL_CACHE_ITEMS", 5000, 0, 50000);
 }
 
 export function blockHeavyResources(): boolean {

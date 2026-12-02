@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`.env` 白名单补齐**：`loadEnv()` 此前只放行 87 个键，`.env.example` 里 34 个已文档化的配置（`AGENT_*`、`OPENAI_API_KEY`、`INSIGHT_REPORT_LLM_*`、`REVIEW_EMBEDDING_*`、`AMAZON_SEARCH_*`、`AMAZON_MARKETPLACE_FIDELITY`、`AMAZON_COMPETITOR_VOC_MAX_TARGETS` 与评论采集节奏参数等）写在 `.env` 里会被静默忽略；白名单已与模板对齐（89 个键全部生效），并新增「模板里的键必须全部在名单内」回归用例防止再次漂移。
+- **评论采集参数名与默认值对齐**：模板里的 `AMAZON_REVIEW_CONCURRENCY` 代码从未读取（实际读 `AMAZON_REVIEW_COLLECTION_CONCURRENCY`），已改名；`AMAZON_REVIEW_SYNC_TTL_HOURS`（24→12）、`AMAZON_REVIEW_MAX_PAGES`（3→1）、`AMAZON_REVIEW_BREAKER_PAUSE_MS`（10→30 分钟）、`AMAZON_REVIEW_BLOCKED_COOLDOWN_MS`（30→15 分钟）与源码默认值不一致，模板按源码校正。
+- **详情缓存兜底值**：`AMAZON_COLLECT_DETAIL_CACHE_ITEMS` 源码兜底 1000、`.env.example` 用 5000，导致无 `.env` 的运行（桌面端、CI）缓存更小；兜底值改为 5000，并新增与模板同步的用例。
+
+### Changed
+
+- **文档同步到 1.22.0**：README 全面更新（22 个主视图、9 站点、采集质量与健康、近期版本亮点）并新增英文版 `README.en.md`；`AGENTS.md` / `CLAUDE.md` 的 workspace 列表、测试规模（299 个文件 / 1913 用例）与类目质量口径按实测刷新。
+
 ## [1.22.0] - 2026-12-02
 
 ### Added

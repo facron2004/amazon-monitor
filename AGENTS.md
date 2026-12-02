@@ -5,9 +5,9 @@
 ## 项目基本信息
 
 - **名称**：Amazon 关键词竞品价格与排名监控系统
-- **Monorepo**：npm workspaces — `packages/shared`、`apps/api`、`apps/web`
-- **技术栈**：Node 22.12+ / Vue 3 + Vite + Pinia / Express 4 / Playwright / node:sqlite
-- **测试**：Vitest 4.x — 266 个文件，1625 个用例
+- **Monorepo**：npm workspaces — `packages/shared`、`apps/api`、`apps/web`、`apps/agent`、`apps/desktop`
+- **技术栈**：Node 22.12+ / Vue 3 + Vite + Pinia / Express 4 / Playwright / node:sqlite / Electron 43
+- **测试**：Vitest 4.x — 五个工作区 299 个文件、1913 个用例（`npm run test:unit` 串行执行）；另 3 个 Playwright 浏览器用例由 `npm run test:browser` 覆盖
 - **类型检查**：`npx tsc --noEmit`（api）、`npx vue-tsc --noEmit`（web）
 
 ## 编码标准
