@@ -600,6 +600,12 @@ export function collectorHealthAdvice(breakdown: readonly string[]): CollectorHe
       detail: "差评补采频繁说明最新评论偏正面，评估是否需要更多补采页数或调整评论采集策略。"
     };
   }
+  if (has("详情缓存命中率")) {
+    return {
+      label: "检查详情缓存命中",
+      detail: "命中率低通常意味着缓存键（日期/配送范围）频繁变化或共享未生效，检查采集上下文与 detailCacheVariant。"
+    };
+  }
   if (has("浏览器复用率")) {
     return {
       label: "检查浏览器稳定性",

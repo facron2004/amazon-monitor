@@ -578,6 +578,10 @@
   }
 }
 
+.collector-browser-pool.is-warning {
+  color: var(--apple-orange-text);
+}
+
 .collector-browser-pool {
   margin: 10px 0 0;
   color: var(--apple-label-tertiary);

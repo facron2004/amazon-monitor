@@ -373,6 +373,7 @@ describe("collectorHealthAdvice", () => {
     expect(collectorHealthAdvice(["关键词 partial 率 60%（-20）"])?.label).toBe("调整关键词时间预算");
     expect(collectorHealthAdvice(["类目采集质量 ok 率 40%（-20）"])?.label).toBe("检查类目采集缺口");
     expect(collectorHealthAdvice(["2 个详情页冷却中（-6）"])?.label).toBe("处理冷却中的详情页");
+    expect(collectorHealthAdvice(["详情缓存命中率 5%（-5）"])?.label).toBe("检查详情缓存命中");
   });
 
   it("returns null for a clean score", () => {

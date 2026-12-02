@@ -142,6 +142,29 @@ npm run verify:sp-api-shadow-package -- <evidence-package-directory> # 校验真
 - 普通定时采集可复用同一 Worker 内当日的详情缓存以控制负载；界面发起的“重抓”会携带 `forceRefresh=true`，重新访问商品详情页，并在任务完成后清理前端请求/视图缓存再加载结果
 - 同一目标同一业务日的强制重抓不会与正在执行的普通任务并发，而是等待前一任务结束后再执行，避免交叉写入同日快照
 
+### 运行阈值与保留期配置
+
+```bash
+# 关键词 SERP 广告位挤压事件阈值（当日广告占比较前 7 天上升的百分点；
+# 达到 2 倍阈值时事件升级为 P1）
+# AMAZON_ADS_PRESSURE_THRESHOLD_POINTS=15
+
+# 类目品牌集中度信号阈值（Top20 CR3 日环比上升的百分点；
+# 达到 2 倍阈值记 high）
+# AMAZON_BRAND_CONCENTRATION_THRESHOLD_POINTS=10
+
+# Worker 保留期自动清理：启动即执行一次，之后每 N 小时执行（0 关闭周期清理）
+# AMAZON_RETENTION_INTERVAL_HOURS=24
+# AMAZON_RETENTION_LOG_DAYS=180
+# AMAZON_RETENTION_SCREENSHOT_DAYS=30
+```
+
+配置后可在采集中心验证：
+- 广告挤压 / 品牌集中度事件出现在行动中心洞察事件列表；
+- 「执行明细」头部显示关键词 partial 率与执行明细清理按钮；
+- 「详情页重试记忆」面板显示冷却中的 ASIN、浏览器池复用统计、详情缓存命中率；
+- 健康面板显示类目采集质量、缺口明细与可执行建议。
+
 ### 采集调优参数
 
 可通过环境变量调整采集行为（Windows PowerShell 示例）：

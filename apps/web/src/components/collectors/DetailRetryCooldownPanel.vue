@@ -14,6 +14,13 @@ const { detailRetries, browserPoolStats, detailCache } = storeToRefs(store);
 const { canWrite } = useWriteAccess("manage_collection");
 const releasingAsin = ref<string | null>(null);
 
+const detailCacheHitRate = computed(() => {
+  const cache = detailCache.value;
+  if (!cache) return null;
+  const total = cache.hits + cache.misses;
+  return total > 0 ? Math.round((cache.hits / total) * 100) : null;
+});
+const detailCacheLowHit = computed(() => detailCacheHitRate.value !== null && detailCacheHitRate.value < 20);
 const detailCacheTitle = computed(() => {
   const cache = detailCache.value;
   if (!cache) return undefined;
@@ -85,7 +92,7 @@ async function releaseCooldown(state: { asin: string; marketplace: string }): Pr
     <div v-else class="empty-state collector-empty-state">
       <p>当前没有冷却中的详情页；连续失败的详情页会自动进入冷却，避免每次任务重复加载。</p>
     </div>
-    <p v-if="detailCache" class="collector-browser-pool" :title="detailCacheTitle">
+    <p v-if="detailCache" class="collector-browser-pool" :class="{ 'is-warning': detailCacheLowHit }" :title="detailCacheTitle">
       <small>
         详情缓存：命中 {{ detailCache.hits }} 次 / 加载 {{ detailCache.misses }} 次
         <template v-if="detailCache.hits + detailCache.misses > 0">
