@@ -11,7 +11,8 @@ vi.mock("./browser.js", async () => {
 import { setDeliveryZipCode } from "./browser.js";
 import { createAmazonContext } from "./context.js";
 import { collectMissingBestSellerDetails, collectPageProductDetailRanks, type BestSellerDetailCacheValue, type DetailRankCacheValue } from "./detail-collector.js";
-import { detailCacheKey, searchDetailCacheKey } from "./detail-collector-cache.js";
+import { detailCacheStats, resetDetailCacheStats } from "./detail-cache-stats.js";
+import { detailCacheKey, rememberBestSellerDetail, searchDetailCacheKey } from "./detail-collector-cache.js";
 import { DetailFailureBreaker } from "./detail-failure-breaker.js";
 
 describe("detail collector brand enrichment", () => {
@@ -1049,3 +1050,66 @@ function createSerpProduct(overrides: Partial<SerpProductInput> = {}): SerpProdu
     ...overrides
   };
 }
+
+describe("category detail cache sharing", () => {
+  it("keeps different delivery variants in separate cache entries", () => {
+    const base = detailCacheKey("2026-12-02", "amazon.com", "B0CACHE001");
+    const portland = detailCacheKey("2026-12-02", "amazon.com", "B0CACHE001", "97201");
+    const newYork = detailCacheKey("2026-12-02", "amazon.com", "B0CACHE001", "10001");
+    expect(base).not.toBe(portland);
+    expect(portland).not.toBe(newYork);
+    expect(portland.endsWith("|97201")).toBe(true);
+  });
+
+  it("keeps entries in the shared category cache", () => {
+    const cache = new Map<string, BestSellerDetailCacheValue>();
+    const value = { detailCollectedAt: "2026-12-02T00:00:00.000Z" } as BestSellerDetailCacheValue;
+    rememberBestSellerDetail(cache, "key-0", value);
+    rememberBestSellerDetail(cache, "key-1", value);
+    expect(cache.size).toBe(2);
+    expect(cache.has("key-0")).toBe(true);
+  });
+});
+
+describe("detail cache hit counters", () => {
+  it("counts a bestseller cache reuse as a hit without opening a page", async () => {
+    resetDetailCacheStats();
+    const product = createBestSellerProduct({
+      asin: "B0HITCACHE1",
+      title: "Cached Ice Maker",
+      brand: "Cached",
+      productUrl: "https://www.amazon.com/dp/B0HITCACHE1"
+    });
+    const cache = new Map<string, BestSellerDetailCacheValue>([
+      [detailCacheKey("2026-06-11", "amazon.com", product.asin), {
+        title: "Cached Ice Maker",
+        brand: "Cached",
+        couponText: null,
+        dealBadge: null,
+        rating: 4.2,
+        reviewCount: 120,
+        iceType: null,
+        currentPrice: 99,
+        originalPrice: null,
+        currency: "$",
+        bsrRank: 10,
+        bsrCategory: "Ice Makers"
+      }]
+    ]);
+    const context = createMockContext([createMockDetailPage(createDetailPayload({}))]);
+
+    const result = await collectMissingBestSellerDetails(
+      context,
+      createCategoryMonitor(),
+      [product],
+      1,
+      "2026-06-11",
+      cache,
+      {}
+    );
+
+    expect(result[0]).toMatchObject({ rating: 4.2, reviewCount: 120 });
+    expect(context.newPage).not.toHaveBeenCalled();
+    expect(detailCacheStats().hits).toBe(1);
+  });
+});

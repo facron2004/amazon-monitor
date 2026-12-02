@@ -14,6 +14,16 @@ const { detailRetries, browserPoolStats, detailCache } = storeToRefs(store);
 const { canWrite } = useWriteAccess("manage_collection");
 const releasingAsin = ref<string | null>(null);
 
+const detailCacheTitle = computed(() => {
+  const cache = detailCache.value;
+  if (!cache) return undefined;
+  const rate = (item: { hits: number; misses: number }) => {
+    const total = item.hits + item.misses;
+    return total > 0 ? `${Math.round((item.hits / total) * 100)}%` : "-";
+  };
+  return `关键词：命中 ${cache.bySource.keyword.hits} / 加载 ${cache.bySource.keyword.misses}（${rate(cache.bySource.keyword)}）；`
+    + `类目：命中 ${cache.bySource.category.hits} / 加载 ${cache.bySource.category.misses}（${rate(cache.bySource.category)}）`;
+});
 const cooling = computed(() =>
   detailRetries.value.filter((state) => detailCooldownLabel(state) !== "可重试")
 );
@@ -75,7 +85,7 @@ async function releaseCooldown(state: { asin: string; marketplace: string }): Pr
     <div v-else class="empty-state collector-empty-state">
       <p>当前没有冷却中的详情页；连续失败的详情页会自动进入冷却，避免每次任务重复加载。</p>
     </div>
-    <p v-if="detailCache" class="collector-browser-pool">
+    <p v-if="detailCache" class="collector-browser-pool" :title="detailCacheTitle">
       <small>
         详情缓存：命中 {{ detailCache.hits }} 次 / 加载 {{ detailCache.misses }} 次
         <template v-if="detailCache.hits + detailCache.misses > 0">

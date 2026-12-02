@@ -27,6 +27,10 @@ import type {
 export interface DetailCacheStats {
   hits: number;
   misses: number;
+  bySource: {
+    keyword: { hits: number; misses: number };
+    category: { hits: number; misses: number };
+  };
 }
 
 export interface BrowserPoolStats {

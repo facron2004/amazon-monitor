@@ -16,6 +16,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.19.0] - 2026-12-02
+
+### Added
+
+- **详情缓存命中率按来源拆分**：`detail-cache` 返回 `bySource.keyword/category` 两组计数，面板悬停显示「关键词：命中 X / 加载 Y（Z%）；类目：命中 X / 加载 Y（Z%）」——两条链路的缓存收益可分别评估，健康评分仍使用合并命中率。
+
+
+### Added
+
+- **详情缓存命中统计覆盖类目链路**：类目榜单复用缓存计入命中、新读详情页计入加载，命中率指标（`detail-cache` 接口 / 面板 / 健康评分）现在同时反映关键词与类目两条链路；新增用例断言"缓存命中时不打开新页面且 hits+1"。
+
+
+### Added
+
+- **类目详情缓存跨任务共享（性能）**：类目榜单的详情缓存同样提升为进程级共享（沿用日期/站点键，并新增可选 `detailCacheVariant` 维度供未来区分配送范围），同日重跑类目任务可复用详情读取；写入走 `rememberBestSellerDetail` 按条目上限淘汰，避免共享 Map 无界增长。新增用例覆盖缓存键 variant 隔离与共享缓存写入。
+
 ## [1.18.0] - 2026-12-02
 
 ### Added

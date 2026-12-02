@@ -676,7 +676,14 @@ describe("collector routes", () => {
     await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
 
     const response = await api.get("/api/collectors/detail-cache").expect(200);
-    expect(response.body).toEqual({ hits: expect.any(Number), misses: expect.any(Number) });
+    expect(response.body).toMatchObject({
+      hits: expect.any(Number),
+      misses: expect.any(Number),
+      bySource: {
+        keyword: { hits: expect.any(Number), misses: expect.any(Number) },
+        category: { hits: expect.any(Number), misses: expect.any(Number) }
+      }
+    });
     expect(response.body.hits).toBeGreaterThanOrEqual(0);
     expect(response.body.misses).toBeGreaterThanOrEqual(0);
 

@@ -12,6 +12,7 @@ import {
   applySearchDetailRanks,
   detailCacheKey,
   needsSearchStoreBrand,
+  rememberBestSellerDetail,
   pickBestSellerDetail,
   prioritizeDetailCollection,
   rememberDetailRanks,
@@ -43,6 +44,11 @@ export interface DetailCollectOptions extends AbortableCollectOptions {
    * never reuses (or poisons) values read under the requested ZIP.
    */
   detailCacheScope?: "verified" | "unverified";
+  /**
+   * Extra cache-key variant for the category cache: the delivery ZIP actually
+   * applied to this context, so values read under different locations never mix.
+   */
+  detailCacheVariant?: string;
 }
 
 type PendingSearchDetails = Map<string, Promise<DetailRankCacheValue>>;
@@ -60,7 +66,7 @@ export async function collectMissingBestSellerDetails(
   throwIfAborted(options.signal);
   const forceRefresh = options.forceRefresh === true;
   const detailBreaker = options.detailBreaker ?? new DetailFailureBreaker();
-  const cacheKeyFor = (product: BestSellerProductInput) => detailCacheKey(date, category.marketplace, product.asin);
+  const cacheKeyFor = (product: BestSellerProductInput) => detailCacheKey(date, category.marketplace, product.asin, options.detailCacheVariant);
   const withCachedDetails = forceRefresh
     ? products
     : products.map((product) => applyCachedBestSellerDetails(product, detailCache.get(cacheKeyFor(product))));
@@ -70,6 +76,12 @@ export async function collectMissingBestSellerDetails(
   // top N (env-tunable) — products past the cap keep whatever data the
   // best-seller card already exposed (rank/title/price).
   const detailCap = Math.max(1, Math.min(bestSellerDetailTopN(), maxDetailProducts()));
+  if (!forceRefresh) {
+    const cacheHits = products.filter((product) => detailCache.has(cacheKeyFor(product))).length;
+    for (let index = 0; index < cacheHits; index += 1) {
+      recordDetailCacheHit("category");
+    }
+  }
   const candidates = withCachedDetails.filter(
     (product) => shouldCollectBestSellerDetails(product) && (forceRefresh || !detailCache.has(cacheKeyFor(product)))
   );
@@ -114,7 +126,14 @@ export function collectBestSellerDetailBatch(
       );
       detailBreaker.recordSuccess();
       options.detailRetry?.recordSuccess(product.asin, category.marketplace);
-      detailCache?.set(detailCacheKey(date, category.marketplace, product.asin), pickBestSellerDetail(enrichedProduct));
+      recordDetailCacheMiss("category");
+      if (detailCache) {
+        rememberBestSellerDetail(
+          detailCache,
+          detailCacheKey(date, category.marketplace, product.asin, options.detailCacheVariant),
+          pickBestSellerDetail(enrichedProduct)
+        );
+      }
       return enrichedProduct;
     } catch (error) {
       throwIfAborted(options.signal);

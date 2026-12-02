@@ -201,8 +201,34 @@ function searchDetailUrlKey(productUrl: string, asin: string, host: string): str
   return productUrl;
 }
 
-export function detailCacheKey(date: string, marketplace: string, asin: string): string {
+export function detailCacheKey(
+  date: string,
+  marketplace: string,
+  asin: string,
+  variant = ""
+): string {
   // Version 11: "date first available" joined the cached detail value.
   const parserVersion = "v11";
-  return `${parserVersion}|${date}|${normalizeMarketplaceHost(marketplace)}|${asin}`;
+  const suffix = variant ? `|${variant}` : "";
+  return `${parserVersion}|${date}|${normalizeMarketplaceHost(marketplace)}|${asin}${suffix}`;
+}
+
+/**
+ * Insert into a shared category detail cache, evicting the oldest entry once the
+ * configured cap is exceeded. Mirrors `rememberDetailRanks` for the best-seller
+ * cache so a process-wide map cannot grow without bound.
+ */
+export function rememberBestSellerDetail(
+  cache: Map<string, BestSellerDetailCacheValue>,
+  key: string,
+  value: BestSellerDetailCacheValue
+): void {
+  const maxItems = detailCacheMaxItems();
+  if (maxItems <= 0) return;
+  cache.set(key, value);
+  while (cache.size > maxItems) {
+    const oldest = cache.keys().next();
+    if (oldest.done) break;
+    cache.delete(oldest.value);
+  }
 }

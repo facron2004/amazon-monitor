@@ -24,8 +24,11 @@ import { formatDuration } from "../log.js";
 import { isOptionalBestSellerPageEnd, isRetryableCategoryError } from "./retry.js";
 import { buildBestSellerPageUrl } from "./urls.js";
 
+const sharedBestSellerDetailCache = new Map<string, BestSellerDetailCacheValue>();
+
 export class PlaywrightAmazonBestSellerCollector {
-  private readonly detailCache = new Map<string, BestSellerDetailCacheValue>();
+  // Shared across instances: reruns on the same day/location reuse detail reads.
+  private readonly detailCache = sharedBestSellerDetailCache;
 
   async collect(category: CategoryMonitor, date: string, options: AbortableCollectOptions = {}): Promise<CollectedBestSellerPage[]> {
     const lease = await acquireAmazonBrowser();
