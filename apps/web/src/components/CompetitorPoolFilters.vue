@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { FolderOpen } from "@lucide/vue";
+import { storeToRefs } from "pinia";
+import { useCompetitorStore } from "../stores/competitor";
 import type { CompetitorFolder } from "@amazon-monitor/shared";
 import {
   competitorSortOptions,
@@ -27,6 +29,19 @@ interface Emits {
   (e: "update:competitor-tier-filter", value: CompetitorTierFilter): void;
   (e: "update:competitor-sort", value: CompetitorSortMode): void;
   (e: "select-competitor-folder", keywordId: number | null): void;
+}
+
+const competitorStore = useCompetitorStore();
+const { competitorPriceMin, competitorPriceMax } = storeToRefs(competitorStore);
+
+function setCompetitorPriceMin(raw: string): void {
+  const parsed = raw.trim() === "" ? null : Number(raw);
+  competitorPriceMin.value = parsed !== null && Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function setCompetitorPriceMax(raw: string): void {
+  const parsed = raw.trim() === "" ? null : Number(raw);
+  competitorPriceMax.value = parsed !== null && Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
 defineProps<Props>();
@@ -57,6 +72,28 @@ const emit = defineEmits<Emits>();
           {{ option.label }}
         </option>
       </select>
+      <input
+        :value="competitorPriceMin ?? ''"
+        type="number"
+        inputmode="decimal"
+        min="0"
+        step="0.01"
+        placeholder="最低价"
+        aria-label="按最低价筛选竞品"
+        class="competitor-price-input"
+        @input="setCompetitorPriceMin(($event.target as HTMLInputElement).value)"
+      />
+      <input
+        :value="competitorPriceMax ?? ''"
+        type="number"
+        inputmode="decimal"
+        min="0"
+        step="0.01"
+        placeholder="最高价"
+        aria-label="按最高价筛选竞品"
+        class="competitor-price-input"
+        @input="setCompetitorPriceMax(($event.target as HTMLInputElement).value)"
+      />
     </div>
 
     <div class="folder-strip">

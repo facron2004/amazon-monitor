@@ -19,6 +19,24 @@ export interface FilterVisibleCompetitorsOptions {
   competitorTierFilter: CompetitorTierFilter;
   competitorSort?: CompetitorSortMode;
   watchStates?: AsinWatchState[];
+  /** Price band filter on the latest observed price (null/undefined disables). */
+  competitorPriceMin?: number | null;
+  competitorPriceMax?: number | null;
+}
+
+function matchesCompetitorPriceFilter(
+  item: { latestPrice?: number | null },
+  min?: number | null,
+  max?: number | null,
+): boolean {
+  if (min === null || min === undefined) {
+    if (max === null || max === undefined) return true;
+  }
+  const price = item.latestPrice;
+  if (typeof price !== "number" || !Number.isFinite(price)) return false;
+  if (min !== null && min !== undefined && price < min) return false;
+  if (max !== null && max !== undefined && price > max) return false;
+  return true;
 }
 
 export function filterVisibleCompetitors(
@@ -40,14 +58,16 @@ export function filterVisibleCompetitors(
       options.competitorTierFilter,
       watchByAsin,
     );
+    const matchesPrice = matchesCompetitorPriceFilter(item, options.competitorPriceMin, options.competitorPriceMax);
 
     if (!query) {
-      return matchesSource && matchesTier;
+      return matchesSource && matchesTier && matchesPrice;
     }
 
     return (
       matchesSource &&
       matchesTier &&
+      matchesPrice &&
       (item.asin.toLowerCase().includes(query) ||
         item.title.toLowerCase().includes(query) ||
         (item.brand ?? "").toLowerCase().includes(query) ||

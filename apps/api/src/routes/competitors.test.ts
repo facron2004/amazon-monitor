@@ -400,6 +400,31 @@ describe("competitor routes", () => {
     }
   });
 
+  it("filters competitors by latest price band", async () => {
+    const { api, db, store, orgId } = await setupAuthenticatedApi("product_researcher");
+    store.createManualCompetitor(
+      { asin: "B0PRICE0001", marketplace: "amazon.com", title: "Cheap competitor" },
+      orgId,
+    );
+    store.createManualCompetitor(
+      { asin: "B0PRICE0002", marketplace: "amazon.com", title: "Pricey competitor" },
+      orgId,
+    );
+    db.prepare(`UPDATE amazon_competitor_pool SET latest_price = ? WHERE org_id = ? AND asin = ?`)
+      .run(50, orgId, "B0PRICE0001");
+    db.prepare(`UPDATE amazon_competitor_pool SET latest_price = ? WHERE org_id = ? AND asin = ?`)
+      .run(150, orgId, "B0PRICE0002");
+
+    const above = await api.get("/api/competitors?priceMin=100").expect(200);
+    expect(above.body.map((item: { asin: string }) => item.asin)).toEqual(["B0PRICE0002"]);
+
+    const band = await api.get("/api/competitors?priceMin=100&priceMax=200").expect(200);
+    expect(band.body.map((item: { asin: string }) => item.asin)).toEqual(["B0PRICE0002"]);
+
+    const none = await api.get("/api/competitors?priceMax=40").expect(200);
+    expect(none.body).toEqual([]);
+  });
+
 });
 
 function listingChangeEvent(

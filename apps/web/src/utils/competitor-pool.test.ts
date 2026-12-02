@@ -182,3 +182,33 @@ describe("competitor pool sorting", () => {
     expect(sorted.map((item) => item.asin)).toEqual(["B0FILTER002", "B0FILTER001"]);
   });
 });
+
+describe("competitor price filter", () => {
+  const item = (asin: string, latestPrice: number | null) => ({ asin, latestPrice } as never);
+
+  it("keeps items inside the band and drops unpriced items", () => {
+    const competitors = [item("A", 50), item("B", 150), item("C", null)];
+    const visible = filterVisibleCompetitors({
+      competitors,
+      competitorQuery: "",
+      competitorSourceFilter: "all",
+      competitorTierFilter: "all",
+      competitorPriceMin: 100,
+      competitorPriceMax: 200
+    });
+    expect(visible.map((entry) => entry.asin)).toEqual(["B"]);
+  });
+
+  it("ignores the band when both bounds are null", () => {
+    const competitors = [item("A", 50), item("B", null)];
+    const visible = filterVisibleCompetitors({
+      competitors,
+      competitorQuery: "",
+      competitorSourceFilter: "all",
+      competitorTierFilter: "all",
+      competitorPriceMin: null,
+      competitorPriceMax: null
+    });
+    expect(visible).toHaveLength(2);
+  });
+});

@@ -436,7 +436,12 @@ h2 {
 }
 
 .competitor-controls {
-  grid-template-columns: minmax(220px, 1.4fr) 132px 132px;
+  grid-template-columns: minmax(220px, 1.4fr) 132px 132px 132px 104px 104px;
+}
+
+.competitor-price-input {
+  width: 100%;
+  min-width: 0;
 }
 
 /* Alert List & Row */

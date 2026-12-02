@@ -16,6 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-02
+
+### Added
+
+- **竞品价格带筛选支持服务端**：`GET /api/competitors` 新增 `priceMin/priceMax` 参数（作用在 `latest_price`，未观测到价格的竞品被排除），大竞品池可直接在查询层过滤，无需拉全量回前端；客户端筛选按钮保留，两者可叠加使用。路由用例覆盖「下限/区间/无命中」三种情况。
+
+
+### Added
+
+- **竞品价格带筛选**：竞品池筛选栏新增「最低价 / 最高价」输入（客户端过滤 `latestPrice`，无价格观测的竞品在设置边界时被排除；清空即恢复）；便于快速圈定同价位竞品做对比。纯函数过滤 + 2 个用例（边界内命中/无价格剔除、双空忽略）。
+
 ## [1.21.0] - 2026-12-02
 
 ### Added

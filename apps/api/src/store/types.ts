@@ -488,6 +488,9 @@ export interface CompetitorStore {
     keyword?: string;
     sourceType?: CompetitorSourceType;
     tier?: CompetitorTier;
+    /** Latest-price band; competitors without an observed price are excluded. */
+    priceMin?: number;
+    priceMax?: number;
   }): CompetitorPoolItem[];
   getCompetitor(id: number, orgId?: number): CompetitorPoolItem | null;
   createManualCompetitor(

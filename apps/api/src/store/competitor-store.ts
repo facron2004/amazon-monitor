@@ -135,6 +135,14 @@ export function createCompetitorStore(
       clauses.push("cp.competitor_tier = ?");
       whereParams.push(filter.tier);
     }
+    if (filter.priceMin !== undefined) {
+      clauses.push("cp.latest_price IS NOT NULL AND cp.latest_price >= ?");
+      whereParams.push(filter.priceMin);
+    }
+    if (filter.priceMax !== undefined) {
+      clauses.push("cp.latest_price IS NOT NULL AND cp.latest_price <= ?");
+      whereParams.push(filter.priceMax);
+    }
     function selectRows(asins?: readonly string[]): CompetitorRow[] {
       const { sql: where, params } = buildWhere(
         { clause: clauses.join(" AND "), params: whereParams },

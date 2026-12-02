@@ -183,6 +183,8 @@ export function registerCompetitorRoutes(app: Express, store: Store): void {
     const keyword = optionalString(request.query.keyword);
     const sourceType = parseCompetitorSourceType(request.query.sourceType);
     const tier = parseCompetitorTier(request.query.tier);
+    const priceMin = optionalNumber(request.query.priceMin);
+    const priceMax = optionalNumber(request.query.priceMax);
     response.setHeader(
       "Cache-Control",
       "private, max-age=8, stale-while-revalidate=20",
@@ -194,6 +196,8 @@ export function registerCompetitorRoutes(app: Express, store: Store): void {
         keyword,
         sourceType,
         tier,
+        priceMin,
+        priceMax,
       }),
     );
   });
