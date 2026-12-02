@@ -5974,6 +5974,36 @@
         }
       }
     },
+    "/collectors/screenshots/prune": {
+      "post": {
+        "summary": "Delete diagnostic screenshots older than the retention window",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 3650, "default": 14 }
+          }
+        ],
+        "responses": {
+          "200": { "description": "deleted file count and freedBytes" }
+        }
+      }
+    },
+    "/collectors/task-logs/prune": {
+      "post": {
+        "summary": "Delete execution logs older than the retention window",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 3650, "default": 90 }
+          }
+        ],
+        "responses": {
+          "200": { "description": "deleted row count" }
+        }
+      }
+    },
     "/collectors/keyword-coverage": {
       "get": {
         "summary": "Keyword collection coverage: full vs partial page runs",

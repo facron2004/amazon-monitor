@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { storeToRefs } from "pinia";
-import { ElPagination } from "element-plus";
+import { ElButton, ElMessage, ElPagination } from "element-plus";
+import { collectApi } from "../../api-collect";
+import { useWriteAccess } from "../../composables/useWriteAccess";
 import { useCollectorsStore } from "../../stores/collectors";
 import { formatLocalDateTime, statusText } from "../../utils/formatters";
 import { cleanCollectorError } from "../../utils/collector-error-display";
@@ -15,6 +17,8 @@ import {
 import type { CollectTaskLog } from "@amazon-monitor/shared";
 
 const store = useCollectorsStore();
+const { canWrite } = useWriteAccess("manage_collection");
+const pruning = ref(false);
 const { logs, logsTotal, logsLimit, logsCurrentPage, loading, logsLoading, loadedAt, error, durationTrend, reviewCriticalStats } = storeToRefs(store);
 
 function logTypeLabel(taskType: string): string {
@@ -56,6 +60,36 @@ const trendSummary = computed(() => collectorTrendSummary(durationTrend.value));
 const detailShareWarning = computed(() => collectorDetailShareWarning(durationTrend.value));
 const reviewStatsSummary = computed(() => reviewCriticalPassSummary(reviewCriticalStats.value));
 
+async function pruneScreenshots(): Promise<void> {
+  if (!canWrite.value || pruning.value) return;
+  pruning.value = true;
+  try {
+    const result = await collectApi.pruneScreenshots(14);
+    const freed = result.freedBytes >= 1024 * 1024
+      ? `${(result.freedBytes / 1024 / 1024).toFixed(1)} MB`
+      : `${Math.round(result.freedBytes / 1024)} KB`;
+    ElMessage.success(`已清理 ${result.deleted} 张截图（${freed}）`);
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "清理截图失败");
+  } finally {
+    pruning.value = false;
+  }
+}
+
+async function pruneLogs(): Promise<void> {
+  if (!canWrite.value || pruning.value) return;
+  pruning.value = true;
+  try {
+    const result = await collectApi.pruneTaskLogs(90);
+    ElMessage.success(`已清理 ${result.deleted} 条 90 天前的执行明细`);
+    await store.fetchCenter();
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : "清理执行明细失败");
+  } finally {
+    pruning.value = false;
+  }
+}
+
 onMounted(() => {
   void store.loadDurationTrend();
 });
@@ -78,6 +112,8 @@ const logEmptyMessage = computed(() => {
       <span v-if="detailShareWarning" class="collector-trend-summary is-warning">{{ detailShareWarning }}</span>
       <span v-if="reviewStatsSummary" class="collector-trend-summary" :title="reviewStatsSummary.title">{{ reviewStatsSummary.label }}</span>
       <span>第 {{ logsCurrentPage }} 页 · 共 {{ logsTotal }} 条执行明细</span>
+      <ElButton v-if="canWrite" size="small" :loading="pruning" @click="pruneLogs">清理 90 天前</ElButton>
+      <ElButton v-if="canWrite" size="small" :loading="pruning" @click="pruneScreenshots">清理截图（14 天）</ElButton>
     </header>
     <div v-if="logs.length" class="table-wrap collector-table-wrap">
       <table>

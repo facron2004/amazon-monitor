@@ -619,4 +619,53 @@ describe("collector routes", () => {
     db.close();
   });
 
+  it("prunes task logs older than the retention window", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const insertLog = (startTime: string) => store.insertTaskLog({
+      orgId: 1,
+      taskType: "keyword_collect",
+      keywordId: null,
+      keyword: "ice maker",
+      marketplace: "amazon.com",
+      status: "success",
+      startTime,
+      endTime: startTime,
+      pageCount: 1,
+      successCount: 16,
+      failCount: 0,
+      errorMessage: null,
+      retryCount: 0
+    });
+    insertLog("2025-01-01T00:00:00.000Z");
+    insertLog(new Date().toISOString());
+
+    const response = await api.post("/api/collectors/task-logs/prune?days=30").expect(200);
+    expect(response.body).toEqual({ days: 30, deleted: 1 });
+    expect(store.listTaskLogs(10)).toHaveLength(1);
+
+    db.close();
+  });
+
+  it("prunes old collector screenshots and reports freed bytes", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const response = await api.post("/api/collectors/screenshots/prune?days=14").expect(200);
+    expect(response.body).toEqual({
+      days: 14,
+      deleted: expect.any(Number),
+      freedBytes: expect.any(Number)
+    });
+
+    db.close();
+  });
+
 });

@@ -23,6 +23,7 @@ type OperationalStoreMethods = Pick<
   | "updateAlertStatus"
   | "insertTaskLog"
   | "listTaskLogs"
+  | "pruneTaskLogs"
   | "countTaskLogs"
   | "getCollectDurationTrend"
   | "getReviewCriticalPassStats"
@@ -179,6 +180,15 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
       return mapTaskLog(
         db.prepare("SELECT * FROM amazon_collect_task_log WHERE id = ?").get(Number(result.lastInsertRowid)) as unknown as TaskLogRow
       );
+    },
+
+    pruneTaskLogs(days, orgId) {
+      const clampedDays = Math.min(3650, Math.max(1, Math.floor(days)));
+      const cutoff = new Date(Date.now() - clampedDays * 86_400_000).toISOString();
+      const result = orgId === undefined
+        ? db.prepare(`DELETE FROM amazon_collect_task_log WHERE start_time < ?`).run(cutoff)
+        : db.prepare(`DELETE FROM amazon_collect_task_log WHERE start_time < ? AND org_id = ?`).run(cutoff, orgId);
+      return Number(result.changes ?? 0);
     },
 
     listTaskLogs(limit = 50, offset = 0, orgId) {

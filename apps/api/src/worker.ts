@@ -10,7 +10,7 @@ loadEnv();
 
 import type { CollectTaskLog } from "@amazon-monitor/shared";
 import { collectionDeadlineAt } from "./amazon/deadline.js";
-import { intEnv } from "./amazon/config.js";
+import { intEnv, retentionIntervalHours, retentionLogDays, retentionScreenshotDays } from "./amazon/config.js";
 import { runCategoryCollectionForMonitor } from "./category-pipeline.js";
 import { formatDuration, ts } from "./log.js";
 import { runCollectionForKeyword } from "./pipeline.js";
@@ -20,6 +20,8 @@ import { runSpApiSyncJob } from "./services/sp-api-sync-runner.js";
 import { openAppStore, type ClaimedCollectJob, type Store } from "./store.js";
 import type { CollectJobResult } from "./worker-types.js";
 import { closeSharedAmazonBrowser } from "./amazon/browser.js";
+import { pruneOldCollectorScreenshots } from "./collectors/screenshot-retention.js";
+import { startRetentionSweeper } from "./collectors/retention-sweeper.js";
 
 const appVersion = (() => {
   try {
@@ -153,6 +155,30 @@ export async function startWorker(storeInstance?: Store, overrides: WorkerStartO
     console.error(`[${ts()}] [Worker:${workerId}] lease recovery failed:`, err);
   }
 
+  // Retention sweep keeps the SQLite log table and screenshot folder from growing
+  // without bound; the interval is unref'd so it never keeps the process alive.
+  const retentionHours = retentionIntervalHours();
+  const stopRetention = retentionHours > 0
+    ? startRetentionSweeper({
+      logDays: retentionLogDays(),
+      screenshotDays: retentionScreenshotDays(),
+      intervalMs: retentionHours * 3_600_000,
+      pruneLogs: (days) => store.pruneTaskLogs(days),
+      pruneScreenshots: (days) => pruneOldCollectorScreenshots(days),
+      onResult: (result) => {
+        if (result.deletedLogs > 0 || result.deletedScreenshots > 0) {
+          console.log(
+            `[${ts()}] [Worker:${workerId}] Retention sweep removed ${result.deletedLogs} log(s), `
+              + `${result.deletedScreenshots} screenshot(s) (${Math.round(result.freedBytes / 1024)} KB)`
+          );
+        }
+      },
+      onError: (error) => {
+        console.warn(`[${ts()}] [Worker:${workerId}] Retention sweep failed:`, error);
+      }
+    })
+    : () => undefined;
+
   let jobsProcessed = 0;
   // Shared across all lanes so the periodic heartbeat can describe every
   // lane in one log line. Reset to null when the lane is between jobs.
@@ -275,6 +301,7 @@ export async function startWorker(storeInstance?: Store, overrides: WorkerStartO
   try {
     await runtime.lanesDone;
   } finally {
+    stopRetention();
     clearWorkerTimers(runtime);
     if (handleSignals) {
       process.removeListener("SIGTERM", signalHandler);

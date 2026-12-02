@@ -16,6 +16,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-02
+
+### Added
+
+- **保留期自动清理（Worker）**：Worker 启动后立即执行一次、此后每 `AMAZON_RETENTION_INTERVAL_HOURS`（默认 24h，0 关闭）清理超期执行日志（`AMAZON_RETENTION_LOG_DAYS`，默认 180 天）与诊断截图（`AMAZON_RETENTION_SCREENSHOT_DAYS`，默认 30 天）；定时器 unref 不影响进程退出，失败只记录告警不中断采集。此前清理依赖手动按钮，长期运行仍会积累；现在无需人工干预。sweeper 单测覆盖立即执行/周期执行/停止/关闭/异常容错。
+
+
+### Added
+
+- **采集截图保留期清理**：新增 `POST /api/collectors/screenshots/prune?days=14`（`manage_collection` 权限、OpenAPI 已登记）——删除 `data/collector-screenshots` 下超过保留期的诊断截图，返回删除数量与释放字节；执行明细头部新增「清理截图（14 天）」按钮，提示释放空间大小。采集失败截图只对短期排查有价值，长期堆积会占满磁盘；helper 用临时目录单测覆盖「只删旧文件/目录不存在/窗口下限」三种情况。
+
+
+### Added
+
+- **执行明细保留期清理**：新增 `POST /api/collectors/task-logs/prune?days=90`（`manage_collection` 权限、OpenAPI 已登记）——删除保留窗口外的任务日志，返回删除条数；采集中心「执行明细」头部新增「清理 90 天前」按钮（无写权限时隐藏），清理后自动刷新。长期运行下日志表会持续膨胀、拖慢队列/健康查询，按保留期清理是维持采集吞吐的基础维护能力。
+
 ## [1.16.0] - 2026-12-02
 
 ### Added

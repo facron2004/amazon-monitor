@@ -634,7 +634,13 @@ export interface OperationalStore {
     limit?: number,
     offset?: number,
     orgId?: number,
+  ): CollectTaskLog[];  listTaskLogs(
+    limit?: number,
+    offset?: number,
+    orgId?: number,
   ): CollectTaskLog[];
+  /** Delete task logs older than the retention window; returns removed rows. */
+  pruneTaskLogs(days: number, orgId?: number): number;
   countTaskLogs(orgId?: number): number;
   getDetailRetryState(
     orgId: number,

@@ -323,6 +323,22 @@ export function reviewTopPassSampleThreshold(): number {
   return intEnv("AMAZON_REVIEW_TOP_PASS_THRESHOLD", 8, 0, 100);
 }
 
+/**
+ * Retention sweep: execution logs/screenshots older than these windows are
+ * deleted periodically by the worker (0 hours disables the sweep).
+ */
+export function retentionLogDays(): number {
+  return intEnv("AMAZON_RETENTION_LOG_DAYS", 180, 1, 3650);
+}
+
+export function retentionScreenshotDays(): number {
+  return intEnv("AMAZON_RETENTION_SCREENSHOT_DAYS", 30, 1, 3650);
+}
+
+export function retentionIntervalHours(): number {
+  return intEnv("AMAZON_RETENTION_INTERVAL_HOURS", 24, 0, 720);
+}
+
 /** CR3 rise (percentage points day over day) that raises a brand-concentration signal. */
 export function brandConcentrationThresholdPoints(): number {
   return intEnv("AMAZON_BRAND_CONCENTRATION_THRESHOLD_POINTS", 10, 1, 50);

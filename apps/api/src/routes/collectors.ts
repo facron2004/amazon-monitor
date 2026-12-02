@@ -7,6 +7,7 @@ import { ts } from "../log.js";
 import { isoDate } from "../pipeline.js";
 import type { Store } from "../store.js";
 import { amazonBrowserPoolStats } from "../amazon/browser.js";
+import { pruneOldCollectorScreenshots } from "../collectors/screenshot-retention.js";
 import { asyncHandler, optionalNumber, optionalString } from "./http-utils.js";
 import {
   collectorRunSchema,
@@ -132,6 +133,21 @@ export function registerCollectorRoutes(
   // Browser reuse counters: proves whether the warm pool actually saves launches.
   app.get("/api/collectors/browser-pool", (_request, response) => {
     response.json(amazonBrowserPoolStats());
+  });
+
+  // Disk retention: drop diagnostic screenshots older than the window.
+  app.post("/api/collectors/screenshots/prune", asyncHandler(async (request, response) => {
+    const days = Math.min(3650, Math.max(1, Math.floor(optionalNumber(request.query.days) ?? 14)));
+    const result = await pruneOldCollectorScreenshots(days);
+    response.json({ days, deleted: result.deleted, freedBytes: result.freedBytes });
+  }));
+
+  // Retention: drop old execution logs so the queue/history queries stay fast.
+  app.post("/api/collectors/task-logs/prune", (request, response) => {
+    const context = requireSessionContext(request);
+    const days = Math.min(3650, Math.max(1, Math.floor(optionalNumber(request.query.days) ?? 90)));
+    const deleted = store.pruneTaskLogs(days, context.organization.id);
+    response.json({ days, deleted });
   });
 
   // Recent failures grouped by task type, plus the most repeated error messages.

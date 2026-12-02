@@ -10,7 +10,9 @@ const collectionWritePaths: readonly RegExp[] = [
   /^\/api\/collectors\/run$/,
   /^\/api\/categories\/collect\/run$/,
   /^\/api\/categories\/\d+\/collect$/,
-  /^\/api\/data-sources\/\d+\/sync$/
+  /^\/api\/data-sources\/\d+\/sync$/,
+  /^\/api\/collectors\/task-logs\/prune$/,
+  /^\/api\/collectors\/screenshots\/prune$/
 ];
 
 /** Deleting collection state (e.g. releasing a detail-page cooldown) is a collection write. */

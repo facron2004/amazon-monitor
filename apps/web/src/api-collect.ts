@@ -40,6 +40,12 @@ export const collectApi = {
   browserPool: () => request<BrowserPoolStats>("/collectors/browser-pool"),
   bsrQualitySummary: (days = 7) => request<BsrQualitySummaryResponse>(`/collectors/bsr-quality-summary?days=${days}`),
   bsrQualityIssues: (days = 7) => request<BsrQualityIssuesResponse>(`/collectors/bsr-quality-issues?days=${days}`),
+  pruneScreenshots: (days = 14) =>
+    request<{ days: number; deleted: number; freedBytes: number }>(`/collectors/screenshots/prune?days=${days}`, {
+      method: "POST"
+    }),
+  pruneTaskLogs: (days = 90) =>
+    request<{ days: number; deleted: number }>(`/collectors/task-logs/prune?days=${days}`, { method: "POST" }),
   keywordCoverage: (days = 7) => request<KeywordCoverageSummaryResponse>(`/collectors/keyword-coverage?days=${days}`),
   failureSummary: (days = 7) =>
     request<CollectFailureSummaryResponse>(`/collectors/failure-summary?days=${days}`),
