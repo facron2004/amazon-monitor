@@ -979,6 +979,57 @@ describe("collector routes", () => {
 
     const withStarPass = await api.get("/api/collectors/alerts").expect(200);
     expect(withStarPass.body.alerts.map((alert: { code: string }) => alert.code)).toContain("top_star_frequent");
+
+    const thinKeyword = store.createKeyword({ keyword: "thin render", marketplace: "amazon.com", status: "enabled" });
+    const dayOffset = (offset: number) => {
+      const date = new Date(Date.now() - offset * 86_400_000);
+      return date.toISOString().slice(0, 10);
+    };
+    const serpRow = (date: string, position: number) => ({
+      keywordId: thinKeyword.id,
+      keyword: thinKeyword.keyword,
+      marketplace: thinKeyword.marketplace,
+      snapshotDate: date,
+      pageNo: 1,
+      positionInPage: position,
+      absoluteRank: position,
+      organicRank: position,
+      sponsoredRank: null,
+      asin: `B0THIN${date.replace(/-/g, "")}${position}`,
+      title: "Thin",
+      brand: "Acme",
+      imageUrl: "",
+      productUrl: "https://www.amazon.com/dp/B0THIN0001",
+      currentPrice: 99,
+      originalPrice: null,
+      couponText: null,
+      couponValue: null,
+      couponRate: null,
+      finalEstimatedPrice: 99,
+      currency: "$",
+      rating: 4.5,
+      reviewCount: 10,
+      iceType: null,
+      isSponsored: false,
+      isPrime: true,
+      dealBadge: null,
+      deliveryText: null,
+      bsrRank: null,
+      bsrCategory: null,
+      bsrText: null,
+      bestsellerRanks: [],
+      cardBadge: null,
+      boughtInPastMonth: null,
+      detailCollectedAt: null
+    });
+    store.insertSnapshots([
+      ...Array.from({ length: 8 }, (_, index) => serpRow(dayOffset(1), index + 1)),
+      ...Array.from({ length: 8 }, (_, index) => serpRow(dayOffset(2), index + 1))
+    ] as never);
+
+    const withRenderGap = await api.get("/api/collectors/alerts").expect(200);
+    const renderCodes = withRenderGap.body.alerts.map((alert: { code: string }) => alert.code);
+    expect(renderCodes).toContain("keyword_render_gap");
     db.close();
 
   });

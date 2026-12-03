@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **反复低渲染告警**：告警接口新增 `keyword_render_gap`（warning）——某关键词近 7 天至少 2 天 SERP 覆盖率 <75% 时提示「N 个关键词反复低渲染」并列出前 3 个及天数，给出检查折叠/懒加载/翻页时机的方向；用例通过两日薄页面数据触发。
+
+
+### Added
+
 - **低渲染关键词提示**：关键词覆盖卡片悬停新增「低渲染：<词> 50%（日期）…」，数据来自 SERP 覆盖率接口（最多列 3 条，超出显示总数）；partial 率之外还能看到"哪些词被截断渲染"。
 
 

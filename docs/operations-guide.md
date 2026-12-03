@@ -208,6 +208,7 @@ Review 采集由「近期主通道 + 三类补采」组成，补采全部可独�
 | `keyword_partial` | 近 7 天关键词 partial 率 ≥25%，且任务数 ≥3 | warning |
 | `detail_cache_low` | 详情缓存读取 ≥10 次且命中率 <20% | info |
 | `top_star_frequent` | 近 30 天五星补采触发率 ≥25%，且评论采集 ≥5 次 | info |
+| `keyword_render_gap` | 某关键词近 7 天 ≥2 天 SERP 覆盖率 <75% | warning |
 | `retention_disabled` | `AMAZON_RETENTION_INTERVAL_HOURS=0` | info |
 
 warning 排在 info 前面，最多在面板展示 3 条；减少误报可通过调整 `AMAZON_QUEUE_STUCK_MINUTES` 或放宽对应的质量/阈值配置。

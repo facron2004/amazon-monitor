@@ -249,6 +249,7 @@ export interface CollectorOperationalAlert {
     | "keyword_partial"
     | "detail_cache_low"
     | "top_star_frequent"
+    | "keyword_render_gap"
     | "retention_disabled";
   severity: "warning" | "info";
   title: string;

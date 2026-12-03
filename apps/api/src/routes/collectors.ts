@@ -333,6 +333,31 @@ export function registerCollectorRoutes(
       });
     }
 
+    const serpRows = store.getKeywordSerpCoverage(7, orgId);
+    const lowDatesByKeyword = new Map<string, Set<string>>();
+    for (const row of serpRows) {
+      if (row.coverageRate >= 75) continue;
+      const dates = lowDatesByKeyword.get(row.keyword) ?? new Set<string>();
+      dates.add(row.date);
+      lowDatesByKeyword.set(row.keyword, dates);
+    }
+    const repeatedThin = [...lowDatesByKeyword.entries()]
+      .filter(([, dates]) => dates.size >= 2)
+      .map(([keyword, dates]) => ({ keyword, days: dates.size }))
+      .sort((left, right) => right.days - left.days);
+    if (repeatedThin.length > 0) {
+      const top = repeatedThin
+        .slice(0, 3)
+        .map((entry) => `${entry.keyword}（${entry.days} 天）`)
+        .join("、");
+      alerts.push({
+        code: "keyword_render_gap",
+        severity: "warning",
+        title: `${repeatedThin.length} 个关键词反复低渲染`,
+        detail: `近 7 天覆盖率 <75% 至少 2 天：${top}，检查折叠/懒加载或翻页时机`
+      });
+    }
+
     if (retentionIntervalHours() === 0) {
       alerts.push({
         code: "retention_disabled",
