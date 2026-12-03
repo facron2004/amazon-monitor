@@ -25,6 +25,7 @@ type OperationalStoreMethods = Pick<
   | "listTaskLogs"
   | "pruneTaskLogs"
   | "getCollectionThroughput"
+  | "getKeywordSerpCoverage"
   | "countTaskLogs"
   | "getCollectDurationTrend"
   | "getReviewCriticalPassStats"
@@ -183,6 +184,42 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
       return mapTaskLog(
         db.prepare("SELECT * FROM amazon_collect_task_log WHERE id = ?").get(Number(result.lastInsertRowid)) as unknown as TaskLogRow
       );
+    },
+
+    getKeywordSerpCoverage(days, orgId) {
+      const clampedDays = Math.min(90, Math.max(1, Math.floor(days)));
+      const startDate = isoDateOffset(nowIso().slice(0, 10), -(clampedDays - 1));
+      const rows = db.prepare(`
+        SELECT s.keyword AS keyword,
+               s.marketplace AS marketplace,
+               s.snapshot_date AS date,
+               COUNT(*) AS cards,
+               COUNT(DISTINCT s.page_no) AS pages
+        FROM amazon_keyword_serp_snapshot s
+        INNER JOIN amazon_keyword_monitor m ON m.id = s.keyword_id
+        WHERE s.snapshot_date >= ? AND (? IS NULL OR m.org_id = ?)
+        GROUP BY s.keyword_id, s.keyword, s.marketplace, s.snapshot_date
+        ORDER BY s.snapshot_date DESC, s.keyword
+      `).all(startDate, orgId ?? null, orgId ?? null) as unknown as Array<{
+        keyword: string;
+        marketplace: string;
+        date: string;
+        cards: number;
+        pages: number;
+      }>;
+      return rows.map((row) => {
+        const cards = Number(row.cards ?? 0);
+        const pages = Number(row.pages ?? 0);
+        const baseline = pages * 16;
+        return {
+          keyword: row.keyword,
+          marketplace: row.marketplace,
+          date: row.date,
+          cards,
+          pages,
+          coverageRate: baseline > 0 ? Math.min(100, Math.round((cards / baseline) * 100)) : 0
+        };
+      });
     },
 
     getCollectionThroughput(days, orgId) {

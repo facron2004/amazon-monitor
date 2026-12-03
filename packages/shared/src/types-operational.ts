@@ -223,6 +223,23 @@ export interface CollectorOverviewResponse {
   detailCache: { hits: number; misses: number; hitRate: number };
 }
 
+/** One keyword/day SERP render coverage point. */
+export interface KeywordSerpCoverageRow {
+  keyword: string;
+  marketplace: string;
+  date: string;
+  cards: number;
+  pages: number;
+  /** cards / (pages * 16), clipped to 0-100. */
+  coverageRate: number;
+}
+
+export interface KeywordSerpCoverageResponse {
+  days: number;
+  rows: KeywordSerpCoverageRow[];
+  lowCoverage: KeywordSerpCoverageRow[];
+}
+
 /** Derived operational alert for the collectors view. */
 export interface CollectorOperationalAlert {
   code:

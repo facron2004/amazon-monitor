@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **关键词 SERP 渲染覆盖率**：新增 `GET /api/collectors/keyword-serp-coverage?days=7`（OpenAPI 已登记，路由基线 294/299）——按关键词/天统计实际抓到的卡片数与 `页数×16` 基线的覆盖率，并返回 `<75%` 的低覆盖清单；用于识别"页面只渲染了一半"的软失败（此前只有任务级 Partial collection 标记，看不到具体哪个词薄了）。带短缓存，用例覆盖 50%/100% 两种情形。
+
+
+### Added
+
 - **五星补采触发率告警**：告警接口新增 `top_star_frequent`（近 30 天五星补采触发率 ≥25% 且评论采集 ≥5 次，info 级），提示"近期样本差评集中、建议查看差评主题"；运维手册告警规则表同步，用例覆盖 2/5 触发场景。
 
 

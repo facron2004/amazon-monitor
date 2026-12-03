@@ -468,6 +468,16 @@ export function registerCollectorRoutes(
     response.json({ rows, totals });
   });
 
+  // SERP render coverage: cards actually captured per keyword/day vs 16/page.
+  app.get("/api/collectors/keyword-serp-coverage", (request, response) => {
+    const context = requireSessionContext(request);
+    const days = Math.min(90, Math.max(1, Math.floor(optionalNumber(request.query.days) ?? 7)));
+    const rows = store.getKeywordSerpCoverage(days, context.organization.id);
+    const lowCoverage = rows.filter((row) => row.coverageRate < 75);
+    response.setHeader("Cache-Control", "private, max-age=20, stale-while-revalidate=40");
+    response.json({ days, rows, lowCoverage });
+  });
+
   // Throughput: jobs / pages / cards per day and task type, straight from the log.
   app.get("/api/collectors/throughput", (request, response) => {
     const context = requireSessionContext(request);

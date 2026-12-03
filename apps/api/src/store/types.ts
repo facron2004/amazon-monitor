@@ -649,6 +649,19 @@ export interface OperationalStore {
     oldestPendingAt: string | null;
   }>;
 
+  /** Per keyword/day SERP card coverage (cards vs pages × 16 baseline). */
+  getKeywordSerpCoverage(
+    days: number,
+    orgId?: number,
+  ): Array<{
+    keyword: string;
+    marketplace: string;
+    date: string;
+    cards: number;
+    pages: number;
+    coverageRate: number;
+  }>;
+
   /** Daily keyword/category throughput aggregated from the task log. */
   getCollectionThroughput(
     days: number,

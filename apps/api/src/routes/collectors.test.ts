@@ -1069,4 +1069,69 @@ describe("collector routes", () => {
     db.close();
   });
 
+  it("reports keyword SERP render coverage against the 16-per-page baseline", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const today = new Date().toISOString().slice(0, 10);
+    const thin = store.createKeyword({ keyword: "thin serp", marketplace: "amazon.com", status: "enabled" });
+    const full = store.createKeyword({ keyword: "full serp", marketplace: "amazon.com", status: "enabled" });
+    const snapshot = (keyword: { id: number; keyword: string; marketplace: string }, pageNo: number, position: number) => ({
+      keywordId: keyword.id,
+      keyword: keyword.keyword,
+      marketplace: keyword.marketplace,
+      snapshotDate: today,
+      pageNo,
+      positionInPage: position,
+      absoluteRank: (pageNo - 1) * 16 + position,
+      organicRank: (pageNo - 1) * 16 + position,
+      sponsoredRank: null,
+      asin: `B0SERP${keyword.id}${pageNo}${position}`,
+      title: "Product",
+      brand: "Acme",
+      imageUrl: "",
+      productUrl: "https://www.amazon.com/dp/B0SERP0001",
+      currentPrice: 99,
+      originalPrice: null,
+      couponText: null,
+      couponValue: null,
+      couponRate: null,
+      finalEstimatedPrice: 99,
+      currency: "$",
+      rating: 4.5,
+      reviewCount: 100,
+      iceType: null,
+      isSponsored: false,
+      isPrime: true,
+      dealBadge: null,
+      deliveryText: null,
+      bsrRank: null,
+      bsrCategory: null,
+      bsrText: null,
+      bestsellerRanks: [],
+      cardBadge: null,
+      boughtInPastMonth: null,
+      detailCollectedAt: null
+    });
+    const items = [];
+    for (let pageNo = 1; pageNo <= 2; pageNo += 1) {
+      for (let position = 1; position <= 8; position += 1) items.push(snapshot(thin, pageNo, position));
+      for (let position = 1; position <= 16; position += 1) items.push(snapshot(full, pageNo, position));
+    }
+    store.insertSnapshots(items as never);
+
+    const response = await api.get("/api/collectors/keyword-serp-coverage?days=7").expect(200);
+    expect(response.body.rows).toHaveLength(2);
+    const thinRow = response.body.rows.find((row: { keyword: string }) => row.keyword === "thin serp");
+    expect(thinRow).toMatchObject({ cards: 16, pages: 2, coverageRate: 50 });
+    const fullRow = response.body.rows.find((row: { keyword: string }) => row.keyword === "full serp");
+    expect(fullRow).toMatchObject({ cards: 32, pages: 2, coverageRate: 100 });
+    expect(response.body.lowCoverage.map((row: { keyword: string }) => row.keyword)).toEqual(["thin serp"]);
+
+    db.close();
+  });
+
 });
