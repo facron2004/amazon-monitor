@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **低渲染关键词提示**：关键词覆盖卡片悬停新增「低渲染：<词> 50%（日期）…」，数据来自 SERP 覆盖率接口（最多列 3 条，超出显示总数）；partial 率之外还能看到"哪些词被截断渲染"。
+
+
+### Added
+
 - **关键词 SERP 渲染覆盖率**：新增 `GET /api/collectors/keyword-serp-coverage?days=7`（OpenAPI 已登记，路由基线 294/299）——按关键词/天统计实际抓到的卡片数与 `页数×16` 基线的覆盖率，并返回 `<75%` 的低覆盖清单；用于识别"页面只渲染了一半"的软失败（此前只有任务级 Partial collection 标记，看不到具体哪个词薄了）。带短缓存，用例覆盖 50%/100% 两种情形。
 
 

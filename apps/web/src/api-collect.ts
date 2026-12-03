@@ -5,6 +5,7 @@ import type {
   BsrQualitySummaryResponse,
   BsrQualityIssuesResponse,
   KeywordCoverageSummaryResponse,
+  KeywordSerpCoverageResponse,
   CollectFailureSummaryResponse,
   CollectTaskLog,
   CollectTaskLogListResponse,
@@ -62,6 +63,8 @@ export const collectApi = {
   pruneTaskLogs: (days = 90) =>
     request<{ days: number; deleted: number }>(`/collectors/task-logs/prune?days=${days}`, { method: "POST" }),
   keywordCoverage: (days = 7) => request<KeywordCoverageSummaryResponse>(`/collectors/keyword-coverage?days=${days}`),
+  keywordSerpCoverage: (days = 7) =>
+    request<KeywordSerpCoverageResponse>(`/collectors/keyword-serp-coverage?days=${days}`),
   failureSummary: (days = 7) =>
     request<CollectFailureSummaryResponse>(`/collectors/failure-summary?days=${days}`),
   reviewCriticalStats: (days = 30) =>

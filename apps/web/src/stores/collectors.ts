@@ -9,6 +9,7 @@ import type {
   BsrQualitySummaryResponse,
   BsrQualityIssueRow,
   KeywordCoverageSummaryResponse,
+  KeywordSerpCoverageResponse,
   CollectJob,
   CollectTaskLog,
   CollectionFreshness,
@@ -53,6 +54,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
   const bsrQuality = ref<BsrQualitySummaryResponse | null>(null);
   const bsrQualityIssues = ref<BsrQualityIssueRow[]>([]);
   const keywordCoverage = ref<KeywordCoverageSummaryResponse | null>(null);
+  const keywordSerpCoverage = ref<KeywordSerpCoverageResponse | null>(null);
   const logsTotal = ref(0);
   const logsLimit = ref(50);
   const logsOffset = ref(0);
@@ -124,7 +126,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
 
   async function loadCenter(initialLoad: boolean): Promise<void> {
     try {
-      const [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextDetailCache, nextThroughput, nextQueueSummary, nextLimits, nextAlerts, nextBsrQuality, nextBsrIssues, nextKeywordCoverage, nextQueueStats, nextWorkerStatus, nextTargets] = await Promise.allSettled([
+      const [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextDetailCache, nextThroughput, nextQueueSummary, nextLimits, nextAlerts, nextBsrQuality, nextBsrIssues, nextKeywordCoverage, nextSerpCoverage, nextQueueStats, nextWorkerStatus, nextTargets] = await Promise.allSettled([
         collectApi.listJobs(200, 0),
         collectApi.listLogsPage(logsLimit.value, logsOffset.value),
         collectApi.fetchFreshness(),
@@ -140,6 +142,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
         collectApi.bsrQualitySummary(7),
         collectApi.bsrQualityIssues(7),
         collectApi.keywordCoverage(7),
+        collectApi.keywordSerpCoverage(7),
         collectApi.fetchQueueStats(),
         collectApi.fetchWorkerStatus(),
         loadTargets()
@@ -164,10 +167,11 @@ export const useCollectorsStore = defineStore("collectors", () => {
       bsrQuality.value = nextBsrQuality.status === "fulfilled" ? nextBsrQuality.value : null;
       bsrQualityIssues.value = nextBsrIssues.status === "fulfilled" ? nextBsrIssues.value.rows : [];
       keywordCoverage.value = nextKeywordCoverage.status === "fulfilled" ? nextKeywordCoverage.value : null;
+      keywordSerpCoverage.value = nextSerpCoverage.status === "fulfilled" ? nextSerpCoverage.value : null;
       if (nextQueueStats.status === "fulfilled") queueStats.value = nextQueueStats.value;
       if (nextWorkerStatus.status === "fulfilled") workerStatus.value = nextWorkerStatus.value;
 
-      const failures = [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextDetailCache, nextThroughput, nextQueueSummary, nextLimits, nextAlerts, nextBsrQuality, nextBsrIssues, nextKeywordCoverage, nextQueueStats, nextWorkerStatus, nextTargets]
+      const failures = [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextDetailCache, nextThroughput, nextQueueSummary, nextLimits, nextAlerts, nextBsrQuality, nextBsrIssues, nextKeywordCoverage, nextSerpCoverage, nextQueueStats, nextWorkerStatus, nextTargets]
         .filter((item) => item.status === "rejected");
       if (failures.length > 0) {
         const first = failures[0] as PromiseRejectedResult;
@@ -309,6 +313,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
     bsrQuality,
     bsrQualityIssues,
     keywordCoverage,
+    keywordSerpCoverage,
     reviewCriticalStats,
     failureSummary,
     failureDays,

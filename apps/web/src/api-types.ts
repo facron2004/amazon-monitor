@@ -82,6 +82,21 @@ export interface CollectorThroughputResponse {
 
 export type CollectorLimitValue = number | string | boolean | { width: number; height: number };
 
+export interface KeywordSerpCoverageRow {
+  keyword: string;
+  marketplace: string;
+  date: string;
+  cards: number;
+  pages: number;
+  coverageRate: number;
+}
+
+export interface KeywordSerpCoverageResponse {
+  days: number;
+  rows: KeywordSerpCoverageRow[];
+  lowCoverage: KeywordSerpCoverageRow[];
+}
+
 export interface CollectorOverviewResponse {
   generatedAt: string;
   queue: { pending: number; processing: number; failed: number; oldestPendingMinutes: number | null };

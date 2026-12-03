@@ -811,3 +811,20 @@ export function throughputMarketplaceDetail(
     .map(([marketplace, entry]) => `${marketplace}：${entry.jobs} 次 / 失败 ${entry.failures}`)
     .join("；");
 }
+
+/** Low SERP render coverage keywords for the coverage card tooltip. */
+export function keywordSerpCoverageDetail(
+  response:
+    | { lowCoverage: Array<{ keyword: string; date: string; coverageRate: number }> }
+    | null
+    | undefined
+): string | undefined {
+  const rows = response?.lowCoverage ?? [];
+  if (rows.length === 0) return undefined;
+  const detail = rows
+    .slice(0, 3)
+    .map((row) => `${row.keyword} ${row.coverageRate}%（${row.date}）`)
+    .join(" · ");
+  const suffix = rows.length > 3 ? ` 等 ${rows.length} 条` : "";
+  return `低渲染：${detail}${suffix}`;
+}

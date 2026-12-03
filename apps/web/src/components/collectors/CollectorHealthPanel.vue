@@ -16,6 +16,7 @@ import {
   collectorTypeLabel,
   qualityGapStreaks,
   queueSummaryDetail,
+  keywordSerpCoverageDetail,
   collectorLimitGroupLabel,
   collectorLimitKeyLabel,
   formatCollectorLimitValue,
@@ -28,7 +29,7 @@ import {
 } from "../../utils/collector-display";
 
 const store = useCollectorsStore();
-const { freshness, queueStats, workerStatus, failedJobs, loadedAt, reviewCriticalStats, failureSummary, failureDays, detailRetries, durationTrend, browserPoolStats, bsrQuality, bsrQualityIssues, keywordCoverage, detailCache, throughput, queueSummary, limits, alerts } = storeToRefs(store);
+const { freshness, queueStats, workerStatus, failedJobs, loadedAt, reviewCriticalStats, failureSummary, failureDays, detailRetries, durationTrend, browserPoolStats, bsrQuality, bsrQualityIssues, keywordCoverage, detailCache, throughput, queueSummary, limits, alerts, keywordSerpCoverage } = storeToRefs(store);
 
 const worker = computed(() => workerDisplay(workerStatus.value));
 const activeQueueCount = computed(() =>
@@ -85,6 +86,12 @@ const keywordCoverageLabel = computed(() =>
 const keywordCoverageDetail = computed(() => {
   const top = keywordCoverage.value?.topKeywords ?? [];
   return top.length > 0 ? `高频 partial：${top.map((item) => `${item.keyword} ×${item.partialJobs}`).join(" · ")}` : undefined;
+});
+const keywordCoverageTitle = computed(() => {
+  const parts = [keywordSerpCoverageDetail(keywordSerpCoverage.value), keywordCoverageDetail.value].filter(
+    (part): part is string => typeof part === "string" && part.length > 0
+  );
+  return parts.length > 0 ? parts.join("｜") : undefined;
 });
 const bsrQualityTone = computed(() =>
   bsrQuality.value && (bsrQuality.value.partial > 0 || bsrQuality.value.empty > 0) ? "is-warning" : "is-healthy"
@@ -252,7 +259,7 @@ const oldestWait = computed(() =>
       <div>
         <span>关键词采集覆盖</span>
         <strong>{{ keywordCoverage ? `${keywordCoverage.jobs - keywordCoverage.partialJobs}/${keywordCoverage.jobs}` : "—" }}</strong>
-        <small :title="keywordCoverageDetail">{{ keywordCoverageLabel }}</small>
+        <small :title="keywordCoverageTitle">{{ keywordCoverageLabel }}</small>
       </div>
     </article>
     <article class="collector-health-card">

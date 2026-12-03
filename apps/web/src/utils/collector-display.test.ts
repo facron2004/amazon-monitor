@@ -13,6 +13,7 @@ import {
   formatCollectorLimitValue,
   throughputDetail,
   throughputMarketplaceDetail,
+  keywordSerpCoverageDetail,
   collectorHealthScore,
   collectFailureTrendLabel,
   matchCollectorLog,
@@ -488,5 +489,25 @@ describe("collectorHealthScore with queue wait", () => {
     );
     expect(collectorHealthScore({ ...base, queueOldestMinutes: 10 }).score).toBe(100);
     expect(collectorHealthAdvice(["队列最久等待 90 分钟（-5）"])?.label).toBe("检查队列等待");
+  });
+});
+
+describe("keywordSerpCoverageDetail", () => {
+  it("lists up to three low-coverage keywords with their rate and date", () => {
+    expect(
+      keywordSerpCoverageDetail({
+        lowCoverage: [
+          { keyword: "ice maker", date: "2026-12-03", coverageRate: 50 },
+          { keyword: "nugget ice maker", date: "2026-12-02", coverageRate: 62 },
+          { keyword: "blender", date: "2026-12-01", coverageRate: 68 },
+          { keyword: "grill", date: "2026-12-01", coverageRate: 70 }
+        ]
+      })
+    ).toBe("低渲染：ice maker 50%（2026-12-03） · nugget ice maker 62%（2026-12-02） · blender 68%（2026-12-01） 等 4 条");
+  });
+
+  it("returns undefined when every keyword renders fully", () => {
+    expect(keywordSerpCoverageDetail({ lowCoverage: [] })).toBeUndefined();
+    expect(keywordSerpCoverageDetail(null)).toBeUndefined();
   });
 });
