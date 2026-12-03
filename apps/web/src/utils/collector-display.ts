@@ -496,15 +496,18 @@ export function collectorHealthScore(input: CollectorHealthInput): CollectorHeal
 
 /** Critical vs helpful pass mix ("差评 3 次 · 有用 1 次"). */
 export function reviewPassMixSummary(
-  stats: readonly { criticalJobCount: number; helpfulJobCount: number }[]
+  stats: readonly { criticalJobCount: number; helpfulJobCount: number; topStarJobCount?: number }[]
 ): { label: string; title: string } | null {
   if (stats.length === 0) return null;
   const critical = stats.reduce((sum, row) => sum + row.criticalJobCount, 0);
   const helpful = stats.reduce((sum, row) => sum + row.helpfulJobCount, 0);
-  if (critical === 0 && helpful === 0) return null;
+  const topStar = stats.reduce((sum, row) => sum + (row.topStarJobCount ?? 0), 0);
+  if (critical === 0 && helpful === 0 && topStar === 0) return null;
+  const starPart = topStar > 0 ? ` · 五星 ${topStar} 次` : "";
+  const starTitle = topStar > 0 ? `，五星补采 ${topStar} 次（five_star 页）` : "";
   return {
-    label: `补采构成：差评 ${critical} 次 · 有用 ${helpful} 次`,
-    title: `近 30 天差评补采 ${critical} 次（critical 页），有用评论补采 ${helpful} 次（helpful 页）`
+    label: `补采构成：差评 ${critical} 次 · 有用 ${helpful} 次${starPart}`,
+    title: `近 30 天：差评补采 ${critical} 次（critical 页），有用补采 ${helpful} 次（helpful 页）${starTitle}`
   };
 }
 

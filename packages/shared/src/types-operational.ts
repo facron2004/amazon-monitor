@@ -169,6 +169,8 @@ export interface CollectTaskLog {
   /** Supplementary `sortBy=helpful` review pages requested and their reviews. */
   helpfulPageCount?: number | null;
   helpfulReviewCount?: number | null;
+  topStarPageCount?: number | null;
+  topStarReviewCount?: number | null;
 }
 
 /** Per-ASIN detail-page retry memory (repeated failures get a cooldown). */
@@ -337,6 +339,8 @@ export interface ReviewCriticalPassStat {
   /** Jobs that used the helpful-sorted pass and the reviews it added. */
   helpfulJobCount: number;
   helpfulReviewCount: number;
+  topStarJobCount?: number;
+  topStarReviewCount?: number;
 }
 
 export interface ReviewCriticalPassStatsResponse {

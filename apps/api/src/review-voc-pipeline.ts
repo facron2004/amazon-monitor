@@ -266,6 +266,8 @@ export async function runReviewVocCollectionForProduct(
         criticalReviewCount,
         helpfulPageCount,
         helpfulReviewCount,
+        topStarPageCount,
+        topStarReviewCount,
         errorMessage: summary,
         retryable: true
       });
@@ -286,6 +288,8 @@ export async function runReviewVocCollectionForProduct(
       criticalReviewCount,
       helpfulPageCount,
       helpfulReviewCount,
+      topStarPageCount,
+      topStarReviewCount,
       errorMessage: skippedDateCount > 0 ? summary : null
     });
   } catch (error) {
@@ -420,7 +424,9 @@ interface ReviewTaskLogInput {
   criticalPageCount?: number;
   criticalReviewCount?: number;
   helpfulPageCount?: number;
+  topStarPageCount?: number;
   helpfulReviewCount?: number;
+  topStarReviewCount?: number;
   retryable?: boolean;
   retryAfterMs?: number;
 }
@@ -441,6 +447,8 @@ function writeReviewTaskLog(store: Store, input: ReviewTaskLogInput): CollectJob
     criticalReviewCount: input.criticalReviewCount ?? null,
     helpfulPageCount: input.helpfulPageCount ?? null,
     helpfulReviewCount: input.helpfulReviewCount ?? null,
+    topStarPageCount: input.topStarPageCount ?? null,
+    topStarReviewCount: input.topStarReviewCount ?? null,
     failCount: input.status === "failed" ? 1 : 0,
     errorMessage: input.errorMessage,
     retryCount: 0

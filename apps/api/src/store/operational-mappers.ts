@@ -109,6 +109,8 @@ export interface TaskLogRow {
   critical_review_count?: number | null;
   helpful_page_count?: number | null;
   helpful_review_count?: number | null;
+  top_star_page_count?: number | null;
+  top_star_review_count?: number | null;
   created_at: string;
 }
 
@@ -136,6 +138,8 @@ export function mapTaskLog(row: TaskLogRow): CollectTaskLog {
     criticalReviewCount: row.critical_review_count ?? null,
     helpfulPageCount: row.helpful_page_count ?? null,
     helpfulReviewCount: row.helpful_review_count ?? null,
+    topStarPageCount: row.top_star_page_count ?? null,
+    topStarReviewCount: row.top_star_review_count ?? null,
     createdAt: row.created_at
   };
 }

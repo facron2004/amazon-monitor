@@ -181,6 +181,10 @@ describe("review VOC collection pipeline", () => {
     );
     const log = store.listTaskLogs(10)[0];
     expect(log.pageCount).toBe(4);
+    expect(log.topStarPageCount).toBe(1);
+    expect(log.topStarReviewCount).toBe(1);
+    expect(log.criticalPageCount).toBe(1);
+    expect(log.helpfulPageCount).toBe(1);
   });
 
   it("skips the collection entirely while the sync state is fresh within the TTL", async () => {

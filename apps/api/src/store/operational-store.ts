@@ -152,8 +152,8 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
           `INSERT INTO amazon_collect_task_log
            (org_id, task_type, keyword_id, keyword, marketplace, status, start_time, end_time, page_count, success_count, fail_count, error_message, retry_count,
             list_ms, detail_ms, card_count, detail_count, critical_page_count, critical_review_count,
-            helpful_page_count, helpful_review_count)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            helpful_page_count, helpful_review_count, top_star_page_count, top_star_review_count)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           input.orgId ?? 1,
@@ -176,7 +176,9 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
           input.criticalPageCount ?? null,
           input.criticalReviewCount ?? null,
           input.helpfulPageCount ?? null,
-          input.helpfulReviewCount ?? null
+          input.helpfulReviewCount ?? null,
+          input.topStarPageCount ?? null,
+          input.topStarReviewCount ?? null
         );
       return mapTaskLog(
         db.prepare("SELECT * FROM amazon_collect_task_log WHERE id = ?").get(Number(result.lastInsertRowid)) as unknown as TaskLogRow
@@ -366,7 +368,9 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
                   SUM(CASE WHEN critical_page_count > 0 THEN 1 ELSE 0 END) AS critical_job_count,
                   SUM(COALESCE(critical_review_count, 0)) AS critical_review_count,
                   SUM(CASE WHEN helpful_page_count > 0 THEN 1 ELSE 0 END) AS helpful_job_count,
-                  SUM(COALESCE(helpful_review_count, 0)) AS helpful_review_count
+                  SUM(COALESCE(helpful_review_count, 0)) AS helpful_review_count,
+                  SUM(CASE WHEN top_star_page_count > 0 THEN 1 ELSE 0 END) AS top_star_job_count,
+                  SUM(COALESCE(top_star_review_count, 0)) AS top_star_review_count
            FROM amazon_collect_task_log
            WHERE task_type = 'review_voc_collect' AND start_time >= ?
              AND (? IS NULL OR org_id = ?)
@@ -380,6 +384,8 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
           critical_review_count: number;
           helpful_job_count: number;
           helpful_review_count: number;
+          top_star_job_count: number;
+          top_star_review_count: number;
         }>;
       return rows.map((row) => ({
         marketplace: row.marketplace,
@@ -387,7 +393,9 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
         criticalJobCount: Number(row.critical_job_count ?? 0),
         criticalReviewCount: Number(row.critical_review_count ?? 0),
         helpfulJobCount: Number(row.helpful_job_count ?? 0),
-        helpfulReviewCount: Number(row.helpful_review_count ?? 0)
+        helpfulReviewCount: Number(row.helpful_review_count ?? 0),
+        topStarJobCount: Number(row.top_star_job_count ?? 0),
+        topStarReviewCount: Number(row.top_star_review_count ?? 0)
       }));
     },
 

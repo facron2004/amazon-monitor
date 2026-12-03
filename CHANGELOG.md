@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **五星补采计数落库**：`amazon_collect_task_log` 新增 `top_star_page_count / top_star_review_count`（建表 + `ensureColumn` 旧库升级），Review 管线写入、任务日志 mapper 读回；`/api/collectors/review-critical-stats` 增加 `topStarJobCount / topStarReviewCount`，面板「补采构成」在有五星补采时显示「五星 N 次」——此前只能从运行日志看到是否触发。
+
+
 ## [1.23.0] - 2026-12-03
 
 ### Added
