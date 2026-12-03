@@ -104,6 +104,7 @@ export interface CollectorOverviewResponse {
   bsrQuality: { ok: number; partial: number; empty: number; total: number; okRate: number };
   keywordCoverage: { jobs: number; partialJobs: number; partialRate: number };
   detailCache: { hits: number; misses: number; hitRate: number };
+  serpCoverage: { lowKeywordDays: number; repeatedKeywords: number };
 }
 
 export interface CollectorOperationalAlert {

@@ -237,6 +237,16 @@ export function registerCollectorRoutes(
     const cacheReads = cache.hits + cache.misses;
     const hitRate = cacheReads > 0 ? Math.round((cache.hits / cacheReads) * 100) : 100;
 
+    const serpRows = store.getKeywordSerpCoverage(7, orgId);
+    const lowRows = serpRows.filter((row) => row.coverageRate < 75);
+    const lowDatesByKeyword = new Map<string, Set<string>>();
+    for (const row of lowRows) {
+      const dates = lowDatesByKeyword.get(row.keyword) ?? new Set<string>();
+      dates.add(row.date);
+      lowDatesByKeyword.set(row.keyword, dates);
+    }
+    const repeatedKeywords = [...lowDatesByKeyword.values()].filter((dates) => dates.size >= 2).length;
+
     response.setHeader("Cache-Control", "private, max-age=10, stale-while-revalidate=20");
     response.json({
       generatedAt: new Date().toISOString(),
@@ -244,7 +254,8 @@ export function registerCollectorRoutes(
       throughput: { jobs, failures, failureRate },
       bsrQuality: { ok: quality.ok, partial: quality.partial, empty: quality.empty, total: quality.total, okRate },
       keywordCoverage: { jobs: coverage.jobs, partialJobs: coverage.partialJobs, partialRate },
-      detailCache: { hits: cache.hits, misses: cache.misses, hitRate }
+      detailCache: { hits: cache.hits, misses: cache.misses, hitRate },
+      serpCoverage: { lowKeywordDays: lowRows.length, repeatedKeywords }
     });
   });
 

@@ -18,6 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **总览补充 SERP 覆盖聚合**：`/api/collectors/overview` 增加 `serpCoverage`（低覆盖关键词-天数与反复低渲染关键词数），桌面端/Agent 一次请求即可判断页薄规模。
+
+### Fixed
+
+- **修复运营行动中心「复盘队列」标签对比度**：图表摘要区的次级文字色选择器命中了标签内部 span，11px 灰字落在橙色底上只有 ~4.0:1；选择器改为排除 `.el-tag__content`，视觉审计恢复 `contrast=0`（此前因数据出现到期复核标签才暴露）。
+
+
+### Added
+
 - **反复低渲染告警**：告警接口新增 `keyword_render_gap`（warning）——某关键词近 7 天至少 2 天 SERP 覆盖率 <75% 时提示「N 个关键词反复低渲染」并列出前 3 个及天数，给出检查折叠/懒加载/翻页时机的方向；用例通过两日薄页面数据触发。
 
 

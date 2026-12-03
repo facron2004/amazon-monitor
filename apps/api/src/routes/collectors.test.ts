@@ -1088,7 +1088,8 @@ describe("collector routes", () => {
       throughput: { jobs: 0, failures: 0, failureRate: 0 },
       bsrQuality: { total: 0, okRate: 100 },
       keywordCoverage: { jobs: 0, partialJobs: 0, partialRate: 0 },
-      detailCache: { hitRate: 100 }
+      detailCache: { hitRate: 100 },
+      serpCoverage: { lowKeywordDays: 0, repeatedKeywords: 0 }
     });
 
     const today = new Date().toISOString().slice(0, 10);

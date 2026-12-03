@@ -77,7 +77,7 @@ button.chart-summary-item {
   outline: none;
 }
 
-.chart-summary-item span,
+.chart-summary-item span:not(.el-tag__content),
 .chart-summary-item small {
   color: var(--apple-label-secondary);
   font-size: 12px;
