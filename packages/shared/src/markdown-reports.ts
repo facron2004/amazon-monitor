@@ -1,5 +1,7 @@
 import type { CategoryReportInput, CategorySignalLog, DailyChange, DailyReportInput } from "./types.js";
 import { formatNullableMoney } from "./report-formatters.js";
+import { classifyBrandQuadrants, findBrandPriceQualityOpportunities } from "./brand-matrix.js";
+import { summarizePriceBands, summarizePricePercentiles } from "./price-bands.js";
 
 export function buildCategoryReportMarkdown(input: CategoryReportInput): string {
   const topBrands = input.brandMatrix
@@ -9,7 +11,32 @@ export function buildCategoryReportMarkdown(input: CategoryReportInput): string 
       (brand, index) =>
         `${index + 1}. ${brand.brand}: Top20 ${brand.productCountTop20}, Top50 ${brand.productCountTop50}, Top100 ${brand.productCountTop100}, best #${brand.bestRank ?? "-"}, new ${brand.newEntryCount}, activity ${brand.couponCount + brand.dealCount + brand.priceDownCount}`
           + (typeof brand.avgPrice === "number" ? `, avg ${formatNullableMoney(brand.avgPrice)}` : "")
+          + (typeof brand.avgRating === "number" ? `, rating ${brand.avgRating}` : "")
     );
+  const opportunities = findBrandPriceQualityOpportunities(input.brandMatrix, input.opportunityThresholds ?? {});
+  const quadrants = classifyBrandQuadrants(input.brandMatrix, {
+    minProducts: input.opportunityThresholds?.minProducts
+  });
+  const quadrantText = (stat: { count: number; avgPrice: number | null; avgRating: number | null }): string =>
+    stat.count === 0
+      ? "0"
+      : `${stat.count} 个（均价 ${formatNullableMoney(stat.avgPrice)} · ${stat.avgRating ?? "-"}★）`;
+  const quadrantTotal =
+    quadrants.highPriceHighRating.length +
+    quadrants.highPriceLowRating.length +
+    quadrants.lowPriceHighRating.length +
+    quadrants.lowPriceLowRating.length;
+  const priceBands = summarizePriceBands(input.snapshots.map((snapshot) => snapshot.currentPrice));
+  const pricePercentiles = summarizePricePercentiles(input.snapshots.map((snapshot) => snapshot.currentPrice));
+  const quadrantLine = quadrantTotal > 0
+    ? `- 口碑/价格四象限：高价高口碑 ${quadrantText(quadrants.stats.highPriceHighRating)}、高价低口碑 ${quadrantText(quadrants.stats.highPriceLowRating)}、低价高口碑 ${quadrantText(quadrants.stats.lowPriceHighRating)}、低价低口碑 ${quadrantText(quadrants.stats.lowPriceLowRating)}`
+    : "- 口碑/价格四象限：暂无同时具备价格与评分的品牌";
+  const opportunityLines = opportunities.length
+    ? opportunities.map(
+        (item, index) =>
+          `${index + 1}. ${item.brand}: ${formatNullableMoney(item.avgPrice)} · ${item.avgRating}★（评论 ${item.avgReviewCount ?? "-"}）`
+      )
+    : ["- 暂无满足条件的品牌（需价格与评分均有观测，Top100 上榜 ≥3）"];
   const topSignals = input.signals
     .slice(0, 12)
     .map((signal) => `- [${signal.alertLevel}] ${signal.signalType} ${signal.asin ?? signal.brand ?? ""}: ${signal.content}`);
@@ -56,7 +83,19 @@ export function buildCategoryReportMarkdown(input: CategoryReportInput): string 
     ...renderCategoryPromoDensity(input.promoDensity),
     "",
     "## 八、品牌集中度",
-    ...renderBrandConcentration(input.brandConcentration)
+    ...renderBrandConcentration(input.brandConcentration),
+    "",
+    "## 九、价格/口碑机会位",
+    quadrantLine,
+    ...opportunityLines,
+    "",
+    "## 十、价格分布",
+    priceBands.length
+      ? [priceBands.map((bucket) => `${bucket.label} ${bucket.count} 件`).join(" · ")]
+      : ["- 暂无价格观测"],
+    pricePercentiles.p50 === null
+      ? "- 价格分位：暂无价格观测"
+      : `- 价格分位：P25 ${formatNullableMoney(pricePercentiles.p25)} · P50 ${formatNullableMoney(pricePercentiles.p50)} · P75 ${formatNullableMoney(pricePercentiles.p75)}`
   ].join("\n");
 }
 

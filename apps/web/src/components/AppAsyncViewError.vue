@@ -3,11 +3,18 @@ import { RefreshCw, TriangleAlert } from "@lucide/vue";
 
 defineProps<{
   error?: Error;
+  /** Tab label, so the panel names the view that failed. */
+  viewLabel?: string;
+  /**
+   * True while an in-place retry can still succeed. Once the same module failed
+   * twice the chunk URL itself is stale, so the button reloads the whole app.
+   */
+  retryable?: boolean;
 }>();
 
-function reload(): void {
-  window.location.reload();
-}
+const emit = defineEmits<{
+  retry: [];
+}>();
 </script>
 
 <template>
@@ -16,12 +23,12 @@ function reload(): void {
       <TriangleAlert :size="20" />
     </span>
     <div>
-      <strong>页面资源加载失败</strong>
+      <strong>{{ viewLabel ? `「${viewLabel}」页面资源加载失败` : "页面资源加载失败" }}</strong>
       <p>{{ error?.message ?? "异步页面未能加载，请重新载入应用。" }}</p>
     </div>
-    <button type="button" @click="reload">
+    <button type="button" @click="emit('retry')">
       <RefreshCw :size="15" aria-hidden="true" />
-      重新加载应用
+      {{ retryable ? "重试加载" : "重新加载应用" }}
     </button>
   </section>
 </template>

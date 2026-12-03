@@ -6,7 +6,9 @@ import { isoDateOffset } from "./date-utils.js";
 import { buildWhere, clampLimit, clampOffset, whereEq, whereGte, whereLte, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
-type CategoryPriceStoreMethods = Pick<Store, "replaceProductPriceHistoryForDate" | "listProductPriceHistory">;
+type CategoryPriceStoreMethods = Pick<Store,
+  "replaceProductPriceHistoryForDate" | "getCategoryReviewPrices" | "listProductPriceHistory"
+>;
 
 type PriceLowRow = {
   t30_low: number | null;
@@ -103,6 +105,22 @@ export function createCategoryPriceStore(
           );
         }
       });
+    },
+
+    getCategoryReviewPrices(categoryId, date, orgId) {
+      const rows = db.prepare(`
+        SELECT p.asin, p.current_price
+        FROM amazon_product_price_history p
+        INNER JOIN amazon_bestseller_category_monitor cm ON cm.id = p.category_id
+        WHERE p.category_id = ? AND p.snapshot_date = ? AND cm.org_id = ?
+        ORDER BY p.current_price IS NULL, COALESCE(p.t30_low_price, p.current_price), p.id
+      `).all(categoryId, date, orgId) as Array<{ asin: string; current_price: number | null }>;
+      // Legacy history can have multiple marketplaces for one ASIN on the same day.
+      const prices = new Map<string, number | null>();
+      for (const row of rows) {
+        if (!prices.has(row.asin)) prices.set(row.asin, row.current_price);
+      }
+      return prices;
     },
 
     listProductPriceHistory(filter = {}) {

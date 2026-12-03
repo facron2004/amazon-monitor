@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { CollectedReview } from "@amazon-monitor/shared";
-import { dedupeCollectedReviews, shouldCollectCriticalPass, shouldCollectTopPass } from "./review-collector.js";
+import {
+  dedupeCollectedReviews,
+  shouldCollectCriticalPass,
+  shouldCollectTopPass,
+  shouldCollectTopStarPass
+} from "./review-collector.js";
 import { buildReviewPageUrl } from "./urls.js";
 
 const review = (overrides: Partial<CollectedReview> = {}): CollectedReview => ({
@@ -98,5 +103,35 @@ describe("shouldCollectTopPass", () => {
     const eight = Array.from({ length: 8 }, (_, index) => review({ externalReviewId: `R${index}` }));
     expect(shouldCollectTopPass({ pages: [page(eight)], threshold: 8, maxPages: 1 })).toBe(false);
     expect(shouldCollectTopPass({ pages: [page([])], threshold: 8, maxPages: 0 })).toBe(false);
+  });
+});
+
+describe("shouldCollectTopStarPass", () => {
+  const page = (ratings: number[]) => ({
+    pageNo: 1,
+    url: "https://www.amazon.com/product-reviews/B0TEST/",
+    zeroReviewPage: false,
+    reviews: ratings.map((rating) => review({ rating }))
+  });
+
+  it("runs when the recent sample skews negative", () => {
+    expect(shouldCollectTopStarPass({ pages: [page([1, 2, 2, 3, 1])] })).toBe(true);
+  });
+
+  it("skips when the sample is positive or too small", () => {
+    expect(shouldCollectTopStarPass({ pages: [page([5, 5, 4, 4, 5])] })).toBe(false);
+    expect(shouldCollectTopStarPass({ pages: [page([1, 2])] })).toBe(false);
+  });
+
+  it("honours a custom threshold", () => {
+    expect(shouldCollectTopStarPass({ pages: [page([1, 5, 5, 5, 5])], threshold: 90 })).toBe(true);
+    expect(shouldCollectTopStarPass({ pages: [page([1, 5, 5, 5, 5])], threshold: 50 })).toBe(false);
+  });
+});
+
+describe("buildReviewPageUrl with the five-star filter", () => {
+  it("adds filterByStar=five_star for the positive supplement", () => {
+    const url = buildReviewPageUrl("amazon.com", "B0STAR0001", 1, { filterByStar: "five_star" });
+    expect(url).toContain("filterByStar=five_star");
   });
 });

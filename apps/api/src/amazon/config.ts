@@ -329,6 +329,36 @@ export function reviewTopPassSampleThreshold(): number {
  * Retention sweep: execution logs/screenshots older than these windows are
  * deleted periodically by the worker (0 hours disables the sweep).
  */
+/**
+ * Price/quality opportunity gate: minimum average rating (0-5) and minimum
+ * Top100 listings for a brand to count as an opportunity.
+ */
+export function opportunityRatingFloor(): number {
+  const value = process.env.AMAZON_OPPORTUNITY_RATING_FLOOR?.trim();
+  if (!value) return 4.4;
+  const raw = Number(value);
+  return Number.isFinite(raw) && raw >= 0 && raw <= 5 ? raw : 4.4;
+}
+
+export function opportunityMinProducts(): number {
+  return intEnv("AMAZON_OPPORTUNITY_MIN_PRODUCTS", 3, 1, 100);
+}
+
+/** Five-star supplement pages per target when recent reviews skew negative (0 disables). */
+export function reviewTopStarPages(): number {
+  return intEnv("AMAZON_REVIEW_TOP_STAR_PAGES", 0, 0, 3);
+}
+
+/** Positive (4-5 star) share below which the five-star supplement runs, in percent. */
+export function reviewTopStarPositiveShareThreshold(): number {
+  return intEnv("AMAZON_REVIEW_TOP_STAR_POSITIVE_SHARE", 60, 1, 100);
+}
+
+/** Queue age that raises the "queue stuck" operational alert. */
+export function queueStuckMinutes(): number {
+  return intEnv("AMAZON_QUEUE_STUCK_MINUTES", 60, 1, 1440);
+}
+
 export function retentionLogDays(): number {
   return intEnv("AMAZON_RETENTION_LOG_DAYS", 180, 1, 3650);
 }

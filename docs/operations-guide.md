@@ -165,6 +165,56 @@ npm run verify:sp-api-shadow-package -- <evidence-package-directory> # 校验真
 - 「详情页重试记忆」面板显示冷却中的 ASIN、浏览器池复用统计、详情缓存命中率；
 - 健康面板显示类目采集质量、缺口明细与可执行建议。
 
+### 采集运行观测接口
+
+采集中心的面板与以下只读接口一一对应，排障时可直接调用（均按组织隔离，需登录会话）：
+
+| 接口 | 作用 |
+| --- | --- |
+| `GET /api/collectors/limits` | 进程实际生效的采集参数（超时/并发/缓存/页数/阈值/保留期），核对 `.env` 是否生效 |
+| `GET /api/collectors/throughput?days=7` | 按天/任务类型/站点聚合任务数、失败数、翻页数、卡片数与平均耗时 |
+| `GET /api/collectors/queue-summary` | 各任务类型 pending/processing/failed 数量与最老 pending 等待分钟数 |
+| `GET /api/collectors/keyword-coverage?days=7` | 关键词任务 partial 次数/占比与高频 partial 关键词 |
+| `GET /api/collectors/bsr-quality-summary?days=7` | 类目快照质量 ok/partial/empty 计数 |
+| `GET /api/collectors/bsr-quality-issues?days=7` | partial/empty 的具体类目、日期与缺口原因 |
+| `GET /api/collectors/detail-cache` | 详情缓存命中/加载次数（关键词与类目分列） |
+| `GET /api/collectors/browser-pool` | 浏览器池启动/复用统计 |
+| `GET /api/collectors/failure-summary?days=7` | 失败分布（按任务类型/归一化错误/按天趋势） |
+| `GET /api/collectors/overview` | 一次返回队列/吞吐/类目质量/关键词覆盖/详情缓存汇总（桌面端与 Agent 首屏） |
+| `GET /api/collectors/alerts` | 派生运行告警（队列卡住/失败率/类目质量/关键词 partial/详情缓存/自动清理关闭） |
+| `GET /api/categories/:id/brand-quadrant?date=YYYY-MM-DD` | 品牌价格/口碑四象限（中位价/中位评分、四格品牌名、机会位清单；按快照实时重算） |
+
+### Review 补采通道
+
+Review 采集由「近期主通道 + 三类补采」组成，补采全部可独立关闭，且任何一类补采失败只损失该补采（封锁仍中止整轮）：
+
+| 通道 | 触发条件 | 配置 |
+| --- | --- | --- |
+| 差评补采 | 近期样本负面评论达到阈值（默认 3 条） | `AMAZON_REVIEW_CRITICAL_PAGES`（默认 1，0 关闭） |
+| Top 补采 | 近期样本偏少（默认 < 5 条） | `AMAZON_REVIEW_TOP_PASS_PAGES`（默认 1） |
+| 五星补采 | 近期样本好评占比低于阈值（默认 60%）且样本 ≥5 | `AMAZON_REVIEW_TOP_STAR_PAGES`（默认 0 关闭）、`AMAZON_REVIEW_TOP_STAR_POSITIVE_SHARE` |
+
+五星补采用于近期差评集中时平衡 VOC 样本；开启会增加请求量，建议与 `AMAZON_REVIEW_MIN_REQUEST_INTERVAL_MS`、熔断/冷却参数一起评估。
+
+### 采集告警判定规则
+
+`GET /api/collectors/alerts` 与健康面板顶部的告警横幅使用同一套规则：
+
+| 告警 | 触发条件 | 级别 |
+| --- | --- | --- |
+| `queue_stuck` | 队列最久等待 ≥ `AMAZON_QUEUE_STUCK_MINUTES`（默认 60） | warning |
+| `failure_rate` | 近 7 天失败率 ≥30%，且任务数 ≥5 | warning |
+| `bsr_quality` | 近 7 天类目 ok 率 <80%（有样本） | warning |
+| `keyword_partial` | 近 7 天关键词 partial 率 ≥25%，且任务数 ≥3 | warning |
+| `detail_cache_low` | 详情缓存读取 ≥10 次且命中率 <20% | info |
+| `retention_disabled` | `AMAZON_RETENTION_INTERVAL_HOURS=0` | info |
+
+warning 排在 info 前面，最多在面板展示 3 条；减少误报可通过调整 `AMAZON_QUEUE_STUCK_MINUTES` 或放宽对应的质量/阈值配置。
+
+
+健康面板顶部依次展示 Worker 状态、队列等待、近 7 天吞吐、失败率、类目质量、关键词覆盖、详情缓存与健康评分；底部「查看采集参数（生效值）」可直接核对上表第一项。
+
+
 ### 采集调优参数
 
 可通过环境变量调整采集行为（Windows PowerShell 示例）：

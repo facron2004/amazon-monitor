@@ -149,6 +149,89 @@
   line-height: 1;
 }
 
+.collector-alerts {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 6px;
+}
+
+.collector-alert {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 6px 10px;
+  font-size: var(--text-xs);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--apple-separator);
+}
+
+.collector-alert.is-warning {
+  color: var(--apple-orange-text);
+  background: var(--apple-orange-tint);
+  border-color: var(--apple-orange-border);
+}
+
+.collector-alert.is-info {
+  color: var(--apple-blue-text);
+  background: var(--apple-blue-tint);
+  border-color: var(--apple-blue-border);
+}
+
+.collector-alert span {
+  color: var(--apple-label-secondary);
+}
+
+.collector-limits {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px dashed var(--apple-separator);
+  border-radius: var(--radius-md);
+}
+
+.collector-limits-toggle {
+  justify-self: start;
+  padding: 2px 8px;
+  font-size: var(--text-xs);
+  color: var(--apple-blue-text);
+  background: transparent;
+  border: 1px solid var(--apple-separator);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.collector-limits-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 18px;
+}
+
+.collector-limits-group h4 {
+  margin: 0 0 4px;
+  font-size: var(--text-xs);
+  color: var(--apple-label);
+}
+
+.collector-limits-group dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 10px;
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--apple-label-secondary);
+}
+
+.collector-limits-group dt {
+  white-space: nowrap;
+}
+
+.collector-limits-group dd {
+  margin: 0;
+  color: var(--apple-label);
+  text-align: right;
+}
+
 .collector-health-card {
   min-width: 0;
   min-height: 112px;

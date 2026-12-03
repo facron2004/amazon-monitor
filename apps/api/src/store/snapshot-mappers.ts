@@ -124,6 +124,9 @@ export interface BrandMatrixRow {
   five_star_share_avg?: number | null;
   top_asins_json: string | null;
   created_at: string;
+  avg_price: number | null;
+  avg_rating: number | null;
+  avg_review_count: number | null;
 }
 
 export function mapBrandMatrix(row: BrandMatrixRow): BrandMatrixSnapshot {
@@ -149,6 +152,9 @@ export function mapBrandMatrix(row: BrandMatrixRow): BrandMatrixSnapshot {
     badgeCount: row.badge_count ?? 0,
     boughtInPastMonthTotal: row.bought_in_past_month_total ?? 0,
     fiveStarShareAvg: row.five_star_share_avg ?? null,
+    avgPrice: row.avg_price ?? null,
+    avgRating: row.avg_rating ?? null,
+    avgReviewCount: row.avg_review_count ?? null,
     topAsins: parseJsonArray<string>(row.top_asins_json),
     createdAt: row.created_at
   };

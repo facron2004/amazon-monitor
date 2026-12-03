@@ -24,6 +24,111 @@ import type {
   CompetitorTierFilter,
 } from "./constants/competitors";
 
+export interface CategoryBrandQuadrantResponse {
+  categoryId: number;
+  date: string;
+  marketplace: string;
+  coverage: { collected: number; target: number };
+  medianPrice: number | null;
+  medianRating: number | null;
+  summary: {
+    medianPrice: number | null;
+    medianRating: number | null;
+    priceHighRatingHigh: number;
+    priceHighRatingLow: number;
+    priceLowRatingHigh: number;
+    priceLowRatingLow: number;
+    total: number;
+  };
+  quadrants: {
+    medianPrice: number | null;
+    medianRating: number | null;
+    highPriceHighRating: string[];
+    highPriceLowRating: string[];
+    lowPriceHighRating: string[];
+    lowPriceLowRating: string[];
+    stats: {
+      highPriceHighRating: { count: number; avgPrice: number | null; avgRating: number | null };
+      highPriceLowRating: { count: number; avgPrice: number | null; avgRating: number | null };
+      lowPriceHighRating: { count: number; avgPrice: number | null; avgRating: number | null };
+      lowPriceLowRating: { count: number; avgPrice: number | null; avgRating: number | null };
+    };
+  };
+  pricePercentiles: { p25: number | null; p50: number | null; p75: number | null };
+  opportunities: Array<{
+    brand: string;
+    avgPrice: number;
+    avgRating: number;
+    avgReviewCount: number | null;
+  }>;
+}
+
+export interface CollectorThroughputPoint {
+  date: string;
+  taskType: string;
+  marketplace: string;
+  jobs: number;
+  failures: number;
+  pages: number;
+  cards: number;
+  avgDurationSeconds: number | null;
+}
+
+export interface CollectorThroughputResponse {
+  days: number;
+  rows: CollectorThroughputPoint[];
+  byMarketplace?: Array<{ marketplace: string; jobs: number; failures: number }>;
+}
+
+export type CollectorLimitValue = number | string | boolean | { width: number; height: number };
+
+export interface CollectorOverviewResponse {
+  generatedAt: string;
+  queue: { pending: number; processing: number; failed: number; oldestPendingMinutes: number | null };
+  throughput: { jobs: number; failures: number; failureRate: number };
+  bsrQuality: { ok: number; partial: number; empty: number; total: number; okRate: number };
+  keywordCoverage: { jobs: number; partialJobs: number; partialRate: number };
+  detailCache: { hits: number; misses: number; hitRate: number };
+}
+
+export interface CollectorOperationalAlert {
+  code: string;
+  severity: "warning" | "info";
+  title: string;
+  detail: string;
+}
+
+export interface CollectorAlertsResponse {
+  alerts: CollectorOperationalAlert[];
+  generatedAt: string;
+}
+
+export interface CollectorLimitsResponse {
+  search: Record<string, CollectorLimitValue>;
+  detail: Record<string, CollectorLimitValue>;
+  category: Record<string, CollectorLimitValue>;
+  browser: Record<string, CollectorLimitValue>;
+  review: Record<string, CollectorLimitValue>;
+  worker: Record<string, CollectorLimitValue>;
+  budgets: Record<string, CollectorLimitValue>;
+  retention: Record<string, CollectorLimitValue>;
+  thresholds: Record<string, CollectorLimitValue>;
+}
+
+export interface CollectorQueueSummaryRow {
+  taskType: string;
+  pending: number;
+  processing: number;
+  failed: number;
+  oldestPendingMinutes: number | null;
+  oldestPendingAt: string | null;
+}
+
+export interface CollectorQueueSummaryResponse {
+  rows: CollectorQueueSummaryRow[];
+  totals: { pending: number; processing: number; failed: number };
+}
+
 export interface DetailCacheStats {
   hits: number;
   misses: number;
@@ -81,6 +186,9 @@ export interface CategoryDetail {
   signals: CategorySignalLog[];
   report: string;
   yesterdayKpiSnapshot: CategoryDailyKpiSnapshot | null;
+  /** Present since the category detail endpoint enriches its payload. */
+  coverage?: { collected: number; target: number };
+  pricePercentiles?: { p25: number | null; p50: number | null; p75: number | null };
 }
 
 export interface CategoryReportResponse {

@@ -523,13 +523,15 @@ describe("collection pipeline", () => {
 
   });
 
-  it("raises an ads-pressure event when paid placements crowd the SERP", async () => {
+  it.each([
+    { day1: "2026-05-15", consecutive: true },
+    { day1: "2026-05-14", consecutive: false }
+  ])("uses one competition query for the report and ads-pressure event ($day1)", async ({ day1, consecutive }) => {
     const db = new DatabaseSync(":memory:");
     try {
       initSchema(db);
       const store = createStore(db);
-      const keyword = store.createKeyword({ keyword: "ads pressure", marketplace: "amazon.com" });
-      const day1 = "2026-05-15";
+      const keyword = store.createKeyword({ keyword: "ads pressure", marketplace: "amazon.com", crawlPages: 1 });
       const day2 = "2026-05-16";
       const date = "2026-05-17";
       const base = [
@@ -540,20 +542,35 @@ describe("collection pipeline", () => {
       ];
       const sponsoredCount = (count: number) => base.map((item, index) => ({ ...item, isSponsored: index < count }));
       const collector = new ControlledAmazonSearchCollector({
+        "2026-05-09": sponsoredCount(4),
+        "2026-05-10": sponsoredCount(0).slice(0, 2),
         [day1]: sponsoredCount(1),
         [day2]: sponsoredCount(2),
         [date]: sponsoredCount(3)
       });
 
-      expect(await runCollectionForKeyword(store, keyword.id, day1, { collector })).toMatchObject({ status: "success" });
-      expect(await runCollectionForKeyword(store, keyword.id, day2, { collector })).toMatchObject({ status: "success" });
+      for (const historyDate of ["2026-05-09", "2026-05-10", day1, day2]) {
+        expect(await runCollectionForKeyword(store, keyword.id, historyDate, { collector })).toMatchObject({ status: "success" });
+      }
+      const readCompetition = vi.spyOn(store, "listKeywordCompetition");
       expect(await runCollectionForKeyword(store, keyword.id, date, { collector })).toMatchObject({ status: "success" });
 
       const events = store.listInsightEvents({ orgId: keyword.orgId, date, eventType: "ADS_PRESSURE_RISING", limit: 10 });
       expect(events).toHaveLength(1);
-      expect(events[0]).toMatchObject({ keywordId: keyword.id, asin: null, eventLevel: "P1" });
-      expect(JSON.stringify(events[0])).toContain("广告位占比 75%");
-      expect(JSON.stringify(events[0])).toContain("连续 3 天上升");
+      expect(events[0]).toMatchObject({ keywordId: keyword.id, asin: null });
+      expect(events[0].evidence.evidenceItems).toContain("广告位占比 75%（3/4）");
+      expect(events[0].evidence.evidenceItems).toContain("前 7 天广告占比 30%，上升 45pt");
+      const rising = "广告占比连续 3 天上升：25% → 50% → 75%";
+      if (consecutive) {
+        expect(events[0].eventLevel).toBe("P1");
+        expect(events[0].evidence.evidenceItems).toContain(rising);
+      } else {
+        expect(events[0].evidence.evidenceItems).not.toEqual(
+          expect.arrayContaining([expect.stringContaining("广告占比连续 3 天上升")])
+        );
+      }
+      expect(store.getDailyReport(date, keyword.keyword, keyword.orgId)).toContain("广告位：3/4（75%），较前 7 天 30%（+45pt）");
+      expect(readCompetition).toHaveBeenCalledExactlyOnceWith(keyword.id, "2026-05-10", "2026-05-16");
 
       // A rerun of the same day upserts the same event instead of duplicating it.
       expect(await runCollectionForKeyword(store, keyword.id, date, { collector })).toMatchObject({ status: "success" });

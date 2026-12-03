@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createApiApp } from "../server.js";
 import { createStore, initSchema } from "../store.js";
 import { workerSpawnOptions } from "./collectors.js";
+import { recordDetailCacheMiss, resetDetailCacheStats } from "../amazon/detail-cache-stats.js";
 
 afterEach(() => {
   delete process.env.AMAZON_MONITOR_API_KEY;
@@ -619,6 +620,22 @@ describe("collector routes", () => {
     db.close();
   });
 
+  it("filters /limits to the requested groups", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const response = await api.get("/api/collectors/limits?groups=worker,thresholds").expect(200);
+    expect(Object.keys(response.body).sort()).toEqual(["thresholds", "worker"]);
+
+    const none = await api.get("/api/collectors/limits?groups=unknown").expect(200);
+    expect(none.body).toEqual({});
+
+    db.close();
+  });
+
   it("prunes task logs older than the retention window", async () => {
     const db = new DatabaseSync(":memory:");
     initSchema(db);
@@ -686,6 +703,342 @@ describe("collector routes", () => {
     });
     expect(response.body.hits).toBeGreaterThanOrEqual(0);
     expect(response.body.misses).toBeGreaterThanOrEqual(0);
+
+    db.close();
+  });
+
+  it("aggregates keyword and category throughput per day", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const now = new Date().toISOString();
+    const log = (
+      taskType: "keyword_collect" | "category_collect",
+      status: "success" | "failed",
+      pageCount: number,
+      cardCount: number,
+      durationMs: number,
+    ) => store.insertTaskLog({
+      orgId: 1,
+      taskType,
+      keywordId: null,
+      keyword: "ice maker",
+      marketplace: "amazon.com",
+      status,
+      startTime: now,
+      endTime: new Date(Date.parse(now) + durationMs).toISOString(),
+      pageCount,
+      successCount: cardCount,
+      failCount: 0,
+      errorMessage: status === "failed" ? "blocked" : null,
+      retryCount: 0,
+      cardCount
+    });
+    log("keyword_collect", "success", 2, 16, 4_000);
+    log("keyword_collect", "failed", 1, 8, 2_000);
+    log("category_collect", "success", 2, 50, 10_000);
+
+    const response = await api.get("/api/collectors/throughput?days=7").expect(200);
+    expect(response.headers["cache-control"]).toContain("max-age=20");
+    expect(response.body.days).toBe(7);
+    const keyword = response.body.rows.find(
+      (row: { taskType: string }) => row.taskType === "keyword_collect"
+    );
+    expect(keyword).toMatchObject({ marketplace: "amazon.com", jobs: 2, failures: 1, pages: 3, cards: 24 });
+    expect(keyword.avgDurationSeconds).toBeCloseTo(3, 1);
+    const category = response.body.rows.find(
+      (row: { taskType: string }) => row.taskType === "category_collect"
+    );
+    expect(category).toMatchObject({ jobs: 1, failures: 0, pages: 2, cards: 50 });
+    expect(response.body.byMarketplace).toEqual([
+      { marketplace: "amazon.com", jobs: 3, failures: 1 }
+    ]);
+
+    db.close();
+  });
+
+  it("summarises queue depth and oldest pending age per task type", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const today = new Date().toISOString().slice(0, 10);
+    store.pushJob("keyword", 1, today, 1);
+    store.pushJob("keyword", 2, today, 1);
+    store.pushJob("category", 3, today, 1);
+    db.prepare("UPDATE amazon_collect_job_queue SET status = 'processing' WHERE task_type = 'keyword' AND target_id = 1").run();
+    db.prepare("UPDATE amazon_collect_job_queue SET status = 'failed' WHERE task_type = 'category'").run();
+
+    const response = await api.get("/api/collectors/queue-summary").expect(200);
+    expect(response.headers["cache-control"]).toContain("max-age=5");
+    const keyword = response.body.rows.find((row: { taskType: string }) => row.taskType === "keyword");
+    expect(keyword).toMatchObject({ pending: 1, processing: 1, failed: 0 });
+    expect(typeof keyword.oldestPendingMinutes).toBe("number");
+    expect(typeof keyword.oldestPendingAt).toBe("string");
+    const category = response.body.rows.find((row: { taskType: string }) => row.taskType === "category");
+    expect(category).toMatchObject({ pending: 0, processing: 0, failed: 1 });
+    expect(response.body.totals).toEqual({ pending: 1, processing: 1, failed: 1 });
+
+    db.close();
+  });
+
+  it("exposes the effective collection limits loaded by the process", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const response = await api.get("/api/collectors/limits").expect(200);
+    expect(Object.keys(response.body).sort()).toEqual(
+      ["browser", "budgets", "category", "detail", "retention", "review", "search", "thresholds", "worker"]
+    );
+    expect(response.body.search.expectedCards).toBeGreaterThan(0);
+    expect(response.body.search.pageDelayMs).toBeGreaterThanOrEqual(0);
+    expect(response.body.search.stablePasses).toBeGreaterThanOrEqual(1);
+    expect(response.body.search.scrollDelayMs).toBeGreaterThanOrEqual(0);
+    expect(response.body.category.pageSize).toBeGreaterThan(0);
+    expect(response.body.category.extraPages).toBeGreaterThanOrEqual(0);
+    expect(response.body.category.viewport.width).toBeGreaterThan(0);
+    expect(response.body.detail.concurrency).toBeGreaterThanOrEqual(1);
+    expect(response.body.detail.cacheMaxItems).toBeGreaterThan(0);
+    expect(["domcontentloaded", "commit", "load"]).toContain(response.body.detail.waitUntil);
+    expect(response.body.detail.settleMs).toBeGreaterThanOrEqual(0);
+    expect(response.body.browser.waitForNetworkIdle).toEqual(expect.any(Boolean));
+    expect(response.body.review.criticalNegativeThreshold).toBeGreaterThanOrEqual(1);
+    expect(response.body.review.topPassSampleThreshold).toBeGreaterThanOrEqual(1);
+    expect(response.body.review.topStarPages).toBeGreaterThanOrEqual(0);
+    expect(response.body.review.topStarPositiveShare).toBeGreaterThanOrEqual(1);
+    expect(response.body.review.topStarPositiveShare).toBeLessThanOrEqual(100);
+    expect(response.body.review.timeoutMs).toBeGreaterThan(0);
+    expect(response.body.review.retryCount).toBeGreaterThanOrEqual(0);
+    expect(response.body.review.pageDelayMs).toBeGreaterThanOrEqual(0);
+    expect(response.body.review.breakerPauseMs).toBeGreaterThanOrEqual(0);
+    expect(response.body.browser.reuseEnabled).toEqual(expect.any(Boolean));
+    expect(response.body.review.maxPages).toBeGreaterThanOrEqual(1);
+    expect(response.body.review.collectionConcurrency).toBeGreaterThanOrEqual(1);
+    expect(response.body.worker.concurrency).toBeGreaterThanOrEqual(1);
+    expect(response.body.worker.pollIntervalMs).toBeGreaterThan(0);
+    expect(response.body.worker.leaseDurationMs).toBeGreaterThan(0);
+    expect(response.body.worker.maxRetries).toBeGreaterThanOrEqual(0);
+    expect(response.body.worker.verboseLog).toEqual(expect.any(Boolean));
+    expect(response.body.budgets.detailPageMs).toBeGreaterThan(0);
+    expect(response.body.budgets.listPageMs).toBeGreaterThan(0);
+    expect(response.body.retention.logDays).toBeGreaterThanOrEqual(1);
+    expect(response.body.thresholds.adsPressurePoints).toBeGreaterThanOrEqual(1);
+    expect(response.body.thresholds.brandConcentrationPoints).toBeGreaterThanOrEqual(1);
+    expect(response.body.thresholds.opportunityRatingFloor).toBeGreaterThan(0);
+    expect(response.body.thresholds.opportunityRatingFloor).toBeLessThanOrEqual(5);
+    expect(response.body.thresholds.opportunityMinProducts).toBeGreaterThanOrEqual(1);
+
+    db.close();
+  });
+
+  it("derives operational alerts from queue and coverage evidence", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const empty = await api.get("/api/collectors/alerts").expect(200);
+    expect(empty.headers["cache-control"]).toContain("max-age=10");
+    expect(empty.body.alerts).toEqual([]);
+
+    const today = new Date().toISOString().slice(0, 10);
+    store.pushJob("keyword", 1, today, 1);
+    db.prepare("UPDATE amazon_collect_job_queue SET created_at = ? WHERE task_type = 'keyword'").run(
+      new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
+    );
+
+    const now = new Date().toISOString();
+    const log = (errorMessage: string | null) => store.insertTaskLog({
+      orgId: 1,
+      taskType: "keyword_collect",
+      keywordId: null,
+      keyword: "ice maker",
+      marketplace: "amazon.com",
+      status: "success",
+      startTime: now,
+      endTime: now,
+      pageCount: 1,
+      successCount: 16,
+      failCount: 0,
+      errorMessage,
+      retryCount: 0
+    });
+    log(null);
+    log("Partial collection: 1/2 pages");
+    log("Partial collection: 1/2 pages");
+
+    const seeded = await api.get("/api/collectors/alerts").expect(200);
+    const codes = seeded.body.alerts.map((alert: { code: string }) => alert.code);
+    expect(codes).toContain("queue_stuck");
+    expect(codes).toContain("keyword_partial");
+    expect(seeded.body.generatedAt).toEqual(expect.any(String));
+
+    // failure_rate: 6 jobs, 2 failed in the last week
+    const failedLog = (status: "success" | "failed") => store.insertTaskLog({
+      orgId: 1,
+      taskType: "category_collect",
+      keywordId: null,
+      keyword: "ice maker",
+      marketplace: "amazon.com",
+      status,
+      startTime: now,
+      endTime: now,
+      pageCount: 1,
+      successCount: status === "success" ? 10 : 0,
+      failCount: status === "failed" ? 1 : 0,
+      errorMessage: status === "failed" ? "blocked" : null,
+      retryCount: 0
+    });
+    for (let index = 0; index < 4; index += 1) failedLog("success");
+    failedLog("failed");
+    failedLog("failed");
+    failedLog("failed");
+
+    // bsr_quality: one ok plus three partial snapshots
+    let categorySeq = 0;
+    const quality = (status: "ok" | "partial") => {
+      categorySeq += 1;
+      const category = store.createCategoryMonitor({
+        name: `Alert Category ${categorySeq}`,
+        marketplace: "amazon.com",
+        categoryUrl: `https://www.amazon.com/Best-Sellers/zgbs/home-garden/${categorySeq}`,
+        crawlTopN: 100
+      });
+      store.recordBsrSnapshotQuality({
+      snapshotDate: today,
+      sourceType: "category_bestseller",
+      sourceId: category.id,
+      sourceName: category.name,
+      marketplace: "amazon.com",
+      category: category.name,
+      expectedCount: 100,
+      actualCount: status === "ok" ? 100 : 85,
+      uniqueAsinCount: status === "ok" ? 100 : 85,
+      uniqueRankCount: status === "ok" ? 100 : 85,
+      minRank: 1,
+      maxRank: status === "ok" ? 100 : 85,
+      qualityStatus: status,
+      issue: status === "ok" ? null : "Missing ranks"
+      });
+    };
+    quality("ok");
+    quality("partial");
+    quality("partial");
+    quality("partial");
+
+    resetDetailCacheStats();
+    for (let index = 0; index < 12; index += 1) recordDetailCacheMiss();
+
+    const withQuality = await api.get("/api/collectors/alerts").expect(200);
+    const allCodes = withQuality.body.alerts.map((alert: { code: string }) => alert.code);
+    expect(allCodes).toContain("failure_rate");
+    expect(allCodes).toContain("bsr_quality");
+    expect(allCodes).toContain("detail_cache_low");
+
+    process.env.AMAZON_RETENTION_INTERVAL_HOURS = "0";
+    const withRetention = await api.get("/api/collectors/alerts").expect(200);
+    expect(withRetention.body.alerts.map((alert: { code: string }) => alert.code)).toContain("retention_disabled");
+    delete process.env.AMAZON_RETENTION_INTERVAL_HOURS;
+
+    process.env.AMAZON_QUEUE_STUCK_MINUTES = "180";
+    const relaxedQueue = await api.get("/api/collectors/alerts").expect(200);
+    expect(relaxedQueue.body.alerts.map((alert: { code: string }) => alert.code)).not.toContain("queue_stuck");
+    delete process.env.AMAZON_QUEUE_STUCK_MINUTES;
+    db.close();
+
+  });
+
+  it("splits throughput by marketplace in the response", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const now = new Date().toISOString();
+    const log = (marketplace: string, status: "success" | "failed") => store.insertTaskLog({
+      orgId: 1,
+      taskType: "keyword_collect",
+      keywordId: null,
+      keyword: "ice maker",
+      marketplace,
+      status,
+      startTime: now,
+      endTime: now,
+      pageCount: 1,
+      successCount: status === "success" ? 16 : 0,
+      failCount: status === "failed" ? 1 : 0,
+      errorMessage: status === "failed" ? "blocked" : null,
+      retryCount: 0
+    });
+    log("amazon.com", "success");
+    log("amazon.com", "failed");
+    log("amazon.de", "success");
+
+    const response = await api.get("/api/collectors/throughput?days=7").expect(200);
+    expect(response.body.byMarketplace).toEqual([
+      { marketplace: "amazon.com", jobs: 2, failures: 1 },
+      { marketplace: "amazon.de", jobs: 1, failures: 0 }
+    ]);
+    expect(response.body.rows.map((row: { marketplace: string }) => row.marketplace).sort()).toEqual([
+      "amazon.com",
+      "amazon.de"
+    ]);
+
+    db.close();
+  });
+
+  it("returns a one-shot collectors overview", async () => {
+    resetDetailCacheStats();
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    const empty = await api.get("/api/collectors/overview").expect(200);
+    expect(empty.body).toMatchObject({
+      queue: { pending: 0, processing: 0, failed: 0, oldestPendingMinutes: null },
+      throughput: { jobs: 0, failures: 0, failureRate: 0 },
+      bsrQuality: { total: 0, okRate: 100 },
+      keywordCoverage: { jobs: 0, partialJobs: 0, partialRate: 0 },
+      detailCache: { hitRate: 100 }
+    });
+
+    const today = new Date().toISOString().slice(0, 10);
+    store.pushJob("keyword", 1, today, 1);
+    const now = new Date().toISOString();
+    const log = (status: "success" | "failed", errorMessage: string | null) => store.insertTaskLog({
+      orgId: 1,
+      taskType: "keyword_collect",
+      keywordId: null,
+      keyword: "ice maker",
+      marketplace: "amazon.com",
+      status,
+      startTime: now,
+      endTime: now,
+      pageCount: 1,
+      successCount: status === "success" ? 16 : 0,
+      failCount: status === "failed" ? 1 : 0,
+      errorMessage,
+      retryCount: 0
+    });
+    log("success", null);
+    log("failed", "blocked");
+
+    const seeded = await api.get("/api/collectors/overview").expect(200);
+    expect(seeded.body.queue).toMatchObject({ pending: 1 });
+    expect(seeded.body.throughput).toMatchObject({ jobs: 2, failures: 1, failureRate: 50 });
+    expect(seeded.body.generatedAt).toEqual(expect.any(String));
 
     db.close();
   });

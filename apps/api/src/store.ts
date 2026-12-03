@@ -85,6 +85,9 @@ export function openAppStore(dbPath = "data/amazon-monitor.sqlite"): Store {
 
 export function openAppStoreHandle(dbPath = "data/amazon-monitor.sqlite"): AppStoreHandle {
   const db = openDatabase(dbPath);
+  // Keep the planner statistics fresh as the append-only tables grow; this is a
+  // no-op on a fresh database and cheap relative to a full ANALYZE.
+  db.exec("PRAGMA optimize");
   return {
     store: createStore(db),
     db,

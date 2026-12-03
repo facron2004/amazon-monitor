@@ -4,7 +4,8 @@ import {
   buildCompetitorInsightSuggestion,
   buildCompetitorKpis,
   filterVisibleCompetitors,
-  sortCompetitors
+  sortCompetitors,
+  competitorPricePresets
 } from "./competitor-pool";
 
 function makeCompetitor(overrides: Partial<CompetitorPoolItem> = {}): CompetitorPoolItem {
@@ -210,5 +211,28 @@ describe("competitor price filter", () => {
       competitorPriceMax: null
     });
     expect(visible).toHaveLength(2);
+  });
+});
+
+describe("competitorPricePresets", () => {
+  it("derives cheap/mid/premium boundaries from observed prices", () => {
+    const presets = competitorPricePresets([
+      { latestPrice: 40 },
+      { latestPrice: 60 },
+      { latestPrice: 80 },
+      { latestPrice: 100 },
+      { latestPrice: 200 },
+      { latestPrice: null }
+    ]);
+    expect(presets).toEqual({ cheapMax: 60, midMin: 60, midMax: 100, premiumMin: 100 });
+  });
+
+  it("returns null boundaries when no price was observed", () => {
+    expect(competitorPricePresets([{ latestPrice: null }])).toEqual({
+      cheapMax: null,
+      midMin: null,
+      midMax: null,
+      premiumMin: null
+    });
   });
 });

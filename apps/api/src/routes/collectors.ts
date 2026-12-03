@@ -8,7 +8,68 @@ import { isoDate } from "../pipeline.js";
 import type { Store } from "../store.js";
 import { amazonBrowserPoolStats } from "../amazon/browser.js";
 import { detailCacheStats } from "../amazon/detail-cache-stats.js";
+import { DETAIL_PAGE_BUDGET_MS, LIST_PAGE_BUDGET_MS, SCROLL_PASS_BUDGET_MS } from "../amazon/deadline.js";
+import {
+  adsPressureThresholdPoints,
+  bestSellerDetailTopN,
+  bestSellerExtraPages,
+  bestSellerMinScrollPasses,
+  bestSellerPageSize,
+  bestSellerScrollDelayMs,
+  bestSellerScrollPasses,
+  bestSellerStablePasses,
+  bestSellerViewportHeight,
+  bestSellerViewportWidth,
+  bestSellerPromoDetailTopN,
+  blockCategoryResources,
+  blockHeavyResources,
+  brandConcentrationThresholdPoints,
+  browserIdleCloseMs,
+  browserReuseEnabled,
+  detailCacheMaxItems,
+  detailConcurrency,
+  detailRetryCooldownHours,
+  detailRetryFailureThreshold,
+  detailSettleMs,
+  detailTimeoutMs,
+  detailWaitUntil,
+  maxDetailProducts,
+  opportunityMinProducts,
+  opportunityRatingFloor,
+  pageDelayMs,
+  queueStuckMinutes,
+  retentionIntervalHours,
+  retentionLogDays,
+  retentionScreenshotDays,
+  reviewBlockPenaltyMs,
+  reviewBlockedCooldownMs,
+  reviewBreakerPauseMs,
+  reviewCollectionConcurrency,
+  reviewCriticalNegativeThreshold,
+  reviewCriticalPages,
+  reviewJitterMs,
+  reviewPageDelayMs,
+  reviewMaxPages,
+  reviewMinRequestIntervalMs,
+  reviewRetryCount,
+  reviewRetryDelayMs,
+  reviewSyncTtlHours,
+  reviewTimeoutMs,
+  reviewTopPassPages,
+  reviewTopStarPages,
+  reviewTopStarPositiveShareThreshold,
+  reviewTopPassSampleThreshold,
+  waitForNetworkIdle,
+  searchExpectedCards,
+  searchRetryCount,
+  searchRetryDelayMs,
+  searchScrollDelayMs,
+  searchScrollPasses,
+  searchStablePasses,
+  timeoutMs
+} from "../amazon/config.js";
 import { pruneOldCollectorScreenshots } from "../collectors/screenshot-retention.js";
+import { workerSettings } from "../worker-settings.js";
 import { asyncHandler, optionalNumber, optionalString } from "./http-utils.js";
 import {
   collectorRunSchema,
@@ -147,6 +208,273 @@ export function registerCollectorRoutes(
     const result = await pruneOldCollectorScreenshots(days);
     response.json({ days, deleted: result.deleted, freedBytes: result.freedBytes });
   }));
+
+  // One-shot overview: the same numbers the dashboard header shows, in one call.
+  app.get("/api/collectors/overview", (request, response) => {
+    const context = requireSessionContext(request);
+    const orgId = context.organization.id;
+    const queueRows = store.getQueueSummary(orgId);
+    const pending = queueRows.reduce((sum, row) => sum + row.pending, 0);
+    const processing = queueRows.reduce((sum, row) => sum + row.processing, 0);
+    const failed = queueRows.reduce((sum, row) => sum + row.failed, 0);
+    const oldestValues = queueRows
+      .map((row) => row.oldestPendingMinutes)
+      .filter((value): value is number => typeof value === "number");
+    const oldestPendingMinutes = oldestValues.length > 0 ? Math.max(...oldestValues) : null;
+
+    const throughputRows = store.getCollectionThroughput(7, orgId);
+    const jobs = throughputRows.reduce((sum, row) => sum + row.jobs, 0);
+    const failures = throughputRows.reduce((sum, row) => sum + row.failures, 0);
+    const failureRate = jobs > 0 ? Math.round((failures / jobs) * 100) : 0;
+
+    const quality = store.getBsrQualitySummary(7, orgId);
+    const okRate = quality.total > 0 ? Math.round((quality.ok / quality.total) * 100) : 100;
+
+    const coverage = store.getKeywordCoverageSummary(7, orgId);
+    const partialRate = coverage.jobs > 0 ? Math.round((coverage.partialJobs / coverage.jobs) * 100) : 0;
+
+    const cache = detailCacheStats();
+    const cacheReads = cache.hits + cache.misses;
+    const hitRate = cacheReads > 0 ? Math.round((cache.hits / cacheReads) * 100) : 100;
+
+    response.setHeader("Cache-Control", "private, max-age=10, stale-while-revalidate=20");
+    response.json({
+      generatedAt: new Date().toISOString(),
+      queue: { pending, processing, failed, oldestPendingMinutes },
+      throughput: { jobs, failures, failureRate },
+      bsrQuality: { ok: quality.ok, partial: quality.partial, empty: quality.empty, total: quality.total, okRate },
+      keywordCoverage: { jobs: coverage.jobs, partialJobs: coverage.partialJobs, partialRate },
+      detailCache: { hits: cache.hits, misses: cache.misses, hitRate }
+    });
+  });
+
+  // Derived operational alerts: things an operator should look at right now.
+  app.get("/api/collectors/alerts", (request, response) => {
+    const context = requireSessionContext(request);
+    const orgId = context.organization.id;
+    const alerts: Array<{
+      code: string;
+      severity: "warning" | "info";
+      title: string;
+      detail: string;
+    }> = [];
+
+    const queue = store.getQueueSummary(orgId);
+    const pending = queue.reduce((sum, row) => sum + row.pending, 0);
+    const processing = queue.reduce((sum, row) => sum + row.processing, 0);
+    const oldest = queue.reduce((max, row) => Math.max(max, row.oldestPendingMinutes ?? 0), 0);
+    const stuckThreshold = queueStuckMinutes();
+    if (oldest >= stuckThreshold && pending + processing > 0) {
+      alerts.push({
+        code: "queue_stuck",
+        severity: "warning",
+        title: `队列最久等待 ${oldest} 分钟`,
+        detail: `pending ${pending} / processing ${processing}，检查 Worker 是否在线或任务是否卡在浏览器启动`
+      });
+    }
+
+    const failures = store.getCollectFailureSummary(7, orgId);
+    const jobs = failures.byType.reduce((sum, row) => sum + row.totalJobs, 0);
+    const failed = failures.byType.reduce((sum, row) => sum + row.failedJobs, 0);
+    const failureRate = jobs > 0 ? Math.round((failed / jobs) * 100) : 0;
+    if (jobs >= 5 && failureRate >= 30) {
+      alerts.push({
+        code: "failure_rate",
+        severity: "warning",
+        title: `近 7 天失败率 ${failureRate}%`,
+        detail: `${failed}/${jobs} 个任务失败，优先查看失败分布里的高频错误`
+      });
+    }
+
+    const quality = store.getBsrQualitySummary(7, orgId);
+    const okRate = quality.total > 0 ? Math.round((quality.ok / quality.total) * 100) : 100;
+    if (quality.total > 0 && okRate < 80) {
+      alerts.push({
+        code: "bsr_quality",
+        severity: "warning",
+        title: `类目采集 ok 率 ${okRate}%`,
+        detail: `partial ${quality.partial} / empty ${quality.empty}（共 ${quality.total}），查看类目采集缺口`
+      });
+    }
+
+    const coverage = store.getKeywordCoverageSummary(7, orgId);
+    const partialRate = coverage.jobs > 0 ? Math.round((coverage.partialJobs / coverage.jobs) * 100) : 0;
+    if (coverage.jobs >= 3 && partialRate >= 25) {
+      alerts.push({
+        code: "keyword_partial",
+        severity: "warning",
+        title: `关键词 partial 率 ${partialRate}%`,
+        detail: `${coverage.partialJobs}/${coverage.jobs} 个任务提前结束，可调整时间预算或减少深翻页`
+      });
+    }
+
+    const cache = detailCacheStats();
+    const cacheReads = cache.hits + cache.misses;
+    const hitRate = cacheReads > 0 ? Math.round((cache.hits / cacheReads) * 100) : 100;
+    if (cacheReads >= 10 && hitRate < 20) {
+      alerts.push({
+        code: "detail_cache_low",
+        severity: "info",
+        title: `详情缓存命中率 ${hitRate}%`,
+        detail: `命中 ${cache.hits} / 加载 ${cache.misses}，检查缓存键（日期/配送范围）是否频繁变化`
+      });
+    }
+
+    if (retentionIntervalHours() === 0) {
+      alerts.push({
+        code: "retention_disabled",
+        severity: "info",
+        title: "自动清理已关闭",
+        detail: "AMAZON_RETENTION_INTERVAL_HOURS=0，执行日志与诊断截图不会自动回收"
+      });
+    }
+
+    alerts.sort((left, right) => (left.severity === right.severity ? 0 : left.severity === "warning" ? -1 : 1));
+    response.setHeader("Cache-Control", "private, max-age=10, stale-while-revalidate=20");
+    response.json({ alerts, generatedAt: new Date().toISOString() });
+  });
+
+  // Effective runtime limits: verifies which env knobs the process really loaded.
+  app.get("/api/collectors/limits", (request, response) => {
+    const payload = {
+      search: {
+        timeoutMs: timeoutMs(),
+        retryCount: searchRetryCount(),
+        retryDelayMs: searchRetryDelayMs(),
+        expectedCards: searchExpectedCards(),
+        scrollPasses: searchScrollPasses(),
+        stablePasses: searchStablePasses(),
+        scrollDelayMs: searchScrollDelayMs(),
+        pageDelayMs: pageDelayMs()
+      },
+      detail: {
+        timeoutMs: detailTimeoutMs(),
+        concurrency: detailConcurrency(),
+        maxProducts: maxDetailProducts(),
+        cacheMaxItems: detailCacheMaxItems(),
+        bestSellerTopN: bestSellerDetailTopN(),
+        bestSellerPromoTopN: bestSellerPromoDetailTopN(),
+        retryFailureThreshold: detailRetryFailureThreshold(),
+        retryCooldownHours: detailRetryCooldownHours(),
+        waitUntil: detailWaitUntil(),
+        settleMs: detailSettleMs()
+      },
+      category: {
+        pageSize: bestSellerPageSize(),
+        extraPages: bestSellerExtraPages(),
+        scrollPasses: bestSellerScrollPasses(),
+        minScrollPasses: bestSellerMinScrollPasses(),
+        stablePasses: bestSellerStablePasses(),
+        scrollDelayMs: bestSellerScrollDelayMs(),
+        viewport: { width: bestSellerViewportWidth(), height: bestSellerViewportHeight() }
+      },
+      browser: {
+        reuseEnabled: browserReuseEnabled(),
+        idleCloseMs: browserIdleCloseMs(),
+        blockHeavyResources: blockHeavyResources(),
+        blockCategoryResources: blockCategoryResources(),
+        waitForNetworkIdle: waitForNetworkIdle()
+      },
+      review: {
+        maxPages: reviewMaxPages(),
+        criticalPages: reviewCriticalPages(),
+        topPassPages: reviewTopPassPages(),
+        topStarPages: reviewTopStarPages(),
+        topStarPositiveShare: reviewTopStarPositiveShareThreshold(),
+        collectionConcurrency: reviewCollectionConcurrency(),
+        minRequestIntervalMs: reviewMinRequestIntervalMs(),
+        jitterMs: reviewJitterMs(),
+        syncTtlHours: reviewSyncTtlHours(),
+        blockedCooldownMs: reviewBlockedCooldownMs(),
+        criticalNegativeThreshold: reviewCriticalNegativeThreshold(),
+        topPassSampleThreshold: reviewTopPassSampleThreshold(),
+        timeoutMs: reviewTimeoutMs(),
+        retryCount: reviewRetryCount(),
+        retryDelayMs: reviewRetryDelayMs(),
+        pageDelayMs: reviewPageDelayMs(),
+        breakerPauseMs: reviewBreakerPauseMs(),
+        blockPenaltyMs: reviewBlockPenaltyMs()
+      },
+      worker: (() => {
+        const settings = workerSettings();
+        return {
+          concurrency: settings.concurrency,
+          pollIntervalMs: settings.pollIntervalMs,
+          heartbeatIntervalMs: settings.heartbeatIntervalMs,
+          reaperIntervalMs: settings.reaperIntervalMs,
+          leaseDurationMs: settings.leaseDurationMs,
+          jobTimeoutMs: settings.jobTimeoutMs,
+          drainTimeoutMs: settings.drainTimeoutMs,
+          maxRetries: settings.maxRetries,
+          verboseLog: settings.verboseLog
+        };
+      })(),
+      budgets: {
+        listPageMs: LIST_PAGE_BUDGET_MS,
+        detailPageMs: DETAIL_PAGE_BUDGET_MS,
+        scrollPassMs: SCROLL_PASS_BUDGET_MS
+      },
+      retention: {
+        logDays: retentionLogDays(),
+        screenshotDays: retentionScreenshotDays(),
+        intervalHours: retentionIntervalHours()
+      },
+      thresholds: {
+        adsPressurePoints: adsPressureThresholdPoints(),
+        brandConcentrationPoints: brandConcentrationThresholdPoints(),
+        opportunityRatingFloor: opportunityRatingFloor(),
+        opportunityMinProducts: opportunityMinProducts(),
+        queueStuckMinutes: queueStuckMinutes()
+      }
+    };
+    const requestedGroups = optionalString(request.query.groups)
+      ?.split(",")
+      .map((group) => group.trim())
+      .filter((group) => group.length > 0);
+    const selected = requestedGroups && requestedGroups.length > 0
+      ? Object.fromEntries(
+          Object.entries(payload).filter(([group]) => requestedGroups.includes(group))
+        )
+      : payload;
+    response.json(selected);
+  });
+
+  // Queue depth per task type: pacing signal for the dashboard header.
+  app.get("/api/collectors/queue-summary", (request, response) => {
+    const context = requireSessionContext(request);
+    const rows = store.getQueueSummary(context.organization.id);
+    const totals = rows.reduce(
+      (accumulator, row) => ({
+        pending: accumulator.pending + row.pending,
+        processing: accumulator.processing + row.processing,
+        failed: accumulator.failed + row.failed
+      }),
+      { pending: 0, processing: 0, failed: 0 }
+    );
+    response.setHeader("Cache-Control", "private, max-age=5, stale-while-revalidate=10");
+    response.json({ rows, totals });
+  });
+
+  // Throughput: jobs / pages / cards per day and task type, straight from the log.
+  app.get("/api/collectors/throughput", (request, response) => {
+    const context = requireSessionContext(request);
+    const days = Math.min(90, Math.max(1, Math.floor(optionalNumber(request.query.days) ?? 7)));
+    response.setHeader("Cache-Control", "private, max-age=20, stale-while-revalidate=40");
+    const rows = store.getCollectionThroughput(days, context.organization.id);
+    const byMarketplace = new Map<string, { marketplace: string; jobs: number; failures: number }>();
+    for (const row of rows) {
+      const key = row.marketplace || "unknown";
+      const entry = byMarketplace.get(key) ?? { marketplace: row.marketplace || "unknown", jobs: 0, failures: 0 };
+      entry.jobs += row.jobs;
+      entry.failures += row.failures;
+      byMarketplace.set(key, entry);
+    }
+    response.json({
+      days,
+      rows,
+      byMarketplace: [...byMarketplace.values()].sort((left, right) => right.jobs - left.jobs)
+    });
+  });
 
   // Retention: drop old execution logs so the queue/history queries stay fast.
   app.post("/api/collectors/task-logs/prune", (request, response) => {

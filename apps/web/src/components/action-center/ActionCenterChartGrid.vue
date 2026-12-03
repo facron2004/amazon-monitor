@@ -93,13 +93,13 @@ const chartElements = {
   reviewOutcome: ref<HTMLDivElement | null>(null),
   trend: ref<HTMLDivElement | null>(null)
 };
-const { renderChartSpecs, disposeCharts } = useEchartsCharts();
+const { renderChartSpecs } = useEchartsCharts();
 const captions = computed(() => getActionChartCaptions(props.events, props.reviewDueEvents, props.trend, props.currentDate));
 
 watch(
   () => [props.events, props.reviewDueEvents, props.trend, props.currentDate, props.activeGroup],
   () => {
-    disposeCharts();
+    // renderChartSpecs reuses instances by key; disposing first forced 11 cold inits per filter change.
     void renderCharts();
   },
   { immediate: true }

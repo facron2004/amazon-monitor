@@ -7,7 +7,7 @@
 - **名称**：Amazon 关键词竞品价格与排名监控系统
 - **Monorepo**：npm workspaces — `packages/shared`、`apps/api`、`apps/web`、`apps/agent`、`apps/desktop`
 - **技术栈**：Node 22.12+ / Vue 3 + Vite + Pinia / Express 4 / Playwright / node:sqlite / Electron 43
-- **测试**：Vitest 4.x — 五个工作区 299 个文件、1913 个用例（`npm run test:unit` 串行执行）；另 3 个 Playwright 浏览器用例由 `npm run test:browser` 覆盖
+- **测试**：Vitest 4.x — 五个工作区 301 个文件、1927 个用例（`npm run test:unit` 串行执行）；另 3 个 Playwright 浏览器用例由 `npm run test:browser` 覆盖
 - **类型检查**：`npx tsc --noEmit`（api）、`npx vue-tsc --noEmit`（web）
 
 ## 编码标准
@@ -36,7 +36,7 @@
 - **Loading 状态**：per-domain ref（如 `categoriesLoading`）+ `collecting` ref
 - **视图缓存**：`app-view-loader.ts` 提供 30s TTL 缓存
 - **防抖**：`useAppViewEffects.ts` 使用 `@vueuse/core` 的 `watchDebounced`
-- **组件加载**：View 级组件使用 `defineAsyncComponent`
+- **组件加载**：View 级组件用 `defineAppView`（`utils/asyncAppView.ts`）—— 内部 `defineAsyncComponent` + 骨架屏 `AppViewSkeleton` + 每视图独立重试；chunk 由 `preloadAppView`（`composables/app-view-modules.ts`）随数据一起预载
 - **Props 传递**：避免超过 2 层 props drilling，子面板直接用 store
 - **设计令牌**：`apps/web/src/styles/tokens.css` 是唯一真源（main.ts 最先加载），其他样式文件不得声明 `:root` 自定义属性
 - **密度尺度**：表格行高 28px / 面板 12px 14px / 圆角 6·8·10·12；用 `.ap-*` 原语类而不是新写尺寸

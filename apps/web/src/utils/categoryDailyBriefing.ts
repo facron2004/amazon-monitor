@@ -162,3 +162,13 @@ export function brandPriceBandLabel(brand: BrandMatrixSnapshot): string | null {
   const max = typeof brand.maxPrice === "number" ? formatMoneyForMarketplace(brand.maxPrice, marketplace) : null;
   return min !== null && max !== null ? `${average}（${min}–${max}）` : average;
 }
+
+/** Mean rating / review count across a brand's ranked listings ("4.4（750 评）"). */
+export function brandRatingSummary(brand: BrandMatrixSnapshot): string | null {
+  if (typeof brand.avgRating !== "number" || !Number.isFinite(brand.avgRating)) return null;
+  const rating = brand.avgRating.toFixed(1);
+  const reviews = typeof brand.avgReviewCount === "number" && Number.isFinite(brand.avgReviewCount)
+    ? `（${brand.avgReviewCount} 评）`
+    : "";
+  return `${rating}★${reviews}`;
+}

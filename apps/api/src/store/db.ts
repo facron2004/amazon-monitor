@@ -22,10 +22,6 @@ import {
   migrateNotificationOrganizationScope,
   migrateSnapshotProvenance,
   migrateKeywordAndDailyChangeUniqueness,
-  dedupeKeywordSerpSnapshots,
-  dedupeCompetitorDailyChanges,
-  ensureKeywordSerpSnapshotUniqueIndex,
-  ensureCompetitorDailyChangeUniqueIndex,
   SCHEMA_VERSION,
   setSchemaVersion
 } from "./migrations.js";
@@ -273,14 +269,12 @@ export function initSchema(db: DatabaseSync): void {
   // 数据清理和索引
   dedupeActionInsightTargets(db);
   ensureActionInsightTargetIndex(db);
-  // Keyword SERP + daily-change uniqueness: always dedupe before unique index creation.
+  // Keyword SERP + daily-change uniqueness: dedupe then create the unique index, once.
+  // The index persists, so re-running the full-table dedupe on every startup is wasted work.
   runStoreMigrationOnce(db, "keyword_daily_change_unique_v1", () => migrateKeywordAndDailyChangeUniqueness(db));
-  dedupeKeywordSerpSnapshots(db);
-  dedupeCompetitorDailyChanges(db);
-  ensureKeywordSerpSnapshotUniqueIndex(db);
-  ensureCompetitorDailyChangeUniqueIndex(db);
 
   // 数据回填
+  // 不能改成只跑一次：pipeline.test.ts 依赖「每次 initSchema 都能从快照重建 BSR 历史」这条自愈路径。
   backfillBsrRankHistory(db);
   backfillBsrSnapshotQuality(db);
   pruneLowQualityCategoryActionInsights(db);

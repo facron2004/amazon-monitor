@@ -21,7 +21,19 @@ export {
 export { buildCategorySnapshotDiff } from "./category-diff.js";
 export { buildKeywordRankMatrix } from "./keyword-rank-matrix.js";
 export { buildProductProfitActionOptions } from "./profit-actions.js";
-export { buildBrandMatrixSnapshots } from "./brand-matrix.js";
+export {
+  buildBrandMatrixSnapshots,
+  classifyBrandQuadrants,
+  findBrandPriceQualityOpportunities,
+  summarizeBrandQuadrants
+} from "./brand-matrix.js";
+export { summarizePriceBands, summarizePricePercentiles } from "./price-bands.js";
+export type { PriceBandBucket, PricePercentiles } from "./price-bands.js";
+export type {
+  BrandPriceQualityOpportunity,
+  BrandQuadrantLists,
+  BrandQuadrantSummary
+} from "./brand-matrix.js";
 export { analyzeCategorySignals } from "./category-signals.js";
 export { isoDate } from "./date.js";
 export {

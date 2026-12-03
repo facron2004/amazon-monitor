@@ -2,8 +2,7 @@ import type {
   BestsellerRankSnapshot,
   BrandMatrixSnapshot,
   InsightEvent,
-  InsightReviewResult,
-  ProductPriceHistory
+  InsightReviewResult
 } from "@amazon-monitor/shared";
 import type { Store } from "../store.js";
 import { scheduleNextReviewDate } from "./review-scheduler.js";
@@ -16,7 +15,7 @@ interface ReviewDecision {
 
 interface CategoryReviewEvidence {
   snapshots: BestsellerRankSnapshot[];
-  pricesByAsin: Map<string, ProductPriceHistory | null>;
+  pricesByAsin?: Map<string, number | null>;
   brands?: BrandMatrixSnapshot[];
 }
 
@@ -116,7 +115,7 @@ function evaluateReview(
   const key = `${scope.orgId}|${scope.categoryId}`;
   let evidence = evidenceByCategory.get(key);
   if (!evidence) {
-    evidence = { snapshots: store.listCategorySnapshots({ ...scope, limit: 1000 }), pricesByAsin: new Map() };
+    evidence = { snapshots: store.listCategorySnapshots({ ...scope, limit: 1000 }) };
     evidenceByCategory.set(key, evidence);
   }
   if (evidence.snapshots.length === 0) {
@@ -128,11 +127,8 @@ function evaluateReview(
 
   if (event.asin) {
     const snapshot = evidence.snapshots.find((item) => item.asin === event.asin) ?? null;
-    let price = evidence.pricesByAsin.get(event.asin);
-    if (price === undefined) {
-      price = store.listProductPriceHistory({ ...scope, asin: event.asin, limit: 1 })[0] ?? null;
-      evidence.pricesByAsin.set(event.asin, price);
-    }
+    evidence.pricesByAsin ??= store.getCategoryReviewPrices(scope.categoryId, date, scope.orgId);
+    const price = evidence.pricesByAsin.get(event.asin);
     const decision = evaluateAsinEvent(event, snapshot, price);
     return {
       result: decision.result,
@@ -159,7 +155,7 @@ function evaluateReview(
 function evaluateAsinEvent(
   event: InsightEvent,
   snapshot: BestsellerRankSnapshot | null,
-  price: ProductPriceHistory | null
+  price: number | null | undefined
 ): ReviewDecision {
   if (!snapshot) {
     return evaluateMissingAsin(event);
@@ -313,7 +309,7 @@ function evaluateMissingAsin(event: InsightEvent): ReviewDecision {
 function evaluatePositiveAsinEvent(
   event: InsightEvent,
   snapshot: BestsellerRankSnapshot,
-  price: ProductPriceHistory | null
+  price: number | null | undefined
 ): ReviewDecision {
   const currentRank = snapshot.rank;
   const targetRank = successRankThresholdByType[event.eventType];
@@ -446,10 +442,10 @@ function evaluateBrandEvent(event: InsightEvent, brand: BrandMatrixSnapshot | nu
 function continuingEvidenceReason(
   event: InsightEvent,
   snapshot: BestsellerRankSnapshot,
-  price: ProductPriceHistory | null
+  price: number | null | undefined
 ): string | null {
   const eventPrice = event.evidence.priceAfter ?? null;
-  const currentPrice = price?.currentPrice ?? snapshot.currentPrice ?? null;
+  const currentPrice = price ?? snapshot.currentPrice ?? null;
   if ((event.eventType === "PRICE_DROP" || event.eventType === "PRICE_NEW_LOW") && eventPrice !== null && currentPrice !== null && currentPrice <= eventPrice) {
     return `价格仍处于或低于事件时的 ${formatMoney(eventPrice)}`;
   }
@@ -471,14 +467,14 @@ function buildNote(
   date: string,
   event: InsightEvent,
   decision: ReviewDecision,
-  context: { snapshot?: BestsellerRankSnapshot | null; price?: ProductPriceHistory | null; brand?: BrandMatrixSnapshot | null } = {}
+  context: { snapshot?: BestsellerRankSnapshot | null; price?: number | null; brand?: BrandMatrixSnapshot | null } = {}
 ): string {
   const target = event.asin ? `ASIN ${event.asin}` : event.brand ? `品牌 ${event.brand}` : "事件对象";
   const details = [
     `自动复盘 ${date}：${decision.result}。`,
     `${target}；${decision.reason}。`,
     `事件时 BSR ${formatRank(event.evidence.currentRank ?? null)}；当前 BSR ${formatRank(context.snapshot?.rank ?? null)}。`,
-    context.price ? `当前价格 ${formatMoney(context.price.currentPrice ?? null)}。` : null,
+    context.price !== undefined ? `当前价格 ${formatMoney(context.price)}。` : null,
     context.brand ? `品牌 Top100 ASIN 数 ${context.brand.productCountTop100}。` : null
   ].filter((item): item is string => Boolean(item));
   return details.join(" ");

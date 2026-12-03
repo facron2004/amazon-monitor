@@ -1,12 +1,8 @@
 import { categoryLabel } from "./formatters-labels";
 import { localizeCouponLabel, localizeDealLabel } from "./formatters-promotions";
 
-export function localizeGeneratedText(text: string | null | undefined): string {
-  if (!text) {
-    return text ?? "-";
-  }
-
-  const exactMap: Record<string, string> = {
+// Hoisted to module scope: rebuilding these tables on every row was the cost.
+const exactMap: Record<string, string> = {
     "Possible brand matrix push across multiple ASINs.": "可能存在跨多个 ASIN 的品牌矩阵推进。",
     "Watch whether this brand expands Top50/Top20 share over the next 7 days.": "未来 7 天继续观察该品牌在 Top 50 / Top 20 的占位是否扩大。",
     "Price drop and rank improvement appeared together; possible price-push ranking move.": "降价与排名提升同时出现，可能是价格驱动的冲榜动作。",
@@ -69,8 +65,15 @@ export function localizeGeneratedText(text: string | null | undefined): string {
     [/^(.+?) has (\d+) Top100 ASINs; (\d+) are new or rising, and (\d+) have price\/coupon\/deal activity\.(.*)$/, (_m, brand, total, active, activity, tail) => `${brand} 有 ${total} 个 Top 100 ASIN；其中 ${active} 个为新进或上升，${activity} 个存在价格 / Coupon / Deal 活动。${tail.trim()}`]
   ];
 
+const exactEntries = Object.entries(exactMap);
+
+export function localizeGeneratedText(text: string | null | undefined): string {
+  if (!text) {
+    return text ?? "-";
+  }
+
   let localized = text;
-  for (const [source, target] of Object.entries(exactMap)) {
+  for (const [source, target] of exactEntries) {
     localized = localized.replaceAll(source, target);
   }
 

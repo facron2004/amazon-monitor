@@ -13,7 +13,16 @@ import type {
   WorkerStatus
 } from "@amazon-monitor/shared";
 import { request } from "./api-base";
-import type { BrowserPoolStats, DetailCacheStats, DetailRetryStatesResponse } from "./api-types";
+import type {
+  BrowserPoolStats,
+  CollectorAlertsResponse,
+  CollectorOverviewResponse,
+  CollectorLimitsResponse,
+  CollectorQueueSummaryResponse,
+  CollectorThroughputResponse,
+  DetailCacheStats,
+  DetailRetryStatesResponse
+} from "./api-types";
 
 export type CollectorRunTaskType = "all" | "keyword" | "category" | "review_voc" | "competitor_voc";
 
@@ -39,6 +48,11 @@ export const collectApi = {
   fetchQueueStats: () => request<QueueStats>("/collectors/queue-stats"),
   browserPool: () => request<BrowserPoolStats>("/collectors/browser-pool"),
   detailCache: () => request<DetailCacheStats>("/collectors/detail-cache"),
+  throughput: (days = 7) => request<CollectorThroughputResponse>(`/collectors/throughput?days=${days}`),
+  queueSummary: () => request<CollectorQueueSummaryResponse>("/collectors/queue-summary"),
+  alerts: () => request<CollectorAlertsResponse>("/collectors/alerts"),
+  overview: () => request<CollectorOverviewResponse>("/collectors/overview"),
+  limits: () => request<CollectorLimitsResponse>("/collectors/limits"),
   bsrQualitySummary: (days = 7) => request<BsrQualitySummaryResponse>(`/collectors/bsr-quality-summary?days=${days}`),
   bsrQualityIssues: (days = 7) => request<BsrQualityIssuesResponse>(`/collectors/bsr-quality-issues?days=${days}`),
   pruneScreenshots: (days = 14) =>

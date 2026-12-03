@@ -1,7 +1,7 @@
-import type { Page } from "playwright";
+import type { BrowserContext, Page } from "playwright";
 import type { KeywordMonitor, SerpProductInput } from "@amazon-monitor/shared";
 import { abortableDelay, abortableWait, type AbortableCollectOptions, throwIfAborted } from "./abort.js";
-import { acquireAmazonBrowser, closeBrowser, installResourceBlocker, waitForNetworkIdleIfEnabled } from "./browser.js";
+import { acquireAmazonBrowser, installResourceBlocker, waitForNetworkIdleIfEnabled } from "./browser.js";
 import {
   acceptLanguage,
   normalizeLocale,
@@ -15,8 +15,8 @@ import {
   searchStablePasses,
   timeoutMs
 } from "./config.js";
-import { createAmazonContext, deliveryZipTarget, hasVerifiedDeliveryZip } from "./context.js";
-import { hasCollectionBudget, boundedTimeoutMs, LIST_PAGE_BUDGET_MS, SCROLL_PASS_BUDGET_MS } from "./deadline.js";
+import { closeAmazonContext, createAmazonContext, deliveryZipTarget, hasVerifiedDeliveryZip } from "./context.js";
+import { hasCollectionBudget, boundedTimeoutMs, canStartFirstListPage, LIST_PAGE_BUDGET_MS, SCROLL_PASS_BUDGET_MS } from "./deadline.js";
 import { collectPageProductDetailRanks, type DetailRankCacheValue } from "./detail-collector.js";
 import { DetailFailureBreaker } from "./detail-failure-breaker.js";
 import { assertMarketplaceFidelity } from "./marketplace-fidelity.js";
@@ -35,21 +35,21 @@ export class PlaywrightAmazonSearchCollector implements AmazonSearchCollector {
   private readonly detailRankCache = sharedDetailRankCache;
 
   async collect(keyword: KeywordMonitor, date: string, options: AbortableCollectOptions = {}): Promise<CollectedSearchPage[]> {
+    const label = `Keyword "${keyword.keyword}"`;
+    if (!canStartFirstListPage(options, label)) return [];
     const lease = await acquireAmazonBrowser();
-    const browser = lease.browser;
-    const abortBrowser = () => {
-      void closeBrowser(browser);
-    };
-    options.signal?.addEventListener("abort", abortBrowser, { once: true });
+    let context: BrowserContext | undefined;
 
     try {
-      throwIfAborted(options.signal);
-      const context = await createAmazonContext(browser, {
+      if (!canStartFirstListPage(options, label)) return [];
+      context = await createAmazonContext(lease.browser, {
         locale: normalizeLocale(keyword.language),
         acceptLanguage: acceptLanguage(keyword.language),
         marketplace: keyword.marketplace,
-        zipCode: keyword.zipCode
+        zipCode: keyword.zipCode,
+        signal: options.signal
       });
+      if (!canStartFirstListPage(options, label)) return [];
       // Share the cross-job detail cache even when the delivery ZIP could not be
       // verified: the cache key carries the delivery scope, so values read under
       // Amazon's own location are reused by other unverified jobs only.
@@ -167,7 +167,7 @@ export class PlaywrightAmazonSearchCollector implements AmazonSearchCollector {
       options.onPhaseStats?.({ pageCount: pages.length, cardCount, detailCount, listMs, detailMs });
       return pages;
     } finally {
-      options.signal?.removeEventListener("abort", abortBrowser);
+      await closeAmazonContext(context);
       lease.release();
     }
   }

@@ -8,11 +8,22 @@ import {
   detailCacheMaxItems,
   detailConcurrency,
   expectedDeliveryLocation,
+  opportunityMinProducts,
+  opportunityRatingFloor,
   pageDelayMs,
+  queueStuckMinutes,
+  retentionIntervalHours,
+  retentionLogDays,
+  retentionScreenshotDays,
+  reviewCriticalPages,
+  reviewTopStarPages,
+  reviewTopStarPositiveShareThreshold,
+  reviewMaxPages,
   reviewSyncTtlHours,
   searchRetryCount,
   timeoutMs
 } from "./config.js";
+import { workerSettings } from "../worker-settings.js";
 
 const envExamplePath = fileURLToPath(new URL("../../../../.env.example", import.meta.url));
 
@@ -116,5 +127,85 @@ describe("documented defaults", () => {
 
   it("keeps the review sync TTL in sync with .env.example", () => {
     expect(reviewSyncTtlHours()).toBe(templateDefault("AMAZON_REVIEW_SYNC_TTL_HOURS"));
+  });
+});
+
+describe("price/quality opportunity thresholds", () => {
+  afterEach(() => {
+    delete process.env.AMAZON_OPPORTUNITY_RATING_FLOOR;
+    delete process.env.AMAZON_OPPORTUNITY_MIN_PRODUCTS;
+  });
+
+  it("defaults to a 4.4 rating floor and three listings", () => {
+    expect(opportunityRatingFloor()).toBe(4.4);
+    expect(opportunityMinProducts()).toBe(3);
+  });
+
+  it("accepts a valid rating floor and falls back for malformed values", () => {
+    process.env.AMAZON_OPPORTUNITY_RATING_FLOOR = "4.2";
+    expect(opportunityRatingFloor()).toBe(4.2);
+    process.env.AMAZON_OPPORTUNITY_RATING_FLOOR = "9";
+    expect(opportunityRatingFloor()).toBe(4.4);
+    process.env.AMAZON_OPPORTUNITY_RATING_FLOOR = "not-a-number";
+    expect(opportunityRatingFloor()).toBe(4.4);
+  });
+
+  it("clamps the listing minimum into the supported range", () => {
+    process.env.AMAZON_OPPORTUNITY_MIN_PRODUCTS = "0";
+    expect(opportunityMinProducts()).toBe(1);
+    process.env.AMAZON_OPPORTUNITY_MIN_PRODUCTS = "500";
+    expect(opportunityMinProducts()).toBe(100);
+  });
+});
+
+describe("collection knobs match the documented template defaults", () => {
+  it("keeps thresholds, retention windows and review pages in sync", () => {
+    vi.unstubAllEnvs();
+    expect(opportunityRatingFloor()).toBe(templateDefault("AMAZON_OPPORTUNITY_RATING_FLOOR"));
+    expect(opportunityMinProducts()).toBe(templateDefault("AMAZON_OPPORTUNITY_MIN_PRODUCTS"));
+    expect(retentionLogDays()).toBe(templateDefault("AMAZON_RETENTION_LOG_DAYS"));
+    expect(retentionScreenshotDays()).toBe(templateDefault("AMAZON_RETENTION_SCREENSHOT_DAYS"));
+    expect(retentionIntervalHours()).toBe(templateDefault("AMAZON_RETENTION_INTERVAL_HOURS"));
+    expect(adsPressureThresholdPoints()).toBe(templateDefault("AMAZON_ADS_PRESSURE_THRESHOLD_POINTS"));
+    expect(brandConcentrationThresholdPoints()).toBe(
+      templateDefault("AMAZON_BRAND_CONCENTRATION_THRESHOLD_POINTS")
+    );
+    expect(reviewMaxPages()).toBe(templateDefault("AMAZON_REVIEW_MAX_PAGES"));
+    expect(reviewCriticalPages()).toBe(templateDefault("AMAZON_REVIEW_CRITICAL_PAGES"));
+  });
+});
+
+describe("worker settings match the documented template defaults", () => {
+  it("keeps queue tunables in sync with .env.example", () => {
+    vi.unstubAllEnvs();
+    const settings = workerSettings();
+    expect(settings.pollIntervalMs).toBe(templateDefault("AMAZON_COLLECT_POLL_INTERVAL_MS"));
+    expect(settings.concurrency).toBe(templateDefault("AMAZON_WORKER_CONCURRENCY"));
+    expect(settings.jobTimeoutMs).toBe(templateDefault("AMAZON_WORKER_JOB_TIMEOUT_MS"));
+    expect(settings.heartbeatIntervalMs).toBe(templateDefault("AMAZON_WORKER_HEARTBEAT_MS"));
+    expect(settings.reaperIntervalMs).toBe(templateDefault("AMAZON_WORKER_REAPER_INTERVAL_MS"));
+    expect(settings.leaseDurationMs).toBe(templateDefault("AMAZON_WORKER_LEASE_MS"));
+    expect(settings.drainTimeoutMs).toBe(templateDefault("AMAZON_WORKER_DRAIN_TIMEOUT_MS"));
+    expect(settings.maxRetries).toBe(templateDefault("AMAZON_COLLECT_MAX_RETRIES"));
+  });
+});
+
+describe("queue stuck threshold", () => {
+  it("defaults to 60 minutes and tracks the template", () => {
+    vi.unstubAllEnvs();
+    expect(queueStuckMinutes()).toBe(60);
+    expect(queueStuckMinutes()).toBe(templateDefault("AMAZON_QUEUE_STUCK_MINUTES"));
+  });
+});
+
+describe("five-star review supplement knobs", () => {
+  it("default to disabled pages and a 60% positive share, matching the template", () => {
+    vi.unstubAllEnvs();
+    expect(reviewTopStarPages()).toBe(0);
+    expect(reviewTopStarPositiveShareThreshold()).toBe(60);
+    expect(reviewTopStarPages()).toBe(templateDefault("AMAZON_REVIEW_TOP_STAR_PAGES"));
+    expect(reviewTopStarPositiveShareThreshold()).toBe(
+      templateDefault("AMAZON_REVIEW_TOP_STAR_POSITIVE_SHARE")
+    );
   });
 });

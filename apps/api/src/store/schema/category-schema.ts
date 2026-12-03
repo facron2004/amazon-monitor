@@ -178,6 +178,9 @@ CREATE TABLE IF NOT EXISTS amazon_brand_matrix_snapshot (
   badge_count INTEGER DEFAULT 0,
   bought_in_past_month_total INTEGER DEFAULT 0,
   five_star_share_avg REAL,
+  avg_price REAL,
+  avg_rating REAL,
+  avg_review_count INTEGER,
   top_asins_json TEXT,
   created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(category_id, snapshot_date, brand)

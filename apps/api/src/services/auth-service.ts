@@ -44,7 +44,7 @@ export function login(store: Store, username: string, password: string, options:
 export function resolveContext(store: Store, token: string): SessionContext | null {
   const session = store.findSessionByToken(token);
   if (!session) return null;
-  const user = store.listUsers().find((u) => u.id === session.userId);
+  const user = store.getUser(session.userId);
   if (!user) return null;
   const org = store.getOrganization(user.orgId);
   if (!org) return null;

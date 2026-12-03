@@ -91,13 +91,61 @@ describe("browser pool", () => {
     expect(closed).toHaveLength(1);
   });
 
+  it("shares one cold launch across concurrent jobs", async () => {
+    const { pool, launched, closed } = createPool();
+    const leases = await Promise.all(Array.from({ length: 4 }, () => pool.acquire()));
+
+    expect(launched).toHaveLength(1);
+    expect(leases.every((lease) => lease.browser === launched[0])).toBe(true);
+    expect(pool.stats()).toMatchObject({ launches: 1, reuses: 3, concurrentPeak: 4, activeLeases: 4 });
+    for (const lease of leases) lease.release();
+    await vi.advanceTimersByTimeAsync(60_001);
+    expect(closed).toEqual([launched[0]]);
+  });
+
+  it("retries after a shared cold launch fails", async () => {
+    const failure = new Error("Chromium failed to launch");
+    const launch = vi.fn<() => Promise<Browser>>().mockRejectedValueOnce(failure).mockResolvedValue(fakeBrowser());
+    const { pool } = createPool({ launch });
+
+    expect(await Promise.allSettled([pool.acquire(), pool.acquire()])).toEqual([
+      { status: "rejected", reason: failure },
+      { status: "rejected", reason: failure }
+    ]);
+    expect(launch).toHaveBeenCalledOnce();
+    expect(pool.stats()).toMatchObject({ launches: 0, reuses: 0, activeLeases: 0 });
+    (await pool.acquire()).release();
+    expect(launch).toHaveBeenCalledTimes(2);
+  });
+
+  it("closes an in-flight launch without disturbing a later acquisition", async () => {
+    const startup = Promise.withResolvers<Browser>();
+    const startingBrowser = fakeBrowser();
+    const nextBrowser = fakeBrowser();
+    const launch = vi.fn<() => Promise<Browser>>().mockReturnValueOnce(startup.promise).mockResolvedValue(nextBrowser);
+    const { pool, closed } = createPool({ launch });
+    const waiting = Promise.allSettled([pool.acquire(), pool.acquire()]);
+
+    const closing = pool.closeShared();
+    const next = await pool.acquire();
+    startup.resolve(startingBrowser);
+    await closing;
+
+    expect((await waiting).map((result) => result.status)).toEqual(["rejected", "rejected"]);
+    expect(closed).toEqual([startingBrowser]);
+    expect(next.browser).toBe(nextBrowser);
+    next.release();
+    (await pool.acquire()).release();
+    expect(launch).toHaveBeenCalledTimes(2);
+  });
+
   it("launches per job when reuse is disabled", async () => {
     const { pool, launched, closed, setReuse } = createPool();
     setReuse(false);
 
-    const first = await pool.acquire();
+    const [first, second] = await Promise.all([pool.acquire(), pool.acquire()]);
+    expect(second.browser).not.toBe(first.browser);
     first.release();
-    const second = await pool.acquire();
     second.release();
 
     expect(launched).toHaveLength(2);

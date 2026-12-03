@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { Browser, BrowserContext, Page } from "playwright";
 import type { BestSellerProductInput, CategoryMonitor } from "@amazon-monitor/shared";
 
+vi.mock("./browser.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./browser.js")>(),
+  launchAmazonBrowser: vi.fn()
+}));
 vi.mock("./page-guards.js", () => ({
   assertCategoryNotBlocked: vi.fn(async () => undefined)
 }));
@@ -11,8 +15,11 @@ vi.mock("./context.js", async () => {
 });
 
 import { createAmazonContext } from "./context.js";
+import { launchAmazonBrowser } from "./browser.js";
+import { DETAIL_PAGE_BUDGET_MS } from "./deadline.js";
+import { DetailFailureBreaker } from "./detail-failure-breaker.js";
 import { assertCategoryNotBlocked } from "./page-guards.js";
-import { createBestSellerContext, extractBestSellerCardsWithScroll, shouldRecoverCriticalMetrics } from "./bestseller-collector-support.js";
+import { createBestSellerContext, extractBestSellerCardsWithScroll, recoverMissingCriticalMetricsInFreshContext, shouldRecoverCriticalMetrics } from "./bestseller-collector-support.js";
 
 describe("bestseller collector support", () => {
   it("sets the site currency preference for US and European Best Sellers", async () => {
@@ -77,6 +84,52 @@ describe("bestseller collector support", () => {
     expect(shouldRecoverCriticalMetrics(createBestSellerProduct({ productUrl: "https://www.amazon.com/dp/B0B", reviewCount: null }))).toBe(true);
     expect(shouldRecoverCriticalMetrics(createBestSellerProduct({ productUrl: null, rating: null, reviewCount: null }))).toBe(false);
     expect(shouldRecoverCriticalMetrics(createBestSellerProduct({ productUrl: "https://www.amazon.com/dp/B0C", rating: 4.5, reviewCount: 1200 }))).toBe(false);
+  });
+
+  it.each(["insufficient time", "tripped breaker"])("skips allocating a recovery browser with %s", async (reason) => {
+    const launch = vi.mocked(launchAmazonBrowser).mockClear();
+    const close = vi.fn(async () => undefined);
+    launch.mockResolvedValue({ close } as unknown as Browser);
+    const createContext = vi.mocked(createAmazonContext).mockClear().mockResolvedValue({
+      addCookies: vi.fn(async () => undefined),
+      close
+    } as unknown as BrowserContext);
+    const detailBreaker = new DetailFailureBreaker(1);
+    if (reason === "tripped breaker") detailBreaker.recordFailure();
+    const deadlineAt = reason === "insufficient time" ? Date.now() + DETAIL_PAGE_BUDGET_MS - 1 : undefined;
+    const products = [createBestSellerProduct({ reviewCount: null })];
+    const pages = [{ pageNo: 1, products }];
+
+    await recoverMissingCriticalMetricsInFreshContext(createCategoryMonitor(), pages, "2026-06-14", undefined, {
+      detailBreaker, deadlineAt
+    });
+
+    expect(launch).not.toHaveBeenCalled();
+    expect(createContext).not.toHaveBeenCalled();
+    expect(pages[0].products).toBe(products);
+  });
+
+  it("skips ZIP setup and closes its own browser when startup uses the recovery budget", async () => {
+    vi.useFakeTimers();
+    try {
+      const deadlineAt = Date.now() + DETAIL_PAGE_BUDGET_MS + 100;
+      const close = vi.fn(async () => undefined);
+      vi.mocked(launchAmazonBrowser).mockImplementationOnce(async () => {
+        vi.setSystemTime(deadlineAt - DETAIL_PAGE_BUDGET_MS);
+        return { close } as unknown as Browser;
+      });
+      const createContext = vi.mocked(createAmazonContext).mockClear();
+      const products = [createBestSellerProduct({ reviewCount: null })];
+      const pages = [{ pageNo: 1, products }];
+
+      await recoverMissingCriticalMetricsInFreshContext(createCategoryMonitor(), pages, "2026-06-14", undefined, { deadlineAt });
+
+      expect(createContext).not.toHaveBeenCalled();
+      expect(close).toHaveBeenCalledOnce();
+      expect(pages[0].products).toBe(products);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

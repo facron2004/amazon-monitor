@@ -8,6 +8,8 @@ import {
   normalizeLocale,
   normalizeMarketplaceHost,
   reviewCriticalNegativeThreshold,
+  reviewTopStarPages,
+  reviewTopStarPositiveShareThreshold,
   reviewCriticalPages,
   reviewMaxPages,
   reviewPageDelayMs,
@@ -37,6 +39,8 @@ export interface ReviewCollectTarget {
   criticalPass?: boolean;
   /** Set false to skip the helpful-sorted pass for sparse review lists. */
   topPass?: boolean;
+  /** Set false to skip the five-star supplement when recent reviews skew negative. */
+  topStarPass?: boolean;
 }
 
 export interface CollectedReviewPage {
@@ -45,8 +49,8 @@ export interface CollectedReviewPage {
   url: string;
   /** True when the product has no reviews (redirected to the detail page or an empty reviews section). */
   zeroReviewPage: boolean;
-  /** Set for the supplementary pass that asks Amazon for critical reviews explicitly. */
-  filterByStar?: "critical";
+  /** Set for a supplementary pass that asks Amazon for a specific star bucket. */
+  filterByStar?: "critical" | "five_star";
   /** Set for the supplementary pass that asks Amazon for the most helpful reviews. */
   sortBy?: "helpful";
 }
@@ -144,7 +148,7 @@ export class PlaywrightAmazonReviewCollector implements AmazonReviewCollector {
     const fetchPages = async (
       startPageNo: number,
       count: number,
-      filterByStar?: "critical",
+      filterByStar?: "critical" | "five_star",
       sortBy?: "helpful"
     ): Promise<void> => {
       for (let index = 0; index < count; index += 1) {
@@ -243,6 +247,32 @@ export class PlaywrightAmazonReviewCollector implements AmazonReviewCollector {
       }
     }
 
+    const topStarPages = reviewTopStarPages();
+    if (
+      target.topStarPass !== false
+      && topStarPages > 0
+      && shouldCollectTopStarPass({
+        pages,
+        threshold: reviewTopStarPositiveShareThreshold(),
+        minSample: REVIEW_TOP_STAR_MIN_SAMPLE
+      })
+    ) {
+      try {
+        await abortableWait(page.waitForTimeout(reviewPageDelayMs()), options.signal);
+        const supplements = pages.filter(
+          (entry) => entry.filterByStar === "critical" || entry.filterByStar === "five_star"
+        ).length;
+        const helpfulCollected = pages.filter((entry) => entry.sortBy === "helpful").length;
+        await fetchPages(pageCount + supplements + helpfulCollected + 1, topStarPages, "five_star");
+      } catch (error) {
+        // Blocks abort the run as usual; other failures only lose the supplement.
+        if (isAmazonReviewBlockError(error)) throw error;
+        console.warn(
+          `[Collector] Top-star review supplement failed for ASIN ${target.asin}: ${firstErrorLine(error)}`
+        );
+      }
+    }
+
     return pages;
   }
 }
@@ -261,6 +291,33 @@ export function shouldCollectTopPass(input: {
   if (input.maxPages <= 0) return false;
   const collected = input.pages.reduce((sum, page) => sum + page.reviews.length, 0);
   return collected < Math.max(0, input.threshold);
+}
+
+/** Minimum rated reviews before the five-star supplement judges the sample. */
+export const REVIEW_TOP_STAR_MIN_SAMPLE = 5;
+
+/**
+ * Whether the recent sample skews negative enough to justify a five-star pass.
+ *
+ * The recent list is sorted by recency, so a low positive share usually means a
+ * recent quality dip or a review-bombing episode. Sampling the positive bucket
+ * keeps the VOC dataset from becoming one-sided without touching the main pass.
+ */
+export function shouldCollectTopStarPass(input: {
+  pages: CollectedReviewPage[];
+  threshold?: number;
+  minSample?: number;
+}): boolean {
+  const threshold = input.threshold ?? 60;
+  const minSample = input.minSample ?? REVIEW_TOP_STAR_MIN_SAMPLE;
+  const ratings = input.pages
+    .flatMap((page) => page.reviews)
+    .map((review) => review.rating)
+    .filter((rating) => Number.isFinite(rating) && rating >= 1 && rating <= 5);
+  if (ratings.length < minSample) return false;
+  const positive = ratings.filter((rating) => rating >= 4).length;
+  const positiveShare = (positive / ratings.length) * 100;
+  return positiveShare < threshold;
 }
 
 /** Whether the collected pages are light enough on negatives to justify a critical pass. */

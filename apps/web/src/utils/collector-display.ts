@@ -416,6 +416,8 @@ export interface CollectorHealthInput {
   keywordPartialRate?: number | null;
   /** Detail-page cache hit rate in percent, null when there were no reads yet. */
   detailCacheHitRate?: number | null;
+  /** Age in minutes of the oldest pending job, null when nothing is queued. */
+  queueOldestMinutes?: number | null;
 }
 
 export interface CollectorHealthScore {
@@ -478,6 +480,10 @@ export function collectorHealthScore(input: CollectorHealthInput): CollectorHeal
   if (input.detailCacheHitRate !== null && input.detailCacheHitRate !== undefined && input.detailCacheHitRate < 20) {
     score -= 5;
     breakdown.push(`详情缓存命中率 ${input.detailCacheHitRate}%（-5）`);
+  }
+  if (input.queueOldestMinutes !== null && input.queueOldestMinutes !== undefined && input.queueOldestMinutes >= 60) {
+    score -= 5;
+    breakdown.push(`队列最久等待 ${input.queueOldestMinutes} 分钟（-5）`);
   }
 
   const clamped = Math.max(0, Math.min(100, score));
@@ -600,6 +606,12 @@ export function collectorHealthAdvice(breakdown: readonly string[]): CollectorHe
       detail: "差评补采频繁说明最新评论偏正面，评估是否需要更多补采页数或调整评论采集策略。"
     };
   }
+  if (has("队列最久等待")) {
+    return {
+      label: "检查队列等待",
+      detail: "最久 pending 超过 1 小时：确认 Worker 是否在线、任务是否卡在浏览器启动或页面等待，必要时重启 Worker。"
+    };
+  }
   if (has("详情缓存命中率")) {
     return {
       label: "检查详情缓存命中",
@@ -619,4 +631,180 @@ export function collectorHealthAdvice(breakdown: readonly string[]): CollectorHe
     };
   }
   return null;
+}
+
+/** Per-task-type queue breakdown for the queue card tooltip. */
+export function queueSummaryDetail(
+  summary: {
+    rows: Array<{
+      taskType: string;
+      pending: number;
+      processing: number;
+      failed: number;
+      oldestPendingMinutes: number | null;
+      oldestPendingAt?: string | null;
+    }>;
+  } | null | undefined
+): string | undefined {
+  if (!summary || summary.rows.length === 0) return undefined;
+  return summary.rows
+    .map((row) => {
+      const wait =
+        row.oldestPendingMinutes === null
+          ? ""
+          : `，最久等待 ${row.oldestPendingMinutes} 分钟${row.oldestPendingAt ? `（自 ${row.oldestPendingAt}）` : ""}`;
+      return `${row.taskType}：pending ${row.pending} / processing ${row.processing} / failed ${row.failed}${wait}`;
+    })
+    .join("；");
+}
+
+/** Per-day throughput breakdown for the throughput card tooltip (latest five days). */
+export function throughputDetail(
+  response: { rows: Array<{ date: string; taskType: string; jobs: number; failures: number; avgDurationSeconds: number | null }> } | null | undefined
+): string | undefined {
+  if (!response || response.rows.length === 0) return undefined;
+  const byDate = new Map<string, { jobs: number; failures: number; seconds: number[] }>();
+  for (const row of response.rows) {
+    const entry = byDate.get(row.date) ?? { jobs: 0, failures: 0, seconds: [] };
+    entry.jobs += row.jobs;
+    entry.failures += row.failures;
+    if (row.avgDurationSeconds !== null) entry.seconds.push(row.avgDurationSeconds);
+    byDate.set(row.date, entry);
+  }
+  return [...byDate.entries()]
+    .sort((left, right) => right[0].localeCompare(left[0]))
+    .slice(0, 5)
+    .map(([date, entry]) => {
+      const avg = entry.seconds.length
+        ? ` · 平均 ${Math.round(entry.seconds.reduce((sum, value) => sum + value, 0) / entry.seconds.length)} 秒`
+        : "";
+      return `${date}：${entry.jobs} 次 / 失败 ${entry.failures}${avg}`;
+    })
+    .join("；");
+}
+
+export const collectorLimitGroupLabels: Record<string, string> = {
+  search: "SERP 采集",
+  detail: "详情页",
+  category: "类目榜单",
+  browser: "浏览器",
+  review: "Review 采集",
+  worker: "Worker 队列",
+  budgets: "时间预算",
+  retention: "保留期清理",
+  thresholds: "洞察阈值"
+};
+
+export const collectorLimitKeyLabels: Record<string, string> = {
+  expectedCards: "期望卡片数",
+  stablePasses: "稳定扫描次数",
+  scrollDelayMs: "滚动间隔(ms)",
+  scrollPasses: "滚动次数",
+  pageDelayMs: "翻页间隔(ms)",
+  timeoutMs: "超时(ms)",
+  retryCount: "重试次数",
+  retryDelayMs: "重试间隔(ms)",
+  concurrency: "并发",
+  maxProducts: "最大产品数",
+  cacheMaxItems: "缓存上限",
+  bestSellerTopN: "榜单详情 TopN",
+  bestSellerPromoTopN: "促销详情 TopN",
+  retryFailureThreshold: "重试失败阈值",
+  retryCooldownHours: "冷却(小时)",
+  waitUntil: "等待事件",
+  settleMs: "稳定等待(ms)",
+  pageSize: "每页条数",
+  extraPages: "额外页",
+  minScrollPasses: "最小滚动次数",
+  reuseEnabled: "复用开关",
+  idleCloseMs: "空闲关闭(ms)",
+  blockHeavyResources: "拦截重资源",
+  blockCategoryResources: "拦截类目资源",
+  waitForNetworkIdle: "等待网络空闲",
+  maxPages: "最大页数",
+  criticalPages: "差评补采页数",
+  topPassPages: "Top 补采页数",
+  topStarPages: "五星补采页数",
+  topStarPositiveShare: "五星补采好评上限(%)",
+  collectionConcurrency: "采集并发",
+  minRequestIntervalMs: "最小请求间隔(ms)",
+  jitterMs: "抖动(ms)",
+  syncTtlHours: "同步 TTL(小时)",
+  blockedCooldownMs: "封锁冷却(ms)",
+  criticalNegativeThreshold: "差评阈值",
+  topPassSampleThreshold: "Top 样本阈值",
+  breakerPauseMs: "熔断暂停(ms)",
+  pollIntervalMs: "轮询间隔(ms)",
+  heartbeatIntervalMs: "心跳间隔(ms)",
+  reaperIntervalMs: "回收间隔(ms)",
+  leaseDurationMs: "租约时长(ms)",
+  jobTimeoutMs: "任务超时(ms)",
+  drainTimeoutMs: "排空超时(ms)",
+  maxRetries: "最大重试",
+  verboseLog: "详细日志",
+  blockPenaltyMs: "封锁惩罚(ms)",
+  listPageMs: "列表页预算(ms)",
+  detailPageMs: "详情页预算(ms)",
+  scrollPassMs: "滚动预算(ms)",
+  logDays: "日志保留(天)",
+  screenshotDays: "截图保留(天)",
+  intervalHours: "清理间隔(小时)",
+  adsPressurePoints: "广告挤压阈值",
+  brandConcentrationPoints: "品牌集中度阈值",
+  opportunityRatingFloor: "机会位评分下限",
+  opportunityMinProducts: "机会位上榜下限",
+  queueStuckMinutes: "队列卡住阈值(分)"
+};
+
+/** Render one effective-collection-limit value for the read-only panel. */
+export function formatCollectorLimitValue(value: number | string | boolean | { width: number; height: number }): string {
+  if (typeof value === "boolean") return value ? "是" : "否";
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "-";
+  if (typeof value === "string") return value;
+  return `${value.width}×${value.height}`;
+}
+
+/** Group label with a readable fallback for a new group name. */
+export function collectorLimitGroupLabel(group: string): string {
+  return collectorLimitGroupLabels[group] ?? group;
+}
+
+/** Key label with a readable fallback for an unmapped key. */
+export function collectorLimitKeyLabel(key: string): string {
+  return collectorLimitKeyLabels[key] ?? key;
+}
+
+/** Per-marketplace throughput totals for the throughput card tooltip. */
+export function throughputMarketplaceDetail(
+  response:
+    | {
+        rows: Array<{ marketplace?: string; jobs: number; failures: number }>;
+        byMarketplace?: Array<{ marketplace: string; jobs: number; failures: number }>;
+      }
+    | null
+    | undefined
+): string | undefined {
+  if (!response) return undefined;
+  const provided = response.byMarketplace;
+  if (provided && provided.length > 1) {
+    return [...provided]
+      .sort((left, right) => right.jobs - left.jobs)
+      .map((entry) => `${entry.marketplace}：${entry.jobs} 次 / 失败 ${entry.failures}`)
+      .join("；");
+  }
+  if (provided && provided.length === 1 && response.rows.length === 0) return undefined;
+  if (response.rows.length === 0) return undefined;
+  const byMarketplace = new Map<string, { jobs: number; failures: number }>();
+  for (const row of response.rows) {
+    const key = row.marketplace && row.marketplace.length > 0 ? row.marketplace : "未知站点";
+    const entry = byMarketplace.get(key) ?? { jobs: 0, failures: 0 };
+    entry.jobs += row.jobs;
+    entry.failures += row.failures;
+    byMarketplace.set(key, entry);
+  }
+  if (byMarketplace.size <= 1) return undefined;
+  return [...byMarketplace.entries()]
+    .sort((left, right) => right[1].jobs - left[1].jobs)
+    .map(([marketplace, entry]) => `${marketplace}：${entry.jobs} 次 / 失败 ${entry.failures}`)
+    .join("；");
 }

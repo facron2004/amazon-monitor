@@ -11,8 +11,8 @@ import {
   bestSellerViewportWidth,
   normalizeMarketplaceHost
 } from "./config.js";
-import { createAmazonContext, marketplaceCurrency } from "./context.js";
-import { hasCollectionBudget, SCROLL_PASS_BUDGET_MS } from "./deadline.js";
+import { closeAmazonContext, createAmazonContext, marketplaceCurrency } from "./context.js";
+import { DETAIL_PAGE_BUDGET_MS, hasCollectionBudget, SCROLL_PASS_BUDGET_MS } from "./deadline.js";
 import { collectBestSellerDetailBatch, type DetailCollectOptions } from "./detail-collector.js";
 import { assertCategoryNotBlocked } from "./page-guards.js";
 import { extractBestSellerCards } from "./parsers/bestseller-card-parser.js";
@@ -76,22 +76,28 @@ export async function extractBestSellerCardsWithScroll(
   return newProducts;
 }
 
-export async function createBestSellerContext(browser: Browser, marketplace: string): Promise<BrowserContext> {
+export async function createBestSellerContext(browser: Browser, marketplace: string, signal?: AbortSignal): Promise<BrowserContext> {
   const context = await createAmazonContext(browser, {
     locale: "en-US",
     acceptLanguage: "en-US,en;q=0.9",
     marketplace,
+    signal,
     viewport: {
       width: bestSellerViewportWidth(),
       height: bestSellerViewportHeight()
     }
   });
-  const currency = marketplaceCurrency(marketplace);
-  if (currency) {
-    const domain = `.${normalizeMarketplaceHost(marketplace).replace(/^www\./, "")}`;
-    await context.addCookies([{ name: "i18n-prefs", value: currency, domain, path: "/" }]);
+  try {
+    const currency = marketplaceCurrency(marketplace);
+    if (currency) {
+      const domain = `.${normalizeMarketplaceHost(marketplace).replace(/^www\./, "")}`;
+      await context.addCookies([{ name: "i18n-prefs", value: currency, domain, path: "/" }]);
+    }
+    return context;
+  } catch (error) {
+    await closeAmazonContext(context);
+    throw error;
   }
-  return context;
 }
 
 export async function recoverMissingCriticalMetricsInFreshContext(
@@ -102,6 +108,9 @@ export async function recoverMissingCriticalMetricsInFreshContext(
   options: DetailCollectOptions = {}
 ): Promise<void> {
   throwIfAborted(options.signal);
+  if (options.detailBreaker?.isTripped || !hasCollectionBudget(options.deadlineAt, DETAIL_PAGE_BUDGET_MS)) {
+    return;
+  }
   const pending = pages.flatMap((page) =>
     page.products
       .filter((product) => shouldRecoverCriticalMetrics(product))
@@ -116,8 +125,10 @@ export async function recoverMissingCriticalMetricsInFreshContext(
   // while avoiding the cost of a second browser launch.
   const browser = sharedBrowser ?? (await launchAmazonBrowser());
   const ownsBrowser = sharedBrowser === undefined;
+  let context: BrowserContext | undefined;
   try {
-    const context = await createBestSellerContext(browser, category.marketplace);
+    if (!hasCollectionBudget(options.deadlineAt, DETAIL_PAGE_BUDGET_MS)) return;
+    context = await createBestSellerContext(browser, category.marketplace, options.signal);
     const recoveredResults = await collectBestSellerDetailBatch(context, category, pending, date, options);
 
     const recoveredByAsin = new Map<string, BestSellerProductInput>();
@@ -129,6 +140,7 @@ export async function recoverMissingCriticalMetricsInFreshContext(
       page.products = page.products.map((product) => recoveredByAsin.get(product.asin) ?? product);
     }
   } finally {
+    await closeAmazonContext(context);
     if (ownsBrowser) {
       await closeBrowser(browser);
     }

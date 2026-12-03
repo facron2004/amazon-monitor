@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildBrandMatrixSnapshots } from "./brand-matrix.js";
+import { buildBrandMatrixSnapshots, classifyBrandQuadrants, findBrandPriceQualityOpportunities, summarizeBrandQuadrants } from "./brand-matrix.js";
 import type { BestsellerRankSnapshot, CategoryMonitor } from "./types.js";
 
 const category: CategoryMonitor = {
@@ -102,5 +102,149 @@ describe("brand matrix price band", () => {
     });
 
     expect(snapshots[0]).toMatchObject({ brand: "Acme", avgPrice: 200, minPrice: 100, maxPrice: 300 });
+  });
+});
+
+describe("brand matrix quality averages", () => {
+  it("averages rating and review count across the brand's ranked listings", () => {
+    const snapshots = buildBrandMatrixSnapshots({
+      category: { id: 1, name: "Ice Makers", marketplace: "amazon.com", crawlTopN: 100 } as never,
+      date: "2026-12-02",
+      today: [
+        { asin: "B0RATE0001", rank: 2, brand: "Acme", rating: 4.2, reviewCount: 1000, productCount: 1 } as never,
+        { asin: "B0RATE0002", rank: 7, brand: "Acme", rating: 4.6, reviewCount: 500, productCount: 1 } as never
+      ],
+      yesterday: []
+    });
+
+    expect(snapshots[0]).toMatchObject({ brand: "Acme", avgRating: 4.4, avgReviewCount: 750 });
+  });
+});
+
+describe("findBrandPriceQualityOpportunities", () => {
+  const brand = (overrides: Record<string, unknown>) => ({
+    categoryId: 1,
+    categoryName: "Ice Makers",
+    marketplace: "amazon.com",
+    snapshotDate: "2026-12-02",
+    brand: "Brand",
+    productCountTop20: 1,
+    productCountTop50: 2,
+    productCountTop100: 5,
+    bestRank: 3,
+    newEntryCount: 0,
+    rankUpCount: 0,
+    rankDownCount: 0,
+    couponCount: 0,
+    dealCount: 0,
+    priceDownCount: 0,
+    fiveStarShareAvg: null,
+    topAsins: [],
+    ...overrides
+  }) as never;
+
+  it("returns well-rated brands below the median price", () => {
+    const opportunities = findBrandPriceQualityOpportunities([
+      brand({ brand: "Premium", avgPrice: 300, avgRating: 4.2, avgReviewCount: 900 }),
+      brand({ brand: "Acme", avgPrice: 100, avgRating: 4.6, avgReviewCount: 700 }),
+      brand({ brand: "Budget", avgPrice: 60, avgRating: 3.8, avgReviewCount: 100 })
+    ]);
+    expect(opportunities.map((item) => item.brand)).toEqual(["Acme"]);
+    expect(opportunities[0]).toMatchObject({ avgPrice: 100, avgRating: 4.6 });
+  });
+
+  it("ignores brands without price/rating evidence or with too few listings", () => {
+    expect(
+      findBrandPriceQualityOpportunities([
+        brand({ brand: "NoPrice", avgRating: 4.6 }),
+        brand({ brand: "NoRating", avgPrice: 50 }),
+        brand({ brand: "Thin", avgPrice: 50, avgRating: 4.6, productCountTop100: 1 })
+      ])
+    ).toEqual([]);
+  });
+});
+
+describe("findBrandPriceQualityOpportunities thresholds", () => {
+  it("honours a custom rating floor and listing minimum", () => {
+    const snapshot = (overrides: Record<string, unknown>) => ({
+      brand: "Brand",
+      avgPrice: 50,
+      avgRating: 4.1,
+      avgReviewCount: 100,
+      productCountTop100: 5,
+      ...overrides
+    }) as never;
+
+    const rows = [snapshot({ brand: "Acme" }), snapshot({ brand: "Other", avgPrice: 500, avgRating: 4.8 })];
+    expect(findBrandPriceQualityOpportunities(rows)).toEqual([]);
+    expect(findBrandPriceQualityOpportunities(rows, { ratingFloor: 4.0 }).map((item) => item.brand)).toEqual(["Acme"]);
+    expect(findBrandPriceQualityOpportunities(rows, { ratingFloor: 4.0, minProducts: 10 })).toEqual([]);
+  });
+});
+
+describe("summarizeBrandQuadrants", () => {
+  const brand = (overrides: Record<string, unknown>) => ({
+    brand: "Brand",
+    avgPrice: 100,
+    avgRating: 4.4,
+    avgReviewCount: 100,
+    productCountTop100: 5,
+    ...overrides
+  }) as never;
+
+  it("counts brands by price/rating quadrant around the medians", () => {
+    const summary = summarizeBrandQuadrants([
+      brand({ brand: "Premium", avgPrice: 300, avgRating: 4.8 }),
+      brand({ brand: "Overpriced", avgPrice: 250, avgRating: 3.9 }),
+      brand({ brand: "Value", avgPrice: 80, avgRating: 4.6 }),
+      brand({ brand: "Cheap", avgPrice: 60, avgRating: 3.7 })
+    ]);
+    expect(summary).toEqual({
+      medianPrice: 165,
+      medianRating: 4.25,
+      priceHighRatingHigh: 1,
+      priceHighRatingLow: 1,
+      priceLowRatingHigh: 1,
+      priceLowRatingLow: 1,
+      total: 4
+    });
+  });
+
+  it("ignores brands without price or rating evidence", () => {
+    expect(summarizeBrandQuadrants([brand({ brand: "NoRating", avgRating: null })])).toEqual({
+      medianPrice: null,
+      medianRating: null,
+      priceHighRatingHigh: 0,
+      priceHighRatingLow: 0,
+      priceLowRatingHigh: 0,
+      priceLowRatingLow: 0,
+      total: 0
+    });
+  });
+});
+
+describe("classifyBrandQuadrants", () => {
+  it("returns brand names and per-quadrant averages", () => {
+    const brand = (overrides: Record<string, unknown>) => ({
+      brand: "Brand",
+      avgPrice: 100,
+      avgRating: 4.4,
+      avgReviewCount: 100,
+      productCountTop100: 5,
+      ...overrides
+    }) as never;
+
+    const result = classifyBrandQuadrants([
+      brand({ brand: "Premium", avgPrice: 300, avgRating: 4.8 }),
+      brand({ brand: "Premium2", avgPrice: 200, avgRating: 4.6 }),
+      brand({ brand: "Cheap", avgPrice: 60, avgRating: 3.7 })
+    ]);
+
+    expect(result.medianPrice).toBe(200);
+    expect(result.highPriceHighRating).toEqual(["Premium"]);
+    expect(result.stats.highPriceHighRating).toEqual({ count: 1, avgPrice: 300, avgRating: 4.8 });
+    expect(result.stats.highPriceHighRating.count).toBe(result.highPriceHighRating.length);
+    expect(result.lowPriceHighRating).toEqual(["Premium2"]);
+    expect(result.lowPriceLowRating).toEqual(["Cheap"]);
   });
 });

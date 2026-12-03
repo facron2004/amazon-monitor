@@ -6,6 +6,60 @@ import { resolveApiProxyTarget } from "./src/utils/viteProxyTarget.js";
 
 const repoEnvDir = fileURLToPath(new URL("../..", import.meta.url));
 
+/**
+ * `unplugin-element-plus` injects `element-plus/es/components/<name>/style/css`
+ * imports while transforming a file, so Vite's dependency scanner never sees
+ * them. Every view that first uses a new Element Plus component therefore
+ * discovers a new dependency at runtime, which makes Vite re-optimise and
+ * reload the whole page — mid tab-switch that reload is what looks like "the
+ * page did not render". Keep this list in sync with the `El*` imports under
+ * `src/` (a missing entry only brings back one re-optimisation, nothing worse).
+ */
+const elementPlusComponents = [
+  "alert",
+  "button",
+  "button-group",
+  "card",
+  "checkbox",
+  "col",
+  "date-picker",
+  "descriptions",
+  "descriptions-item",
+  "dialog",
+  "drawer",
+  "dropdown",
+  "dropdown-item",
+  "dropdown-menu",
+  "empty",
+  "form",
+  "form-item",
+  "input",
+  "input-number",
+  "message",
+  "message-box",
+  "option",
+  "pagination",
+  "popover",
+  "progress",
+  "row",
+  "scrollbar",
+  "segmented",
+  "select",
+  "skeleton",
+  "statistic",
+  "step",
+  "steps",
+  "switch",
+  "table",
+  "table-column",
+  "tab-pane",
+  "tabs",
+  "tag",
+  "timeline",
+  "timeline-item",
+  "tooltip",
+] as const;
+
 function createApiProxy(target: string): ProxyOptions {
   return {
     target,
@@ -26,6 +80,9 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [vue(), ElementPlus()],
+    optimizeDeps: {
+      include: elementPlusComponents.map((name) => `element-plus/es/components/${name}/style/css`),
+    },
     build: {
       chunkSizeWarningLimit: 700
     },

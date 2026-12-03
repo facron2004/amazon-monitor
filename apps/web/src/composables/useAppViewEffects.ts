@@ -1,5 +1,5 @@
 import { onMounted, onUnmounted, watch, type Ref } from "vue";
-import { watchDebounced } from "@vueuse/core";
+import { watchDebounced, useDebounceFn } from "@vueuse/core";
 import type { CompetitorSourceFilter, CompetitorTierFilter } from "../constants/competitors";
 import type { TabKey } from "../constants/tabs";
 import { toErrorMessage } from "../utils/error-message";
@@ -110,7 +110,8 @@ export function useAppViewEffects(options: UseAppViewEffectsOptions) {
     };
     document.addEventListener("visibilitychange", visibilityHandler);
 
-    resizeHandler = options.resizeKeywordChart;
+    // Resizing fires dozens of times per second; each call re-renders the whole ECharts canvas.
+    resizeHandler = useDebounceFn(() => options.resizeKeywordChart(), 120);
     window.addEventListener("resize", resizeHandler);
     window.addEventListener("amazon-monitor-unauthorized", options.handleUnauthorized);
   });

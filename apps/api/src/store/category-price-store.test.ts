@@ -78,6 +78,16 @@ it("writes price lows for the batch by category, marketplace, and inclusive date
         asin: "B0MISS0001", t30LowPrice: null, t60LowPrice: null, t90LowPrice: null, monitoringLowPrice: null
       })
     ]));
+    expect(store.getCategoryReviewPrices(1, date, 1)).toEqual(new Map([[asin, 35], ["B0MISS0001", null]]));
+    expect(store.getCategoryReviewPrices(1, date, 2).size).toBe(0);
+    expect(store.getCategoryReviewPrices(1, "2026-11-01", 1).size).toBe(0);
+
+    // Equal 30-day lows keep the first history row, as the per-ASIN read did.
+    db.prepare("UPDATE amazon_product_price_history SET t30_low_price = ? WHERE asin = ?").run(30, asin);
+    const previousChoice = store.listProductPriceHistory({ categoryId: 1, date, asin, limit: 1 })[0];
+    expect(previousChoice.currentPrice).toBe(140);
+    expect(store.getCategoryReviewPrices(1, date, 1).get(asin)).toBe(previousChoice.currentPrice);
+
     store.replaceProductPriceHistoryForDate(1, date, []);
     expect(store.listProductPriceHistory({ categoryId: 1, date })).toEqual([]);
   } finally {

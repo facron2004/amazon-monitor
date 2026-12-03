@@ -18,6 +18,7 @@ import type {
   BsrQualityQuery,
   CategoryActivityEventsQuery,
   CategoryCollectPayload,
+  CategoryBrandQuadrantResponse,
   CategoryDetail,
   CategoryPriceHistoryQuery,
   DatePayload,
@@ -48,6 +49,16 @@ function buildBsrScopeParams(payload: BsrScopeQuery, limit = 500) {
 }
 
 export const categoryApi = {
+  brandQuadrant: (
+    categoryId: number,
+    date: string,
+    overrides: { minProducts?: number; ratingFloor?: number } = {},
+  ) => {
+    const params = new URLSearchParams({ date });
+    if (overrides.minProducts !== undefined) params.set("minProducts", String(overrides.minProducts));
+    if (overrides.ratingFloor !== undefined) params.set("ratingFloor", String(overrides.ratingFloor));
+    return request<CategoryBrandQuadrantResponse>(`/categories/${categoryId}/brand-quadrant?${params.toString()}`);
+  },
   categories: () => request<CategoryMonitor[]>("/categories"),
   createCategory: (payload: CategoryMonitorInput) =>
     request<CategoryMonitor>("/categories", {

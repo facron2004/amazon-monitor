@@ -140,6 +140,49 @@ describe("review VOC collection pipeline", () => {
     });
   });
 
+  it("stores reviews from the five-star supplement pass", async () => {
+    const product = seedProduct("B0STARPASS1");
+    collector.pagesByAsin[product.asin] = [
+      {
+        pageNo: 1,
+        url: "https://www.amazon.com/product-reviews/" + product.asin + "/",
+        zeroReviewPage: false,
+        reviews: [review({ externalReviewId: "RSTAR1", rating: 2, reviewDate: "2026-05-15" })]
+      },
+      {
+        pageNo: 2,
+        url: "https://www.amazon.com/product-reviews/" + product.asin + "/?filterByStar=critical",
+        zeroReviewPage: false,
+        filterByStar: "critical",
+        reviews: [review({ externalReviewId: "RSTAR2", rating: 1, reviewDate: "2026-05-14" })]
+      },
+      {
+        pageNo: 3,
+        url: "https://www.amazon.com/product-reviews/" + product.asin + "/?sortBy=helpful",
+        zeroReviewPage: false,
+        sortBy: "helpful",
+        reviews: [review({ externalReviewId: "RSTAR3", rating: 3, reviewDate: "2026-05-13" })]
+      },
+      {
+        pageNo: 4,
+        url: "https://www.amazon.com/product-reviews/" + product.asin + "/?filterByStar=five_star",
+        zeroReviewPage: false,
+        filterByStar: "five_star",
+        reviews: [review({ externalReviewId: "RSTAR4", rating: 5, reviewDate: "2026-05-12", title: "Lovely" })]
+      }
+    ];
+
+    const result = await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector });
+
+    expect(result.status).toBe("success");
+    const stored = store.listProductReviews({ productId: product.id });
+    expect(stored.map((item) => item.externalReviewId)).toEqual(
+      expect.arrayContaining(["RSTAR1", "RSTAR2", "RSTAR3", "RSTAR4"])
+    );
+    const log = store.listTaskLogs(10)[0];
+    expect(log.pageCount).toBe(4);
+  });
+
   it("skips the collection entirely while the sync state is fresh within the TTL", async () => {
     const product = seedProduct();
     collector.pagesByAsin[product.asin] = [

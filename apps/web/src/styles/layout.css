@@ -435,8 +435,92 @@ h2 {
   margin: -2px 0 10px;
 }
 
+.brand-quadrant-toggle {
+  justify-self: end;
+  padding: 2px 8px;
+  font-size: var(--text-xs);
+  color: var(--apple-blue-text);
+  background: transparent;
+  border: 1px solid var(--apple-separator);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.brand-quadrant-opportunity {
+  margin: 6px 0 0;
+  font-size: var(--text-xs);
+  color: var(--apple-label-secondary);
+}
+
+.brand-quadrant-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  padding: 8px 0 0;
+}
+
+.brand-quadrant-card {
+  padding: 8px 10px;
+  border: 1px solid var(--apple-separator);
+  border-radius: var(--radius-md);
+  background: var(--apple-canvas-sunken);
+}
+
+.brand-quadrant-card h3 {
+  margin: 0 0 4px;
+  font-size: var(--text-xs);
+  color: var(--apple-label);
+}
+
+.brand-quadrant-card h3 strong {
+  margin-left: 4px;
+  font-size: var(--text-sm);
+}
+
+.brand-quadrant-card.is-success h3 strong { color: var(--apple-green-text); }
+.brand-quadrant-card.is-warning h3 strong { color: var(--apple-orange-text); }
+.brand-quadrant-card.is-info h3 strong { color: var(--apple-blue-text); }
+.brand-quadrant-card.is-danger h3 strong { color: var(--apple-red-text); }
+
+.brand-quadrant-card small {
+  display: block;
+  margin-bottom: 2px;
+  font-size: var(--text-xs);
+  color: var(--apple-label-tertiary);
+}
+
+.brand-quadrant-card p {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--apple-label-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .competitor-controls {
   grid-template-columns: minmax(220px, 1.4fr) 132px 132px 132px 104px 104px;
+}
+
+.competitor-price-presets {
+  display: flex;
+  gap: 4px;
+}
+
+.competitor-price-presets button {
+  padding: 2px 6px;
+  font-size: var(--text-xs);
+  color: var(--apple-blue-text);
+  background: transparent;
+  border: 1px solid var(--apple-separator);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.competitor-price-presets button:disabled {
+  color: var(--apple-label-tertiary);
+  cursor: not-allowed;
 }
 
 .competitor-price-input {

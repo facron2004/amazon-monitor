@@ -1,10 +1,19 @@
 import type { Express, Request, RequestHandler } from "express";
+import {
+  buildBrandMatrixSnapshots,
+  classifyBrandQuadrants,
+  findBrandPriceQualityOpportunities,
+  summarizePricePercentiles,
+  isoDateOffset,
+  summarizeBrandQuadrants
+} from "@amazon-monitor/shared";
 import type { SessionContext } from "@amazon-monitor/shared";
 import type { AmazonBestSellerCollector } from "../category-pipeline.js";
 import { ts } from "../log.js";
 import { isoDate } from "../pipeline.js";
+import { opportunityMinProducts, opportunityRatingFloor } from "../amazon/config.js";
 import type { Store } from "../store.js";
-import { asyncHandler, getDate, optionalBoolean, optionalString } from "./http-utils.js";
+import { asyncHandler, getDate, optionalBoolean, optionalNumber, optionalString } from "./http-utils.js";
 import {
   categoryDiffQuerySchema,
   categoryInputSchema,
@@ -101,7 +110,75 @@ export function registerCategoryRoutes(app: Express, store: Store, options: { ca
       response.status(404).json({ message: "Category not found" });
       return;
     }
-    response.json(detail);
+    response.setHeader("Cache-Control", "private, max-age=15, stale-while-revalidate=30");
+    response.json({
+      ...detail,
+      coverage: { collected: detail.snapshots.length, target: detail.category.crawlTopN },
+      pricePercentiles: summarizePricePercentiles(detail.snapshots.map((snapshot) => snapshot.currentPrice))
+    });
+  }));
+
+  app.get("/api/categories/:id/brand-quadrant", asyncHandler(async (request, response) => {
+    const organizationId = sessionOrganizationId(request);
+    const id = validateIdParam(request.params.id);
+    const date = getDate(request);
+    const detail = store.getCategoryDetail(id, date, organizationId);
+    if (!detail.category) {
+      response.status(404).json({ message: "Category not found" });
+      return;
+    }
+    // Prefer the persisted matrix (new rows carry avgPrice/avgRating). Rows written
+    // by older versions have no price/quality evidence, so fall back to rebuilding
+    // from the day's snapshots instead of reporting an empty quadrant set.
+    const persistedHasEvidence = detail.brandMatrix.some(
+      (row) => typeof row.avgPrice === "number" && typeof row.avgRating === "number"
+    );
+    const brandMatrix = persistedHasEvidence
+      ? detail.brandMatrix
+      : buildBrandMatrixSnapshots({
+          category: detail.category,
+          date,
+          today: detail.snapshots,
+          yesterday: store.listCategorySnapshots({
+            orgId: organizationId,
+            categoryId: id,
+            date: isoDateOffset(date, -1)
+          })
+        });
+    // Query overrides keep the endpoint useful for ad-hoc analysis without a restart.
+    const requestedMinProducts = optionalNumber(request.query.minProducts);
+    const requestedRatingFloor = optionalNumber(request.query.ratingFloor);
+    const minProducts = requestedMinProducts === undefined
+      ? opportunityMinProducts()
+      : Math.min(100, Math.max(1, Math.floor(requestedMinProducts)));
+    const ratingFloor = requestedRatingFloor === undefined
+      ? opportunityRatingFloor()
+      : Math.min(5, Math.max(0, requestedRatingFloor));
+    const quadrants = classifyBrandQuadrants(brandMatrix, { minProducts });
+    const summary = summarizeBrandQuadrants(brandMatrix, { minProducts });
+    const pricePercentiles = summarizePricePercentiles(detail.snapshots.map((snapshot) => snapshot.currentPrice));
+    const opportunities = findBrandPriceQualityOpportunities(brandMatrix, {
+      ratingFloor,
+      minProducts
+    });
+    // The panel refetches when the threshold toggle flips; a short private cache
+    // keeps that interaction cheap without serving another user's data.
+    response.setHeader("Cache-Control", "private, max-age=15, stale-while-revalidate=30");
+    response.json({
+      categoryId: id,
+      date,
+      marketplace: detail.category.marketplace,
+      coverage: {
+        collected: detail.snapshots.length,
+        target: detail.category.crawlTopN
+      },
+      medianPrice: summary.medianPrice,
+      medianRating: summary.medianRating,
+      summary,
+      quadrants,
+      pricePercentiles,
+      opportunities
+    });
   }));
 
   app.get("/api/categories/:id/diff", asyncHandler(async (request, response) => {

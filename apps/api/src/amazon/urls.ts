@@ -31,7 +31,7 @@ export function buildReviewPageUrl(
   marketplace: string,
   asin: string,
   pageNo: number,
-  options: { filterByStar?: "critical"; sortBy?: "helpful" } = {}
+  options: { filterByStar?: "critical" | "five_star"; sortBy?: "helpful" } = {}
 ): string {
   const host = normalizeMarketplaceHost(marketplace);
   const url = new URL(`https://${host}/product-reviews/${asin}/`);

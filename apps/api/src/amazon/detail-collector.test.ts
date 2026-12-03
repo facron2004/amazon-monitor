@@ -625,7 +625,7 @@ describe("detail collector brand enrichment", () => {
 
     const result = await collectPageProductDetailRanks(context, createKeywordMonitor(), [product], 1, "2026-06-15", 1, new Map());
 
-    // No review DOM → the "wait 2s then poll 1.2s" late-metric probe is skipped.
+    // No review DOM → the late-metric probe is skipped.
     expect(page.waitForFunction).not.toHaveBeenCalled();
     expect(result.collectedCount).toBe(1);
     expect(result.products[0]).toMatchObject({ rating: null, reviewCount: null });
@@ -901,6 +901,7 @@ function createMockDetailPage(detailPayload: ReturnType<typeof createDetailPaylo
     evaluate: vi.fn(async (fn: { name?: string }) => (fn?.name === "extractStorePageBrand" ? storeBrand : detailPayload)),
     locator: vi.fn(() => ({
       first: vi.fn().mockReturnThis(),
+      isVisible: vi.fn(async () => true),
       waitFor: vi.fn(async () => undefined),
       innerText: vi.fn(async () => "Amazon product detail page")
     })),

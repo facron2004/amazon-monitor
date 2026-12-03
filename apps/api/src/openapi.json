@@ -3805,6 +3805,21 @@
         }
       }
     },
+    "/categories/{id}/brand-quadrant": {
+      "get": {
+        "summary": "Brand price/quality quadrants, medians and opportunity list",
+        "parameters": [
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } },
+          { "name": "date", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "minProducts", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } },
+          { "name": "ratingFloor", "in": "query", "schema": { "type": "number", "minimum": 0, "maximum": 5 } }
+        ],
+        "responses": {
+          "200": { "description": "Quadrant counts, medians and opportunity brands" },
+          "404": { "description": "Category not found" }
+        }
+      }
+    },
     "/categories/{id}/diff": {
       "get": {
         "summary": "Compare category bestseller snapshots across two dates",
@@ -6009,6 +6024,61 @@
         ],
         "responses": {
           "200": { "description": "deleted row count" }
+        }
+      }
+    },
+    "/collectors/overview": {
+      "get": {
+        "summary": "One-shot collectors overview (queue, throughput, quality, coverage, cache)",
+        "responses": {
+          "200": { "description": "aggregated counters plus generatedAt" }
+        }
+      }
+    },
+    "/collectors/alerts": {
+      "get": {
+        "summary": "Derived operational alerts (queue stuck, failure rate, quality, partial, retention)",
+        "responses": {
+          "200": { "description": "alerts array plus generatedAt" }
+        }
+      }
+    },
+    "/collectors/limits": {
+      "get": {
+        "summary": "Effective collection limits loaded by the process (search/detail/category/browser/review/worker/budgets/retention/thresholds)",
+        "parameters": [
+          {
+            "name": "groups",
+            "in": "query",
+            "description": "Comma-separated subset of groups to return",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Nine groups: search, detail, category, browser, review, worker, budgets, retention, thresholds" }
+        }
+      }
+    },
+    "/collectors/queue-summary": {
+      "get": {
+        "summary": "Queue depth and oldest pending age per task type",
+        "responses": {
+          "200": { "description": "rows plus pending/processing/failed totals" }
+        }
+      }
+    },
+    "/collectors/throughput": {
+      "get": {
+        "summary": "Daily keyword/category collection throughput",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 90, "default": 7 }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Per-day jobs, failures, pages, cards and mean duration" }
         }
       }
     },

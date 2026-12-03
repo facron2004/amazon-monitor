@@ -129,7 +129,6 @@ export async function setDeliveryZipCode(page: Page, marketplace: string, zipCod
   const zipTimeout = Math.min(timeoutMs(), 15000);
   const homeUrl = `https://${normalizeMarketplaceHost(marketplace)}/`;
   await page.goto(homeUrl, { waitUntil: "domcontentloaded", timeout: zipTimeout });
-  await page.waitForLoadState("domcontentloaded").catch(() => undefined);
   await dismissBlockingOverlay(page);
 
   const zipInput = await openDeliveryLocationEditor(page, zipTimeout);
@@ -204,7 +203,6 @@ async function openDeliveryLocationEditor(page: Page, zipTimeout: number): Promi
     }
 
     await trigger.click({ timeout: zipInteractionTimeoutMs() }).catch(() => undefined);
-    await page.waitForTimeout(800);
 
     const zipInput = await waitForZipInput(page, 2500);
     if (zipInput) {
@@ -217,7 +215,6 @@ async function openDeliveryLocationEditor(page: Page, zipTimeout: number): Promi
     }
 
     await selectLocationButton.click({ timeout: zipInteractionTimeoutMs() }).catch(() => undefined);
-    await page.waitForTimeout(800);
 
     const revealedZipInput = await waitForZipInput(page, zipTimeout);
     if (revealedZipInput) {

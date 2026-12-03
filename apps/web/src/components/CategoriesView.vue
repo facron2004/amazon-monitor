@@ -11,6 +11,7 @@ import CategoryBoardPanel from "./CategoryBoardPanel.vue";
 import CategoryDailyBriefingDrawer from "./CategoryDailyBriefingDrawer.vue";
 import CategoryHeader from "./categories/CategoryHeader.vue";
 import CategoryDiffPanel from "./categories/CategoryDiffPanel.vue";
+import BrandQuadrantPanel from "./categories/BrandQuadrantPanel.vue";
 import CategoryInsightStrip from "./categories/CategoryInsightStrip.vue";
 import CategoryKpiCards from "./categories/CategoryKpiCards.vue";
 import CategoryLanePanel from "./categories/CategoryLanePanel.vue";
@@ -200,6 +201,8 @@ function handleLaneSelect(eventKey: string): void {
     <ProductResearchAgentPanel :date="props.date" />
 
     <CategoryDiffPanel @select-asin="handleSelectAsin" />
+
+    <BrandQuadrantPanel v-if="selectedCategoryId" :category-id="selectedCategoryId" :date="date" />
 
     <CategoryBoardPanel @select-asin="handleSelectAsin" />
 

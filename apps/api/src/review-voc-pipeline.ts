@@ -188,6 +188,9 @@ export async function runReviewVocCollectionForProduct(
   const helpfulPages = pages.filter((page) => page.sortBy === "helpful");
   const helpfulPageCount = helpfulPages.length;
   const helpfulReviewCount = helpfulPages.reduce((sum, page) => sum + page.reviews.length, 0);
+  const topStarPages = pages.filter((page) => page.filterByStar === "five_star");
+  const topStarPageCount = topStarPages.length;
+  const topStarReviewCount = topStarPages.reduce((sum, page) => sum + page.reviews.length, 0);
     ensureActive();
 
     // The critical pass may repeat reviews already present in the recent list.
@@ -242,6 +245,7 @@ export async function runReviewVocCollectionForProduct(
     const summaryParts = [`${usableReviews.length} review(s) stored`];
   if (criticalPageCount > 0) summaryParts.push(`critical pass: ${criticalPageCount} page(s), ${criticalReviewCount} review(s)`);
   if (helpfulPageCount > 0) summaryParts.push(`helpful pass: ${helpfulPageCount} page(s), ${helpfulReviewCount} review(s)`);
+  if (topStarPageCount > 0) summaryParts.push(`star pass: ${topStarPageCount} page(s), ${topStarReviewCount} review(s)`);
     if (zeroReviewPage) summaryParts.push("product has no reviews");
     if (skippedDateCount > 0) summaryParts.push(`${skippedDateCount} skipped (unparseable date)`);
     if (syncStatus === "partial") summaryParts.push("no storable reviews extracted");

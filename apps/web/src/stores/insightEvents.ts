@@ -514,25 +514,33 @@ export function filterAndSortEvents(events: InsightEvent[], watchStates: AsinWat
   const assignee = filters.unassignedOnly ? "" : filters.assignee.trim();
   const brand = filters.brand.trim();
   const asin = filters.asin.trim();
-  return events
-    .filter((event) => !filters.status || event.status === filters.status)
-    .filter((event) => !filters.level || event.eventLevel === filters.level)
-    .filter((event) => !filters.eventType || event.eventType === filters.eventType)
-    .filter((event) => !filters.reviewResult || event.reviewResult === filters.reviewResult)
-    .filter((event) => !brand || event.brand === brand)
-    .filter((event) => !asin || event.asin === asin)
-    .filter((event) => !filters.unassignedOnly || event.assignee === null)
-    .filter((event) => !assignee || event.assignee === assignee)
-    .filter((event) => !filters.attributionTag || event.attributionTags.includes(filters.attributionTag))
-    .filter((event) => !filters.evidenceMovement || isActionEvidenceMovementMatch(event, filters.evidenceMovement))
-    .filter((event) => !filters.reviewCadence || isReviewCadenceBucketMatch(event, filters.reviewCadence, filters.date))
-    .filter((event) => !filters.actionStage || isActionStageMatch(event, filters.actionStage, filters.date))
-    .filter((event) => !filters.scoreDriver || isActionScoreDriverMatch(event, filters.scoreDriver))
-    .filter((event) => !filters.strategyTag || inferInsightEventStrategyTags(event).includes(filters.strategyTag))
-    .filter((event) => !filters.coreOnly || event.evidence.isCoreCompetitor === true || (event.asin !== null && coreAsins.has(event.asin)))
-    .filter((event) => !filters.newBreakoutOnly || event.eventType === "NEW_PRODUCT_BREAKOUT")
-    .filter((event) => filters.reviewCadence ? true : !filters.reviewDueOnly || isReviewDue(event, filters.date))
-    .sort(eventComparator(filters.sortBy));
+  const { status, level, eventType, reviewResult, unassignedOnly, attributionTag, evidenceMovement, reviewCadence, actionStage, scoreDriver, strategyTag, coreOnly, newBreakoutOnly, reviewDueOnly, date } = filters;
+  // Single pass instead of 17 chained .filter() calls (each allocated a temp array).
+  const keep = (event: InsightEvent): boolean => {
+    if (status && event.status !== status) return false;
+    if (level && event.eventLevel !== level) return false;
+    if (eventType && event.eventType !== eventType) return false;
+    if (reviewResult && event.reviewResult !== reviewResult) return false;
+    if (brand && event.brand !== brand) return false;
+    if (asin && event.asin !== asin) return false;
+    if (unassignedOnly && event.assignee !== null) return false;
+    if (assignee && event.assignee !== assignee) return false;
+    if (attributionTag && !event.attributionTags.includes(attributionTag)) return false;
+    if (evidenceMovement && !isActionEvidenceMovementMatch(event, evidenceMovement)) return false;
+    if (reviewCadence) return isReviewCadenceBucketMatch(event, reviewCadence, date);
+    if (actionStage && !isActionStageMatch(event, actionStage, date)) return false;
+    if (scoreDriver && !isActionScoreDriverMatch(event, scoreDriver)) return false;
+    if (strategyTag && !inferInsightEventStrategyTags(event).includes(strategyTag)) return false;
+    if (coreOnly && !(event.evidence.isCoreCompetitor === true || (event.asin !== null && coreAsins.has(event.asin)))) return false;
+    if (newBreakoutOnly && event.eventType !== "NEW_PRODUCT_BREAKOUT") return false;
+    if (reviewDueOnly && !isReviewDue(event, date)) return false;
+    return true;
+  };
+  const matched: InsightEvent[] = [];
+  for (const event of events) {
+    if (keep(event)) matched.push(event);
+  }
+  return matched.sort(eventComparator(filters.sortBy));
 }
 
 function shouldFetchReviewDueEvents(filters: InsightEventFilters): boolean {

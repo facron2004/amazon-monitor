@@ -16,16 +16,96 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-03
+
+### Added
+
+- **采集吞吐统计接口**：新增 `GET /api/collectors/throughput?days=7`（组织隔离、OpenAPI 已登记）——按天/任务类型聚合关键词与类目采集的任务数、失败数、翻页数、卡片数与平均耗时（`AVG(julianday(end)-julianday(start))`，仅统计已结束任务）；采集吞吐与失败可以直接按天对比，为容量评估与调度调整提供依据。路由用例覆盖两类任务聚合与平均耗时。
+- **队列深度与等待时长**：新增 `GET /api/collectors/queue-summary`（组织隔离、OpenAPI 已登记）——按任务类型返回 pending / processing / failed 数量与最老 pending 任务的等待分钟数，并给出三类合计；调度是否堆积、卡了多久一眼可见，用于调并发/排查卡死任务。路由用例覆盖状态分组、等待时长与合计。
+- **采集中心展示队列等待与吞吐**：健康面板新增「队列等待」（pending+processing 数量、最久等待分钟数，失败/超 30 分钟/积压 >20 时警示）与「近 7 天吞吐」（任务总数、失败数与失败率）两张卡片，数据分别来自本轮新增的 `queue-summary` 与 `throughput` 接口；采集是否堵住、每天干了多少活直接在面板顶部可见。
+- **队列/吞吐卡片下钻提示**：两张卡片悬停即可看到明细——队列按任务类型列出 pending/processing/failed 与各自最久等待分钟数，吞吐按天列出任务数/失败数与平均耗时（最新 5 天）；不用额外请求，数据已在响应里。
+- **有效采集参数自查接口**：新增 `GET /api/collectors/limits`（OpenAPI 已登记）——返回进程实际生效的关键参数：SERP 超时/重试/翻页节流、详情并发/缓存上限/补采阈值、浏览器复用与资源拦截、Review 页数/节奏/冷却、保留期清理窗口、广告挤压与品牌集中度阈值。`.env` 里改了参数却不确定有没有生效时，一次请求即可核对（与并行落地的 `.env` 白名单修复互补）。
+- **品牌口碑均值（数据扩展）**：品牌矩阵新增 `avgRating` / `avgReviewCount`（该品牌上榜商品的平均星级与平均评论数，仅统计有观测值的商品），类目日报品牌行追加 `rating 4.4`；品牌抽屉新增「口碑」指标（如 `4.4★（750 评）`）。与价格带一起构成「卖在什么价位、口碑什么水平」的定位维度。
+- **类目日报新增「价格/口碑机会位」**：共享新增 `findBrandPriceQualityOpportunities`——筛出价格低于类目中位价、评分 ≥4.4、Top100 上榜 ≥3 的品牌并按评分排序，日报第九节列出这些品牌（含均价/评分/评论数）；含义是「口碑不差且没卖贵」的定位空档，适合评估是否要挤进这个价位。无满足条件时给出明确提示（需价格与评分均有观测）。
+- **机会位门槛可配置**：新增 `AMAZON_OPPORTUNITY_RATING_FLOOR`（评分下限，默认 4.4，0-5）与 `AMAZON_OPPORTUNITY_MIN_PRODUCTS`（Top100 上榜数下限，默认 3，1-100），类目日报第九节按配置筛选；`.env.example` 与 env 白名单同步，配置用例覆盖默认值/非法值回落/区间收敛（并修掉了空环境变量会被当成 0 分下限的 bug）。
+- **采集参数自查更完整**：`/api/collectors/limits` 补充 `detail.waitUntil/settleMs`、`browser.waitForNetworkIdle`、`review.criticalNegativeThreshold/topPassSampleThreshold`，覆盖详情页等待策略与差评补采阈值；用例锁定新增字段的类型与取值集合。
+- **采集参数快照补全**：`/api/collectors/limits` 的 `search` 组加入稳定扫描/滚动间隔，新增 `category` 组（每页条数、额外页、滚动/稳定扫描次数、滚动间隔、视口尺寸），采集参数一次返回完整快照；用例扩展断言分组取值。
+- **默认值与模板一致性回归**：新增用例把「机会位门槛、保留期窗口、广告挤压/品牌集中度阈值、Review 页数」的源码兜底值与 `.env.example` 文档值逐项比对，两侧任意漂移都会失败——避免再次出现「模板写 5000、源码兜底 1000」这类只在特定部署才暴露的差异。
+- **采集参数只读面板**：健康面板底部新增「查看采集参数（生效值）」折叠区，按 SERP/详情页/类目榜单/浏览器/Review/保留期/阈值 分组展示 `/api/collectors/limits` 返回的生效参数（含视口 `1440×900`、布尔「是/否」的中文格式化）；改完 `.env` 重启后可直接在界面上核对，不必再翻文档或调用接口。
+- **吞吐按站点拆分**：`/api/collectors/throughput` 的行新增 `marketplace` 维度（SQL 按 日期×任务类型×站点 分组），多站点部署下可以分辨"哪个站点的采集在变慢/失败"；卡片汇总逻辑不变，站点明细已在响应里备用。
+- **吞吐卡片站点明细**：站点大于 1 时，吞吐卡片悬停除按天明细外还会追加「站点：次数 / 失败数」拆分（单站点保持简洁、不额外显示）；配合上一轮的 `marketplace` 维度，多站点问题可直接在面板定位。
+- **运维手册补充采集观测接口**：新增「采集运行观测接口」小节，把 limits / throughput / queue-summary / keyword-coverage / bsr-quality-* / detail-cache / browser-pool / failure-summary 九个只读接口与面板位置一一对应，排障时不必翻源码找端点。
+- **时间预算进入参数快照**：`/api/collectors/limits` 新增 `budgets` 组（列表页 30s / 详情页 6s / 滚动 2s 的单步预算常量），面板「采集参数」同步展示；这些预算决定"一次任务最多停在哪些步骤"，与超时/并发一起看才能判断 partial 的真实原因。
+- **品牌口碑/价格四象限（数据扩展）**：共享新增 `summarizeBrandQuadrants`——以「有价格+评分的品牌」中位数为界，统计高价高口碑/高价低口碑/低价高口碑/低价低口碑四类品牌数量；类目日报第九节在机会位清单前先给象限分布，用一眼看清类目是「溢价+好口碑内卷」还是「低价低口碑长尾」。
+- **类目日报新增「价格分布」（数据扩展）**：共享新增 `summarizePriceBands`——把当日上榜商品价格按 `$0-50 / $50-100 / $100-200 / $200-500 / $500+` 分桶计数（无价格观测的忽略、空桶不显示、支持自定义边界）；日报第十节输出一行分布，例如 `$0-50 12 件 · $50-100 18 件 · ...`，与机会位/四象限配合判断类目价格结构。
+- **类目日报新小节回归测试**：为第九节（四象限 + 机会位清单）与第十节（价格分布）补集成级用例——既断言「四象限各 1 + Acme 命中机会位 + `$0-50 1 件 · $100-200 1 件`」这类正常输出，也断言无价格/无评分时给出「暂无…」提示而不是编造数字。
+- **关键词日报小节回归测试**：新增用例断言第五节价格带（样本数/最低/最高/均价）、第六节竞争强度（`4/16（25%），较前 7 天 20%（+5pt）`、徽章/优惠券计数）、第七节采集异常；同时断言无 SERP 数据时输出「无 SERP 快照」而不是空竞争行。
+- **类目视图新增「品牌口碑/价格四象限」面板**：用当前类目品牌矩阵把品牌按「中位价 × 中位评分」分到高价高口碑/高价低口碑/低价高口碑/低价低口碑四格，每格显示数量与前 6 个品牌名（颜色区分良性/风险），头部给出中位价与中位评分；仅当存在价格+评分证据时显示，避免空面板。逻辑为纯函数 `classifyBrandPriceQuality`（+2 用例）。
+- **四象限面板补「机会位」行**：在四象限下方直接给出「价格 ≤ 中位价且评分 ≥ 4.4」的品牌（按评分降序，最多 6 个），无满足时说明门槛；`classifyBrandPriceQuality` 结果新增 `opportunities` 字段并由用例覆盖。
+- **Review 采集节奏参数补齐**：`/api/collectors/limits` 的 `review` 组新增超时、重试次数/间隔、翻页间隔、熔断暂停、封锁惩罚五项（此前只有页数/并发/冷却），配合面板「采集参数」可直接核对风控节奏是否按预期生效。
+- **队列等待纳入健康评分**：最久 pending 等待 ≥60 分钟时扣 5 分并给出「检查队列等待」建议（确认 Worker 在线、任务是否卡在浏览器启动/页面等待）；与失败率、冷却页等并列，任务堵住会直接拉低健康分而不是只显示在卡片里。
+- **品牌四象限查询接口**：新增 `GET /api/categories/:id/brand-quadrant?date=YYYY-MM-DD`（OpenAPI 已登记，路由基线 291/296）——返回中位价/中位评分、四象限计数与机会位品牌列表；为保证新维度可用，接口按当日快照**实时重算**品牌矩阵（旧版本落库的品牌矩阵行不含价格/评分字段），与日报/视图口径一致。
+- **四象限面板改走查询接口**：面板不再读库里缺新字段的品牌矩阵（旧行没有 avgPrice/avgRating，实际会显示空面板），改为调用 `brand-quadrant` 接口（接口侧按快照实时重算）；接口响应增加 `quadrants` 品牌名列表供卡片渲染，Web 侧删除与新接口重复的本地分类工具，避免两套口径。
+- **四象限接口边界与文档**：补充「无价格/评分证据时返回全 0 与空列表」的用例（防止把 0 值商品误算成低价品牌），并在运维手册「采集运行观测接口」表中登记该接口。
+- **四象限接口支持临时覆盖阈值**：`brand-quadrant` 新增 `minProducts`（1-100）与 `ratingFloor`（0-5）查询参数，可在不改 `.env`、不重启的前提下按不同门槛做临时分析（默认仍取环境配置）；用例覆盖默认门槛与覆盖门槛下同一份数据的差异结果。
+- **四象限面板可切换门槛**：面板右上角按钮在「默认（≥3 上榜 · 评分≥4.4）」与「放宽（≥1 上榜 · 评分≥4.0）」间切换，切换即重新请求（携带 `minProducts/ratingFloor`），便于判断"是否因为门槛太严才没有机会位"。
+- **四象限每格显示均价/评分**：`classifyBrandQuadrants` 增加 `stats`（每格数量、均价、平均评分），接口原样返回、面板在品牌名前显示「均价 $X · 4.6★」；四格从"有多少品牌"变成"这些品牌卖多少钱、口碑如何"。
+- **日报四象限行带均价/评分**：类目日报第九节从「各格品牌数」升级为「N 个（均价 $X · R★）」，使用与界面相同的 `stats` 聚合，报表与看板口径一致。
+- **机会位行显示价位与评分**：四象限面板的机会位从纯品牌名改为「品牌（均价 · 评分）」，例如 `Acme（$80.00 · 4.6★）`，判断是否值得跟进时不用再点进详情。
+- **参数自查覆盖 Worker 队列**：新增 `worker-settings.ts` 统一 Worker 队列参数（并发/轮询/心跳/回收/租约/任务超时/排空/重试/日志），Worker 与 `/api/collectors/limits` 共用同一份计算；面板「采集参数」新增「Worker 队列」分组，队列相关参数不再只能翻 env 文件确认。
+- **Worker 队列参数写入模板并做默认值回归**：`.env.example` 新增 Worker 队列小节（轮询/并发/任务超时/心跳/回收/租约/排空/重试/详细日志），env 白名单同步放行；新增用例逐项比对 `workerSettings()` 默认值与模板值，两侧漂移即失败。
+- **四象限接口加短缓存**：响应带 `Cache-Control: private, max-age=15, stale-while-revalidate=30`，面板切换门槛的来回操作走浏览器缓存，减少重复查询与 SQL 重算。
+- **参数自查接口形状锁定**：用例改为断言九大分组（search/detail/category/browser/review/worker/budgets/retention/thresholds）必须同时存在，避免后续重构无意删组；OpenAPI 描述同步为九组清单。
+- **价格分位进四象限接口**：`brand-quadrant` 新增 `pricePercentiles`（P25/P50/P75，线性插值、忽略无价格商品），面板头部显示「价格分位 P25 · P50 · P75」；配合四象限可判断类目价格重心与自身定价位置。共享 `summarizePricePercentiles` +2 用例。
+- **日报价格分布补分位行**：类目日报第十节在分桶之后追加「价格分位：P25 · P50 · P75」，与接口/面板同一套插值算法；无价格观测时给明确提示。
+- **竞品价格带一键预设**：竞品池价格筛选旁新增「低价 / 中间价位 / 高价」按钮，按当前池内已观测价格的 P25/P75 自动设置上下限（无价格观测时按钮禁用）；筛选中间价位只需一次点击，不用手算阈值。
+- **队列摘要补最老任务时间戳**：`queue-summary` 每行新增 `oldestPendingAt`（ISO），面板悬停从「最久等待 12 分钟」细化为「最久等待 12 分钟（自 2026-12-02T23:41:00Z）」，排障时能直接定位是哪一刻卡住的任务。
+- **吞吐/队列接口加短缓存**：`throughput` 与 `queue-summary` 分别带 `private, max-age=20` / `max-age=5` 的缓存头，面板刷新与多标签页场景下减少重复聚合查询；用例断言缓存头存在。
+- **四象限接口返回样本覆盖**：新增 `coverage: {collected, target}`（当日上榜数 / crawlTopN），面板头部显示「样本 42/100」——四象限结论建立在部分样本上时，先看到覆盖度再解读，避免小样本误导。
+- **品牌矩阵价格/口碑落库**：`amazon_brand_matrix_snapshot` 新增 `avg_price/avg_rating/avg_review_count`（新建库随 CREATE TABLE 建好，旧库由 `ensureBrandMatrixQualityColumns` 幂等 ALTER 升级），写入与读取映射同步；此前这两个维度只在内存报表里存在、查历史会丢，现在 `listBrandMatrix` 可直接返回。用例覆盖落库回读与旧表升级。
+- **四象限接口优先读落库矩阵**：落库行带价格/口碑时直接使用持久化矩阵，历史缺字段的行才回退到按快照重算；正常查询不再每次触发全量重建，且历史数据仍可读。
+- **类目详情透出价格/口碑字段**：落库字段接通后，`GET /api/categories/:id/detail` 的 `brandMatrix` 行直接带 `avgPrice/avgRating/avgReviewCount`；新增用例锁定该契约，前端/桌面端不必再单独算。
+- **吞吐接口补站点合计**：`throughput` 响应新增 `byMarketplace`（按站点的任务数与失败数合计，按任务数降序），消费端不必自己从明细归并；用例断言合计值。
+- **机会位阈值进入参数自查**：`/limits` 的 `thresholds` 组新增 `opportunityRatingFloor` / `opportunityMinProducts`，面板「洞察阈值」分组显示「机会位评分下限 / 机会位上榜下限」；机会位门槛与广告/集中度阈值可在同一处核对。
+- **参数自查接口支持按组返回**：`/limits?groups=worker,thresholds` 只返回所需分组（未知组返回空对象），桌面端/Agent 拉取参数时不必传全量九组；OpenAPI 已登记该参数，用例覆盖子集与未知组。
+- **吞吐卡片优先用服务端站点合计**：面板悬停改用接口新返回的 `byMarketplace`（缺省时回退到按明细归并），前后端口径一致、前端少做一次聚合。
+- **采集中心自动刷新**：健康面板底部新增「自动刷新（60s）」开关，开启后每 60 秒静默刷新队列/吞吐/质量等指标，选择记入 localStorage、离开面板即停止；排障时不用反复手点刷新。
+- **类目详情补覆盖与分位**：`GET /api/categories/:id/detail` 响应新增 `coverage`（当日上榜数/crawlTopN）与 `pricePercentiles`（P25/P50/P75），前端打开类目即可判断样本可信度与价格重心，少一次请求。
+- **前端类目详情类型对齐**：`CategoryDetail` 增加可选的 `coverage` / `pricePercentiles`，与接口返回一致，后续类目视图可直接消费而不必二次请求或断言类型。
+- **采集运行告警接口**：新增 `GET /api/collectors/alerts`（OpenAPI 已登记，路由基线 292/297）——基于既有指标派生可执行告警：队列最久等待 ≥60 分钟、近 7 天失败率 ≥30%（≥5 任务）、类目 ok 率 <80%、关键词 partial 率 ≥25%（≥3 任务）、自动清理关闭（info）；warning 排在前，返回 `generatedAt`。用例覆盖空态与「队列卡住 + partial 偏高」场景。
+- **采集中心告警横幅**：健康面板顶部按告警接口显示最多 3 条派生告警（warning 橙、info 蓝），标题+说明一行呈现；与自动刷新开关联动，队列卡住/失败率抬头/质量下滑无需逐卡检查即可看到。
+- **告警用例全覆盖**：补充 `failure_rate`、`bsr_quality`、`retention_disabled` 三类告警的构造用例（含 `AMAZON_RETENTION_INTERVAL_HOURS=0` 场景），五类告警均有触发路径验证；过程中修正了同一类目重复写质量行会被「ok 优先」合并、导致 ok 率不下降的问题（改用独立类目）。
+- **新增详情缓存低命中告警**：告警接口新增 `detail_cache_low`（读取 ≥10 次且命中率 <20% 时 info 级），提示检查缓存键（日期/配送范围）是否频繁变化；用例通过重置计数并记录 12 次加载验证触发。
+- **告警接口加短缓存并登记文档**：`/alerts` 带 `private, max-age=10` 缓存头（自动刷新 60s 场景下降低重复计算），运维手册「采集运行观测接口」表新增该接口；用例断言缓存头。
+- **队列卡住阈值可配置**：新增 `AMAZON_QUEUE_STUCK_MINUTES`（默认 60，1-1440），告警接口与 `/limits` 的 `thresholds.queueStuckMinutes` 共用；`.env.example` 与 env 白名单同步，默认值回归断言模板一致。
+- **队列阈值端到端用例**：告警用例追加「`AMAZON_QUEUE_STUCK_MINUTES=180` 时 2 小时等待不再触发 `queue_stuck`」的验证，确认阈值不只是文档里存在、而是真正作用到判定逻辑。
+- **队列摘要补 Store 级用例**：直接对 SQLite 验证 `getQueueSummary` 的分组与最老等待计算（90 分钟前入队 → `oldestPendingMinutes ≥89` 且带 ISO 时间戳；仅 failed 的类型不报等待），避免只在路由层覆盖。
+- **吞吐站点拆分用例**：新增多站点（amazon.com / amazon.de）数据，断言 `byMarketplace` 合计与逐行 `marketplace` 字段，锁住站点维度从 SQL 到响应的完整链路。
+- **运维手册补告警判定规则**：新增「采集告警判定规则」表，列出六类告警的触发条件、级别与可调项（`AMAZON_QUEUE_STUCK_MINUTES` 等），并说明 warning 优先与面板最多展示 3 条的行为。
+- **类目详情加短缓存**：`/api/categories/:id/detail` 响应带 `private, max-age=15`，与四象限/吞吐等接口一致的私有短缓存策略，切换类目或刷新时减少重复快照查询。
+- **采集总览接口**：新增 `GET /api/collectors/overview`（OpenAPI 已登记，路由基线 293/298）——一次返回队列状态、近 7 天吞吐/失败率、类目质量 ok 率、关键词 partial 率与详情缓存命中率，桌面端/Agent 或面板首屏可用一次请求替代多次聚合；带 `private, max-age=10` 缓存。用例覆盖空态与带数据状态。
+- **总览接口接入前端客户端与文档**：`collectApi.overview()` 提供类型化调用，运维手册观测接口表登记；后续面板/桌面端可直接复用该聚合。
+- **五星评论补采（数据扩展，默认关闭）**：Review 采集新增第三类补采通道——当近期样本好评（4-5 星）占比低于 `AMAZON_REVIEW_TOP_STAR_POSITIVE_SHARE`（默认 60%）且样本 ≥5 时，按 `filterByStar=five_star` 追加最多 `AMAZON_REVIEW_TOP_STAR_PAGES` 页（默认 0 关闭），用于近期差评集中时平衡 VOC 样本；封锁仍中止整轮，普通失败只丢补采。策略抽为 `shouldCollectTopStarPass`（+4 用例），两个旋钮进入 `/limits` 与 `.env.example` 白名单并做默认值回归。
+- **手册补充 Review 补采通道说明**：汇总差评补采 / Top 补采 / 五星补采的触发条件与配置项，并提示开启五星补采需与请求间隔、熔断冷却一起评估。
+- **五星补采参数契约测试**：参数自查用例断言 `review.topStarPages`（≥0）与 `review.topStarPositiveShare`（1–100）存在且合法，防止后续重构把新旋钮从 `/limits` 遗漏。
+- **五星补采运行可见性**：Review 采集日志摘要新增 `star pass: N page(s), M review(s)`，与 critical/helpful 补采同列；开启五星补采后可从任务日志确认是否触发、拉了多少页（持久化计数待 schema 放开后补）。
+- **五星补采管线集成用例**：用 Stub collector 返回「近期 + 差评 + Top + 五星」四页数据，断言四页评论全部入库（含 `five_star` 页的 5 星评论）且任务日志 `pageCount=4`，覆盖管线对新增补采页的去重与写入路径。
+- **执行日志加时间范围索引（性能）**：`amazon_collect_task_log` 新增 `(org_id, start_time)` 与 `(task_type, start_time)` 两个索引（`CREATE INDEX IF NOT EXISTS` 对旧库自动生效），覆盖吞吐/失败分布/覆盖统计的「按组织+时间窗」「按任务类型+时间窗」查询；随日志量增长仍能走索引而非全表扫描，并加用例锁定索引存在。
+- **启动时刷新查询计划统计（性能）**：`openAppStoreHandle` 在打开文件库后执行 `PRAGMA optimize`（新库为 no-op，老库按需刷新索引统计），长期运行后新增索引与数据分布变化能更及时被 SQLite 规划器利用；加文件库打开用例确保不影响正常读写。
+
+### Changed
+
+- **文档同步到 1.22.0**：README 全面更新（22 个主视图、9 站点、采集质量与健康、近期版本亮点）并新增英文版 `README.en.md`；`AGENTS.md` / `CLAUDE.md` 的 workspace 列表、测试规模（299 个文件 / 1913 用例）与类目质量口径按实测刷新。
+
 ### Fixed
+
+- **切换标签后内容区空白（高频）**：视图是 `defineAsyncComponent` 懒加载块，块还没就绪时内容区什么都不渲染；而"正在加载"骨架只看 API 是否返回，数据一到骨架就撤掉，剩下的时间就是纯空白。实测（探针页，同一 900ms 模块）旧封装内容区空白 **939ms**、新封装 **5ms**；开发服务器冷编译单个视图本身还要 100–650ms，加上依赖图常超过 1 秒，所以表现为"有时切过去什么都没出来"。现在分四层兜住：① `defineAppView` 给每个视图配 `loadingComponent` 骨架屏（`AppViewSkeleton.vue`），块未就绪时内容区始终有骨架；② `loadCurrentView` 并行执行 `preloadAppView()`，把当前标签的 chunk 与数据一起拉，骨架一直盖到块可用；③ 重试策略改为**每视图独立**（此前 22 个视图共用一个 `asyncViewRetry` ref，B 视图失败后点重试会重试到 A 视图的块上）；④ chunk 导入失败（`Failed to fetch dynamically imported module` / `Importing a module script failed` 等）自动整页重载一次，闸门按视图写进 sessionStorage 限 60 秒，防止坏块导致重载循环；非导入类错误仍走面板内重试。`main.ts` 另外挂上 `app.config.errorHandler`，渲染/挂载异常不再只剩控制台日志和空白面板（会弹错误提示）。
+- **标签切换触发 Vite 依赖重优化整页重载**：`unplugin-element-plus` 在 transform 阶段注入 `element-plus/es/components/<x>/style/css`，Vite 的依赖扫描看不到这些入口，于是每个标签第一次用到新组件时都会触发一次"new dependencies optimized → reloading"，正好落在切换标签的瞬间（日志里 20 分钟出现 3 次）。`apps/web/vite.config.ts` 用 `optimizeDeps.include` 预打包应用实际用到的 42 个 Element Plus 组件样式，开发期模块图保持稳定。
 
 - **`.env` 白名单补齐**：`loadEnv()` 此前只放行 87 个键，`.env.example` 里 34 个已文档化的配置（`AGENT_*`、`OPENAI_API_KEY`、`INSIGHT_REPORT_LLM_*`、`REVIEW_EMBEDDING_*`、`AMAZON_SEARCH_*`、`AMAZON_MARKETPLACE_FIDELITY`、`AMAZON_COMPETITOR_VOC_MAX_TARGETS` 与评论采集节奏参数等）写在 `.env` 里会被静默忽略；白名单已与模板对齐（89 个键全部生效），并新增「模板里的键必须全部在名单内」回归用例防止再次漂移。
 - **评论采集参数名与默认值对齐**：模板里的 `AMAZON_REVIEW_CONCURRENCY` 代码从未读取（实际读 `AMAZON_REVIEW_COLLECTION_CONCURRENCY`），已改名；`AMAZON_REVIEW_SYNC_TTL_HOURS`（24→12）、`AMAZON_REVIEW_MAX_PAGES`（3→1）、`AMAZON_REVIEW_BREAKER_PAUSE_MS`（10→30 分钟）、`AMAZON_REVIEW_BLOCKED_COOLDOWN_MS`（30→15 分钟）与源码默认值不一致，模板按源码校正。
 - **详情缓存兜底值**：`AMAZON_COLLECT_DETAIL_CACHE_ITEMS` 源码兜底 1000、`.env.example` 用 5000，导致无 `.env` 的运行（桌面端、CI）缓存更小；兜底值改为 5000，并新增与模板同步的用例。
 - **API 测试套件偶发超时**：`apps/api` 之前没有 vitest 配置，沿用 5 秒默认超时；整套并行跑时（SQLite + supertest + scrypt 口令哈希）个别用例耗时超过 5 秒随机失败，超时用例还会把 `process.env` 留在脏状态，使同文件后续用例以无关的 401 失败。新增 `apps/api/vitest.config.ts`，把 `testTimeout` / `hookTimeout` 提到 15 秒；连跑两轮全量 299 个文件 / 1913 个用例稳定通过。
-
-### Changed
-
-- **文档同步到 1.22.0**：README 全面更新（22 个主视图、9 站点、采集质量与健康、近期版本亮点）并新增英文版 `README.en.md`；`AGENTS.md` / `CLAUDE.md` 的 workspace 列表、测试规模（299 个文件 / 1913 用例）与类目质量口径按实测刷新。
 
 ## [1.22.0] - 2026-12-02
 

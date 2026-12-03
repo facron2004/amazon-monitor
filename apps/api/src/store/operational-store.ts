@@ -24,6 +24,7 @@ type OperationalStoreMethods = Pick<
   | "insertTaskLog"
   | "listTaskLogs"
   | "pruneTaskLogs"
+  | "getCollectionThroughput"
   | "countTaskLogs"
   | "getCollectDurationTrend"
   | "getReviewCriticalPassStats"
@@ -180,6 +181,48 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
       return mapTaskLog(
         db.prepare("SELECT * FROM amazon_collect_task_log WHERE id = ?").get(Number(result.lastInsertRowid)) as unknown as TaskLogRow
       );
+    },
+
+    getCollectionThroughput(days, orgId) {
+      const clampedDays = Math.min(90, Math.max(1, Math.floor(days)));
+      const startTime = isoDateOffset(nowIso().slice(0, 10), -(clampedDays - 1));
+      const rows = db
+        .prepare(
+          `SELECT substr(start_time, 1, 10) AS date,
+                  task_type AS task_type,
+                  COALESCE(marketplace, '') AS marketplace,
+                  COUNT(*) AS jobs,
+                  SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failures,
+                  SUM(COALESCE(page_count, 0)) AS pages,
+                  SUM(COALESCE(card_count, 0)) AS cards,
+                  AVG(CASE WHEN end_time IS NOT NULL THEN (julianday(end_time) - julianday(start_time)) * 86400 END) AS avg_duration
+           FROM amazon_collect_task_log
+           WHERE task_type IN ('keyword_collect', 'category_collect')
+             AND start_time >= ?
+             AND (? IS NULL OR org_id = ?)
+           GROUP BY date, task_type, marketplace
+           ORDER BY date DESC, task_type, marketplace`
+        )
+        .all(startTime, orgId ?? null, orgId ?? null) as unknown as Array<{
+          date: string;
+          task_type: string;
+          marketplace: string;
+          jobs: number;
+          failures: number;
+          pages: number;
+          cards: number;
+          avg_duration: number | null;
+        }>;
+      return rows.map((row) => ({
+        date: row.date,
+        taskType: row.task_type,
+        marketplace: row.marketplace,
+        jobs: Number(row.jobs ?? 0),
+        failures: Number(row.failures ?? 0),
+        pages: Number(row.pages ?? 0),
+        cards: Number(row.cards ?? 0),
+        avgDurationSeconds: row.avg_duration === null ? null : Math.round(Number(row.avg_duration) * 10) / 10
+      }));
     },
 
     pruneTaskLogs(days, orgId) {

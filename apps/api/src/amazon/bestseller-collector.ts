@@ -1,6 +1,7 @@
 import type { BestSellerProductInput, CategoryMonitor } from "@amazon-monitor/shared";
+import type { BrowserContext } from "playwright";
 import { abortableDelay, abortableWait, type AbortableCollectOptions, throwIfAborted } from "./abort.js";
-import { acquireAmazonBrowser, closeBrowser, installCategoryResourceBlocker, waitForNetworkIdleIfEnabled } from "./browser.js";
+import { acquireAmazonBrowser, installCategoryResourceBlocker, waitForNetworkIdleIfEnabled } from "./browser.js";
 import {
   bestSellerExtraPages,
   bestSellerPageSize,
@@ -11,7 +12,8 @@ import {
 } from "./config.js";
 import { collectMissingBestSellerDetails, type BestSellerDetailCacheValue } from "./detail-collector.js";
 import { DetailFailureBreaker } from "./detail-failure-breaker.js";
-import { boundedTimeoutMs, hasCollectionBudget, LIST_PAGE_BUDGET_MS } from "./deadline.js";
+import { closeAmazonContext } from "./context.js";
+import { boundedTimeoutMs, canStartFirstListPage, hasCollectionBudget, LIST_PAGE_BUDGET_MS } from "./deadline.js";
 import { assertMarketplaceFidelity } from "./marketplace-fidelity.js";
 import { assertCategoryNotBlocked, saveCategoryCollectorScreenshot, waitForBestSellerCards } from "./page-guards.js";
 import {
@@ -31,16 +33,16 @@ export class PlaywrightAmazonBestSellerCollector {
   private readonly detailCache = sharedBestSellerDetailCache;
 
   async collect(category: CategoryMonitor, date: string, options: AbortableCollectOptions = {}): Promise<CollectedBestSellerPage[]> {
+    const label = `Category "${category.name}"`;
+    if (!canStartFirstListPage(options, label)) return [];
     const lease = await acquireAmazonBrowser();
     const browser = lease.browser;
-    const abortBrowser = () => {
-      void closeBrowser(browser);
-    };
-    options.signal?.addEventListener("abort", abortBrowser, { once: true });
+    let context: BrowserContext | undefined;
 
     try {
-      throwIfAborted(options.signal);
-      const context = await createBestSellerContext(browser, category.marketplace);
+      if (!canStartFirstListPage(options, label)) return [];
+      context = await createBestSellerContext(browser, category.marketplace, options.signal);
+      if (!canStartFirstListPage(options, label)) return [];
 
       const page = await context.newPage();
       await installCategoryResourceBlocker(page);
@@ -152,7 +154,7 @@ export class PlaywrightAmazonBestSellerCollector {
       options.onPhaseStats?.({ pageCount: pages.length, cardCount, detailCount: collected, listMs, detailMs });
       return pages;
     } finally {
-      options.signal?.removeEventListener("abort", abortBrowser);
+      await closeAmazonContext(context);
       lease.release();
     }
   }

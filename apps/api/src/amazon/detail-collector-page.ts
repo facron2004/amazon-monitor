@@ -203,11 +203,13 @@ async function readLateMetrics(page: Page, initial: DetailPayload): Promise<Deta
       "#acrCustomerReviewText, #acrCustomerReviewLink span, [data-hook='total-review-count'], #averageCustomerReviews .a-icon-alt, [data-hook='rating-out-of-text']"
     )
     .first();
-  await reviewSection.waitFor({ state: "visible", timeout: 2000 }).catch(() => undefined);
+  // The parser can read hidden text and attributes. Poll immediately and keep
+  // the old combined 2s visibility + 1.2s metrics budget if the section is hidden.
+  const timeout = await reviewSection.isVisible().catch(() => false) ? 1200 : 3200;
 
   const readWhenReady: (required: RequiredDetailMetrics) => DetailPayload | null = extractProductDetailRanks;
   const required = { rating: initial.rating === null, reviewCount: initial.reviewCount === null };
-  const ready = await page.waitForFunction(readWhenReady, required, { polling: 100, timeout: 1200 }).catch(() => null);
+  const ready = await page.waitForFunction(readWhenReady, required, { polling: 100, timeout }).catch(() => null);
   if (ready) {
     try {
       const detail = await ready.jsonValue().catch(() => null);

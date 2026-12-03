@@ -81,7 +81,7 @@ function requireOrganizationTask(store: Store, id: number, ctx: SessionContext):
 
 function ensureAssigneeInOrganization(store: Store, assigneeId: number | null | undefined, orgId: number): void {
   if (assigneeId === undefined || assigneeId === null) return;
-  const assignee = store.listUsers().find((user) => user.id === assigneeId);
+  const assignee = store.getUser(assigneeId);
   if (!assignee || assignee.orgId !== orgId) {
     throw Object.assign(new Error("Assignee not found"), { statusCode: 404 });
   }

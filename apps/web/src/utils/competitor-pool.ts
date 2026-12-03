@@ -1,4 +1,5 @@
 import { hasCompetitorPriceActivity } from "@amazon-monitor/shared";
+import { summarizePricePercentiles } from "@amazon-monitor/shared";
 import type {
   AsinWatchLevel,
   AsinWatchState,
@@ -320,4 +321,27 @@ function matchesCompetitorTierFilter(
       watchLevelFor(item, watchByAsin) !== "NORMAL"
     );
   return item.competitorTier === filter;
+}
+
+export interface CompetitorPricePresets {
+  /** ≤P25 counts as the cheap band. */
+  cheapMax: number | null;
+  /** P25..P75 band. */
+  midMin: number | null;
+  midMax: number | null;
+  /** ≥P75 counts as the premium band. */
+  premiumMin: number | null;
+}
+
+/** Observed-price percentiles for one-click competitor price-band presets. */
+export function competitorPricePresets(
+  competitors: readonly { latestPrice?: number | null }[]
+): CompetitorPricePresets {
+  const percentiles = summarizePricePercentiles(competitors.map((item) => item.latestPrice ?? null));
+  return {
+    cheapMax: percentiles.p25,
+    midMin: percentiles.p25,
+    midMax: percentiles.p75,
+    premiumMin: percentiles.p75
+  };
 }

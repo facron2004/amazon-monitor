@@ -7,6 +7,7 @@ import { collectApi } from "../api-collect";
 import { useCategoryStore } from "../stores/category";
 import { useInsightEventsStore } from "../stores/insightEvents";
 import { loadAppView, clearViewCache, isAppViewCached, type AppViewLoaders } from "./app-view-loader";
+import { preloadAppView } from "./app-view-modules";
 import { useAuthGuard } from "./useAuthGuard";
 import { useAppViewEffects } from "./useAppViewEffects";
 import { useCategoryIntelligence } from "./useCategoryIntelligence";
@@ -303,6 +304,12 @@ export function useAppController() {
     try {
       await Promise.all([
         loadAppView(activeTab.value, appViewLoaders, date.value, force, controller.signal),
+        // Pull the view chunk while the data is in flight: the tab skeleton is
+        // the only loading affordance, and it is dismissed as soon as the data
+        // resolves. Without this the panel stays empty until the chunk has
+        // been compiled/downloaded (Vite compiles views on demand in dev).
+        // Errors are swallowed here — `defineAppView` owns the retry/reload UI.
+        preloadAppView(activeTab.value).catch(() => undefined),
         loadFreshness(),
         loadQueueStats(),
         loadWorkerStatus()

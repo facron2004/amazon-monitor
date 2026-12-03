@@ -92,14 +92,26 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
   const rating = pageRating ?? embeddedAverageCustomerReviews?.rating ?? null;
   const reviewCount = pageReviewCount ?? embeddedAverageCustomerReviews?.reviewCount ?? null;
 
-  const salesRankElement =
-    document.querySelector<HTMLElement>("#SalesRank") ??
-    Array.from(document.querySelectorAll<HTMLElement>("li, tr, div")).find((element) =>
-      /Best Sellers Rank/i.test(element.innerText ?? "")
-    ) ??
-    null;
-  const sourceText = salesRankElement?.innerText || snippetAfter(document.body?.innerText ?? "", "Best Sellers Rank", 1000);
-  const rankText = cleanRankText(sourceText);
+  let pageText: string | undefined;
+  function readPageText(): string {
+    return pageText ??= document.body?.innerText ?? "";
+  }
+
+  const rankLabel = /Best Sellers Rank/i;
+  const salesRankElement = document.querySelector<HTMLElement>("#SalesRank");
+  let rankSourceText = salesRankElement?.innerText;
+  // The legacy scan also reads non-rendered elements, whose innerText can be raw text.
+  if (!salesRankElement && (rankLabel.test(readPageText()) ||
+    /Best\s+Sellers\s+Rank/i.test(document.documentElement?.textContent ?? ""))) {
+    for (const element of document.querySelectorAll<HTMLElement>("li, tr, div")) {
+      const text = element.innerText;
+      if (rankLabel.test(text)) {
+        rankSourceText = text;
+        break;
+      }
+    }
+  }
+  const rankText = cleanRankText(rankSourceText || snippetAfter(readPageText(), "Best Sellers Rank", 1000));
   const title = findTitleText();
   const priceText = findCurrentPriceText();
   const originalPriceText = findOriginalPriceText();
@@ -192,7 +204,7 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
         return parsed;
       }
     }
-    const bodyText = document.body?.innerText ?? "";
+    const bodyText = readPageText();
     const inline = labelPattern.exec(bodyText);
     if (inline) {
       const snippet = bodyText.slice(inline.index, inline.index + 120).split("\n")[0] ?? "";
@@ -397,7 +409,7 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
    */
   function findBoughtInPastMonth(): number | null {
     const container = document.querySelector<HTMLElement>("#socialProofingAsinFaceout_feature_div");
-    const text = container ? `${container.innerText ?? ""} ${container.textContent ?? ""}` : (document.body?.innerText ?? "");
+    const text = container ? `${container.innerText ?? ""} ${container.textContent ?? ""}` : readPageText();
     for (const line of text.split(/\r?\n/)) {
       const value = parseBought(line);
       if (value !== null) return value;

@@ -45,6 +45,18 @@ export function buildBrandMatrixSnapshots(input: BrandMatrixInput): BrandMatrixS
         .map((item) => item.currentPrice)
         .filter((price): price is number => typeof price === "number" && Number.isFinite(price));
       const avgPrice = prices.length ? roundCurrency(prices.reduce((sum, price) => sum + price, 0) / prices.length) : null;
+      const ratings = today
+        .map((item) => item.rating)
+        .filter((rating): rating is number => typeof rating === "number" && Number.isFinite(rating) && rating > 0);
+      const avgRating = ratings.length
+        ? Math.round((ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length) * 100) / 100
+        : null;
+      const reviewCounts = today
+        .map((item) => item.reviewCount)
+        .filter((count): count is number => typeof count === "number" && Number.isFinite(count) && count >= 0);
+      const avgReviewCount = reviewCounts.length
+        ? Math.round(reviewCounts.reduce((sum, count) => sum + count, 0) / reviewCounts.length)
+        : null;
       const minPrice = prices.length ? Math.min(...prices) : null;
       const maxPrice = prices.length ? Math.max(...prices) : null;
 
@@ -77,6 +89,8 @@ export function buildBrandMatrixSnapshots(input: BrandMatrixInput): BrandMatrixS
         avgPrice,
         minPrice,
         maxPrice,
+        avgRating,
+        avgReviewCount,
         topAsins: today.slice(0, 5).map((item) => item.asin)
       };
     })
@@ -127,4 +141,188 @@ function displayBrand(brand: string | null): string {
 
 function normalizeBrandKey(brand: string): string {
   return brand.toLocaleLowerCase();
+}
+
+export interface BrandPriceQualityOpportunity {
+  brand: string;
+  avgPrice: number;
+  avgRating: number;
+  avgReviewCount: number | null;
+}
+
+/**
+ * Brands that sit below the category median price while still rating well.
+ *
+ * These are the listings where a competitor with a stronger brand or better
+ * content could win share without entering a price war; a very low rating at a
+ * low price is a weakness, not an opportunity, so a rating floor applies.
+ */
+export function findBrandPriceQualityOpportunities(
+  snapshots: readonly BrandMatrixSnapshot[],
+  options: { ratingFloor?: number; minProducts?: number; limit?: number } = {}
+): BrandPriceQualityOpportunity[] {
+  const ratingFloor = options.ratingFloor ?? 4.4;
+  const minProducts = options.minProducts ?? 3;
+  const limit = options.limit ?? 5;
+
+  const eligible = snapshots.filter(
+    (snapshot) =>
+      typeof snapshot.avgPrice === "number" &&
+      Number.isFinite(snapshot.avgPrice) &&
+      typeof snapshot.avgRating === "number" &&
+      Number.isFinite(snapshot.avgRating) &&
+      snapshot.productCountTop100 >= minProducts
+  );
+  if (eligible.length === 0) return [];
+
+  const prices = eligible.map((snapshot) => snapshot.avgPrice as number).sort((left, right) => left - right);
+  const middle = Math.floor(prices.length / 2);
+  const medianPrice = prices.length % 2 === 1 ? prices[middle] : (prices[middle - 1] + prices[middle]) / 2;
+
+  return eligible
+    .filter((snapshot) => (snapshot.avgPrice as number) <= medianPrice && (snapshot.avgRating as number) >= ratingFloor)
+    .map((snapshot) => ({
+      brand: snapshot.brand,
+      avgPrice: snapshot.avgPrice as number,
+      avgRating: snapshot.avgRating as number,
+      avgReviewCount: typeof snapshot.avgReviewCount === "number" ? snapshot.avgReviewCount : null
+    }))
+    .sort((left, right) => right.avgRating - left.avgRating || left.avgPrice - right.avgPrice)
+    .slice(0, limit);
+}
+
+export interface BrandQuadrantSummary {
+  /** Median price/rating of the eligible brands (null without evidence). */
+  medianPrice: number | null;
+  medianRating: number | null;
+  priceHighRatingHigh: number;
+  priceHighRatingLow: number;
+  priceLowRatingHigh: number;
+  priceLowRatingLow: number;
+  total: number;
+}
+
+/**
+ * Split brands into price/quality quadrants around the category medians.
+ *
+ * "High" price means above the median of brands that reported both price and
+ * rating; "high" rating means at or above the median rating. The quadrant counts
+ * show whether the category is crowded with premium-quality incumbents or has a
+ * long tail of cheap, low-rated listings.
+ */
+export interface BrandQuadrantStat {
+  count: number;
+  avgPrice: number | null;
+  avgRating: number | null;
+}
+
+export interface BrandQuadrantLists {
+  medianPrice: number | null;
+  medianRating: number | null;
+  highPriceHighRating: string[];
+  highPriceLowRating: string[];
+  lowPriceHighRating: string[];
+  lowPriceLowRating: string[];
+  /** Per-quadrant aggregates for UI subtitles. */
+  stats: {
+    highPriceHighRating: BrandQuadrantStat;
+    highPriceLowRating: BrandQuadrantStat;
+    lowPriceHighRating: BrandQuadrantStat;
+    lowPriceLowRating: BrandQuadrantStat;
+  };
+}
+
+function medianOf(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/**
+ * Bucket brands into price/quality quadrants around the category medians and
+ * keep their names. `summarizeBrandQuadrants` is the count-only projection used
+ * by the report; the UI/API need names to render the four cards.
+ */
+export function classifyBrandQuadrants(
+  snapshots: readonly BrandMatrixSnapshot[],
+  options: { minProducts?: number } = {}
+): BrandQuadrantLists {
+  const minProducts = options.minProducts ?? 3;
+  const eligible = snapshots.filter(
+    (snapshot) =>
+      typeof snapshot.avgPrice === "number" &&
+      Number.isFinite(snapshot.avgPrice) &&
+      typeof snapshot.avgRating === "number" &&
+      Number.isFinite(snapshot.avgRating) &&
+      snapshot.productCountTop100 >= minProducts
+  );
+  const medianPrice = medianOf(eligible.map((snapshot) => snapshot.avgPrice as number));
+  const medianRating = medianOf(eligible.map((snapshot) => snapshot.avgRating as number));
+  const emptyStat = (): BrandQuadrantStat => ({ count: 0, avgPrice: null, avgRating: null });
+  const result: BrandQuadrantLists = {
+    medianPrice,
+    medianRating,
+    highPriceHighRating: [],
+    highPriceLowRating: [],
+    lowPriceHighRating: [],
+    lowPriceLowRating: [],
+    stats: {
+      highPriceHighRating: emptyStat(),
+      highPriceLowRating: emptyStat(),
+      lowPriceHighRating: emptyStat(),
+      lowPriceLowRating: emptyStat()
+    }
+  };
+  if (medianPrice === null || medianRating === null) return result;
+
+  const accumulate = (stat: BrandQuadrantStat, price: number, rating: number): void => {
+    const previousCount = stat.count;
+    const previousPriceTotal = (stat.avgPrice ?? 0) * previousCount;
+    const previousRatingTotal = (stat.avgRating ?? 0) * previousCount;
+    stat.count = previousCount + 1;
+    stat.avgPrice = Math.round(((previousPriceTotal + price) / stat.count) * 100) / 100;
+    stat.avgRating = Math.round(((previousRatingTotal + rating) / stat.count) * 100) / 100;
+  };
+
+  for (const snapshot of eligible) {
+    const price = snapshot.avgPrice as number;
+    const rating = snapshot.avgRating as number;
+    const priceHigh = price > medianPrice;
+    const ratingHigh = rating >= medianRating;
+    if (priceHigh && ratingHigh) {
+      result.highPriceHighRating.push(snapshot.brand);
+      accumulate(result.stats.highPriceHighRating, price, rating);
+    } else if (priceHigh) {
+      result.highPriceLowRating.push(snapshot.brand);
+      accumulate(result.stats.highPriceLowRating, price, rating);
+    } else if (ratingHigh) {
+      result.lowPriceHighRating.push(snapshot.brand);
+      accumulate(result.stats.lowPriceHighRating, price, rating);
+    } else {
+      result.lowPriceLowRating.push(snapshot.brand);
+      accumulate(result.stats.lowPriceLowRating, price, rating);
+    }
+  }
+  return result;
+}
+
+export function summarizeBrandQuadrants(
+  snapshots: readonly BrandMatrixSnapshot[],
+  options: { minProducts?: number } = {}
+): BrandQuadrantSummary {
+  const lists = classifyBrandQuadrants(snapshots, options);
+  return {
+    medianPrice: lists.medianPrice,
+    medianRating: lists.medianRating,
+    priceHighRatingHigh: lists.highPriceHighRating.length,
+    priceHighRatingLow: lists.highPriceLowRating.length,
+    priceLowRatingHigh: lists.lowPriceHighRating.length,
+    priceLowRatingLow: lists.lowPriceLowRating.length,
+    total:
+      lists.highPriceHighRating.length +
+      lists.highPriceLowRating.length +
+      lists.lowPriceHighRating.length +
+      lists.lowPriceLowRating.length
+  };
 }

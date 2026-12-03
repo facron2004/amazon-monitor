@@ -57,7 +57,8 @@ npm run verify:web-tokens # 硬编码色值闸门（禁止新增绕过设计令�
 - **Element Plus**：不替换组件库，只调 `--el-*` 变量 + `html .el-*` 覆盖层（EP 样式按需注入，晚于皮肤层，必须用 `html` 前缀提特异性）
 - **焦点环归属（单环原则）**：焦点环只能有一层。按钮 / 链接用全局 `:focus-visible` 的 2px outline；表单域自带光环（`base.css` 的 `input:focus` 柔光环、EP 的 `.el-input__wrapper.is-focus` / `.el-select__wrapper.is-focused`），因此全局 outline 必须在 `input/select/textarea` 上被豁免，EP 内层 `.el-input__inner` / `.el-select__input` 的 `input:focus` 光环也要清掉 —— 否则聚焦态会变成"双层蓝框"
 - **自动填充底色**：Chrome 会给已保存凭据的输入框刷一层浅蓝底色（`autofill` UA 样式），在透明输入框上看起来像"多了一层框"。用 `input:-webkit-autofill` 的 `-webkit-box-shadow: 0 0 0 1000px <表面色> inset` 覆盖（inset 绘制在 background 之上），并用 `-webkit-text-fill-color` 锁定文字色；登录表单在 `auth.css` 里按聚焦态分别取 `--apple-canvas-sunken` / `#ffffff`
-- **异步视图加载失败**：视图用 `defineAsyncComponent` 按需加载，失败面板由 `apps/web/src/utils/asyncViewRetry.ts` 的重试策略驱动 —— **第一次失败给重试，第二次失败撤掉重试改走整页刷新**。开发服务器 HMR / 依赖重优化会让模块 URL 失效，重试同一个 URL 永远救不回来，只能整页刷新重建模块图
+- **异步视图加载**：视图用 `defineAppView`（`apps/web/src/utils/asyncAppView.ts`，内部 `defineAsyncComponent`）按需加载。三层保障：① 视图 chunk 未就绪时渲染 `AppViewSkeleton.vue` 骨架（`loadingComponent`），内容区不会空白 —— 骨架只看 API 时，数据一到骨架就撤、chunk 还没到就是纯空白，开发期冷编译一个视图要 100–650ms；② `useAppController.loadCurrentView` 并行调用 `preloadAppView()`（`composables/app-view-modules.ts`），把 chunk 和数据一起拉；③ 失败面板由**每视图独立**的重试策略驱动 —— 第一次失败给面板内重试，第二次失败撤掉重试改走整页刷新。开发服务器 HMR / 依赖重优化会让模块 URL 失效，重试同一个 URL 永远救不回来；因此 chunk 导入失败（`Failed to fetch dynamically imported module` 等）会**自动整页重载一次**（闸门按视图存 sessionStorage、限 60 秒，防重载循环），非导入类错误才留在面板里重试
+- **全局渲染错误**：`main.ts` 的 `app.config.errorHandler` 统一记录并弹错误提示 —— Vue 的 render/setup 异常只会卸载出错子树，不接管就只剩空白面板 + 控制台日志
 - **禁用**：`td` / `th` 上不要设 `overflow: hidden`（会裁掉 EP tooltip），改用 `text-overflow: ellipsis`
 - **闸门**：`npm run verify:web-tokens` 拦截新增硬编码色值；`npm run audit:web-visual` 校验表格溢出 / 对比度 / 密度预算
 
@@ -68,7 +69,7 @@ npm run verify:web-tokens # 硬编码色值闸门（禁止新增绕过设计令�
 - **Loading 状态拆分**：8 个 per-tab loading ref + 1 个 `collecting` ref + 计算属性 `loading` 聚合
 - **视图缓存**：`app-view-loader.ts` 实现 30 秒 TTL 缓存，避免重复请求
 - **Watch 防抖**：`useAppViewEffects.ts` 使用 `@vueuse/core` 的 `watchDebounced`（200-300ms）
-- **组件按需加载**：所有 View 组件使用 `defineAsyncComponent`
+- **组件按需加载**：所有 View 组件经 `defineAppView` 包裹（骨架屏 + 每视图重试 + chunk 预载）
 - **ECharts 按需引入**：配合 manual chunks 优化构建体积
 
 ### 共享包（packages/shared）
@@ -85,7 +86,7 @@ npx vitest run apps/api/src/amazon/retry.test.ts  # 单文件
 npx vitest run --silent                           # 静默模式
 ```
 
-当前：五个工作区共 299 个测试文件、1913 个测试用例（`npm run test:unit` 按 workspace 串行执行）；另有 3 个 Playwright 浏览器用例由 `npm run test:browser` 覆盖。
+当前：五个工作区共 301 个测试文件、1927 个测试用例（`npm run test:unit` 按 workspace 串行执行）；另有 3 个 Playwright 浏览器用例由 `npm run test:browser` 覆盖。
 
 ## 编码约定
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { ElButton } from "element-plus";
 import { Activity, AlertTriangle, Clock3, RefreshCw, Server } from "@lucide/vue";
@@ -15,6 +15,12 @@ import {
   collectFailureTrendLabel,
   collectorTypeLabel,
   qualityGapStreaks,
+  queueSummaryDetail,
+  collectorLimitGroupLabel,
+  collectorLimitKeyLabel,
+  formatCollectorLimitValue,
+  throughputDetail,
+  throughputMarketplaceDetail,
   formatElapsedMs,
   reviewCriticalPassTotals,
   reviewPassMixSummary,
@@ -22,7 +28,7 @@ import {
 } from "../../utils/collector-display";
 
 const store = useCollectorsStore();
-const { freshness, queueStats, workerStatus, failedJobs, loadedAt, reviewCriticalStats, failureSummary, failureDays, detailRetries, durationTrend, browserPoolStats, bsrQuality, bsrQualityIssues, keywordCoverage, detailCache } = storeToRefs(store);
+const { freshness, queueStats, workerStatus, failedJobs, loadedAt, reviewCriticalStats, failureSummary, failureDays, detailRetries, durationTrend, browserPoolStats, bsrQuality, bsrQualityIssues, keywordCoverage, detailCache, throughput, queueSummary, limits, alerts } = storeToRefs(store);
 
 const worker = computed(() => workerDisplay(workerStatus.value));
 const activeQueueCount = computed(() =>
@@ -65,7 +71,8 @@ const healthScore = computed(() => collectorHealthScore({
   keywordPartialRate: keywordCoverage.value?.partialRate ?? null,
   detailCacheHitRate: detailCache.value && detailCache.value.hits + detailCache.value.misses > 0
     ? Math.round((detailCache.value.hits / (detailCache.value.hits + detailCache.value.misses)) * 100)
-    : null
+    : null,
+  queueOldestMinutes: queueOldestWait.value
 }));
 const keywordCoverageTone = computed(() =>
   keywordCoverage.value && keywordCoverage.value.partialJobs > 0 ? "is-warning" : "is-healthy"
@@ -93,6 +100,101 @@ function streakDaysFor(row: { category: string; sourceName: string }): number {
   return qualityStreaks.value.find((streak) => streak.category === row.category && streak.sourceName === row.sourceName)?.days ?? 1;
 }
 const healthAdvice = computed(() => collectorHealthAdvice(healthScore.value.breakdown));
+const queueOldestWait = computed(() => {
+  const summary = queueSummary.value;
+  if (!summary) return null;
+  return Math.max(0, ...summary.rows.map((row) => row.oldestPendingMinutes ?? 0));
+});
+const queueSummaryTone = computed(() => {
+  const summary = queueSummary.value;
+  if (!summary) return "is-healthy";
+  return summary.totals.failed > 0 || (queueOldestWait.value ?? 0) >= 30 || summary.totals.pending > 20
+    ? "is-warning"
+    : "is-healthy";
+});
+const queueSummaryLabel = computed(() => {
+  const summary = queueSummary.value;
+  if (!summary) return "暂无队列数据";
+  return `pending ${summary.totals.pending} · processing ${summary.totals.processing} · 最久等待 ${queueOldestWait.value ?? 0} 分钟`;
+});
+const throughputTotals = computed(() => {
+  const data = throughput.value;
+  if (!data) return null;
+  return data.rows.reduce(
+    (accumulator, row) => ({
+      jobs: accumulator.jobs + row.jobs,
+      failures: accumulator.failures + row.failures
+    }),
+    { jobs: 0, failures: 0 }
+  );
+});
+const throughputTitle = computed(() => {
+  const parts = [throughputDetail(throughput.value), throughputMarketplaceDetail(throughput.value)].filter(
+    (part): part is string => typeof part === "string" && part.length > 0
+  );
+  return parts.length > 0 ? parts.join("｜") : undefined;
+});
+const throughputLabel = computed(() => {
+  const totals = throughputTotals.value;
+  if (!totals || totals.jobs === 0) return "近 7 天暂无采集记录";
+  const rate = Math.round((totals.failures / totals.jobs) * 100);
+  return `近 7 天 ${totals.jobs} 次任务 · 失败 ${totals.failures}（${rate}%）`;
+});
+const AUTO_REFRESH_MS = 60_000;
+const autoRefreshStorageKey = "amazon-monitor:collectors-auto-refresh";
+const autoRefresh = ref(false);
+let autoRefreshTimer: ReturnType<typeof setInterval> | null = null;
+
+function stopAutoRefresh(): void {
+  if (autoRefreshTimer !== null) {
+    clearInterval(autoRefreshTimer);
+    autoRefreshTimer = null;
+  }
+}
+
+function syncAutoRefresh(enabled: boolean): void {
+  stopAutoRefresh();
+  if (!enabled) return;
+  autoRefreshTimer = setInterval(() => {
+    void store.fetchCenter();
+  }, AUTO_REFRESH_MS);
+}
+
+function toggleAutoRefresh(): void {
+  autoRefresh.value = !autoRefresh.value;
+  try {
+    localStorage.setItem(autoRefreshStorageKey, autoRefresh.value ? "1" : "0");
+  } catch {
+    // storage can be unavailable in private mode; the toggle still works for this session
+  }
+  syncAutoRefresh(autoRefresh.value);
+}
+
+watch(autoRefresh, (enabled) => syncAutoRefresh(enabled), { flush: "post" });
+onBeforeUnmount(stopAutoRefresh);
+
+try {
+  autoRefresh.value = localStorage.getItem(autoRefreshStorageKey) === "1";
+} catch {
+  autoRefresh.value = false;
+}
+if (autoRefresh.value) {
+  syncAutoRefresh(true);
+}
+
+const limitsOpen = ref(false);
+const limitGroups = computed(() =>
+  Object.entries(limits.value ?? {}).map(([group, values]) => ({
+    group,
+    label: collectorLimitGroupLabel(group),
+    rows: Object.entries(values).map(([key, value]) => ({
+      key,
+      label: collectorLimitKeyLabel(key),
+      value: formatCollectorLimitValue(value)
+    }))
+  }))
+);
+const alertItems = computed(() => alerts.value?.alerts ?? []);
 const healthTone = computed(() => `is-${healthScore.value.tone}`);
 const healthLabel = computed(() => ({ healthy: "良好", warning: "注意", danger: "风险" })[healthScore.value.tone]);
 const healthDetail = computed(() =>
@@ -113,6 +215,16 @@ const oldestWait = computed(() =>
 
 <template>
   <div class="collector-health-grid">
+    <section v-if="alertItems.length" class="collector-alerts">
+      <article
+        v-for="alert in alertItems.slice(0, 3)"
+        :key="alert.code"
+        :class="['collector-alert', alert.severity === 'warning' ? 'is-warning' : 'is-info']"
+      >
+        <strong>{{ alert.title }}</strong>
+        <span>{{ alert.detail }}</span>
+      </article>
+    </section>
     <article class="collector-health-card">
       <div :class="['collector-health-icon', `is-${worker.tone}`]"><Server :size="18" /></div>
       <div>
@@ -149,6 +261,22 @@ const oldestWait = computed(() =>
         <span>类目采集质量</span>
         <strong>{{ bsrQuality ? bsrQuality.total : 0 }}</strong>
         <small>{{ bsrQualityLabel }}</small>
+      </div>
+    </article>
+    <article class="collector-health-card">
+      <div :class="['collector-health-icon', queueSummaryTone]"><Activity :size="18" /></div>
+      <div>
+        <span>队列等待</span>
+        <strong>{{ queueSummary ? queueSummary.totals.pending + queueSummary.totals.processing : "—" }}</strong>
+        <small :title="queueSummaryDetail(queueSummary)">{{ queueSummaryLabel }}</small>
+      </div>
+    </article>
+    <article class="collector-health-card">
+      <div class="collector-health-icon"><Activity :size="18" /></div>
+      <div>
+        <span>近 7 天吞吐</span>
+        <strong>{{ throughputTotals ? throughputTotals.jobs : "—" }}</strong>
+        <small :title="throughputTitle">{{ throughputLabel }}</small>
       </div>
     </article>
     <article class="collector-health-card">
@@ -240,6 +368,30 @@ const oldestWait = computed(() =>
         </div>
       </article>
       <div v-if="freshness.length === 0" class="collector-inline-empty">暂无新鲜度记录，发起首次采集后这里会显示证据时间。</div>
+      <section class="collector-limits">
+    <button
+      type="button"
+      class="collector-limits-toggle"
+      :aria-pressed="autoRefresh"
+      @click="toggleAutoRefresh"
+    >
+      {{ autoRefresh ? "自动刷新：开（60s）" : "自动刷新：关" }}
+    </button>
+    <button type="button" class="collector-limits-toggle" :aria-expanded="limitsOpen" @click="limitsOpen = !limitsOpen">
+      {{ limitsOpen ? "收起采集参数" : "查看采集参数（生效值）" }}
+    </button>
+    <div v-if="limitsOpen && limitGroups.length" class="collector-limits-body">
+      <div v-for="group in limitGroups" :key="group.group" class="collector-limits-group">
+        <h4>{{ group.label }}</h4>
+        <dl>
+          <template v-for="row in group.rows" :key="`${group.group}-${row.key}`">
+            <dt>{{ row.label }}</dt>
+            <dd>{{ row.value }}</dd>
+          </template>
+        </dl>
+      </div>
     </div>
+  </section>
+</div>
   </section>
 </template>

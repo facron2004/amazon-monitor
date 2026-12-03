@@ -2,8 +2,10 @@ export function formatMoney(value: number | null | undefined): string {
   return value === null || value === undefined ? "-" : `$${value.toFixed(2)}`;
 }
 
+const countFormatter = new Intl.NumberFormat("zh-CN");
+
 export function formatCount(value: number | null | undefined): string {
-  return value === null || value === undefined ? "-" : new Intl.NumberFormat("zh-CN").format(value);
+  return value === null || value === undefined ? "-" : countFormatter.format(value);
 }
 
 export function formatSignedCount(value: number | null | undefined): string {
@@ -11,7 +13,7 @@ export function formatSignedCount(value: number | null | undefined): string {
     return "-";
   }
 
-  const formatted = new Intl.NumberFormat("zh-CN").format(Math.abs(value));
+  const formatted = countFormatter.format(Math.abs(value));
   return value > 0 ? `+${formatted}` : value < 0 ? `-${formatted}` : "0";
 }
 

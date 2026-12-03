@@ -29,7 +29,11 @@ import type { Store } from "./store.js";
 import { isoDate } from "./pipeline.js";
 import { buildDailyReportVocSection } from "./report-voc-section.js";
 import { intEnv } from "./amazon/config.js";
-import { brandConcentrationThresholdPoints } from "./amazon/config.js";
+import {
+  brandConcentrationThresholdPoints,
+  opportunityMinProducts,
+  opportunityRatingFloor
+} from "./amazon/config.js";
 import { createDetailRetryHooks } from "./amazon/detail-retry.js";
 import type { CollectionPhaseStats } from "./amazon/types.js";
 
@@ -247,6 +251,10 @@ export async function runCategoryCollectionForMonitor(
       activityEvents,
       promoDensity,
       brandConcentration,
+    opportunityThresholds: {
+      ratingFloor: opportunityRatingFloor(),
+      minProducts: opportunityMinProducts()
+    },
       coverage: {
         collected: snapshots.length,
         target: category.crawlTopN,

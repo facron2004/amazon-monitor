@@ -211,6 +211,70 @@ export interface BsrQualityIssuesResponse {
   rows: BsrQualityIssueRow[];
 }
 
+/** One-shot collectors overview used by desktop/agent clients. */
+export interface CollectorOverviewResponse {
+  generatedAt: string;
+  queue: { pending: number; processing: number; failed: number; oldestPendingMinutes: number | null };
+  throughput: { jobs: number; failures: number; failureRate: number };
+  bsrQuality: { ok: number; partial: number; empty: number; total: number; okRate: number };
+  keywordCoverage: { jobs: number; partialJobs: number; partialRate: number };
+  detailCache: { hits: number; misses: number; hitRate: number };
+}
+
+/** Derived operational alert for the collectors view. */
+export interface CollectorOperationalAlert {
+  code:
+    | "queue_stuck"
+    | "failure_rate"
+    | "bsr_quality"
+    | "keyword_partial"
+    | "detail_cache_low"
+    | "retention_disabled";
+  severity: "warning" | "info";
+  title: string;
+  detail: string;
+}
+
+export interface CollectorAlertsResponse {
+  alerts: CollectorOperationalAlert[];
+  generatedAt: string;
+}
+
+/** Queue depth and age per task type (operational pacing signal). */
+export interface CollectorQueueSummaryRow {
+  taskType: string;
+  pending: number;
+  processing: number;
+  failed: number;
+  /** Age in minutes of the oldest pending job (null when nothing is pending). */
+  oldestPendingMinutes: number | null;
+  /** ISO timestamp of the oldest pending job (null when nothing is pending). */
+  oldestPendingAt: string | null;
+}
+
+export interface CollectorQueueSummaryResponse {
+  rows: CollectorQueueSummaryRow[];
+  totals: { pending: number; processing: number; failed: number };
+}
+
+/** One day/task-type slice of collection throughput. */
+export interface CollectorThroughputPoint {
+  date: string;
+  taskType: string;
+  marketplace: string;
+  jobs: number;
+  failures: number;
+  pages: number;
+  cards: number;
+  /** Mean wall-clock duration in seconds (null when no finished run carried times). */
+  avgDurationSeconds: number | null;
+}
+
+export interface CollectorThroughputResponse {
+  days: number;
+  rows: CollectorThroughputPoint[];
+}
+
 /** Keyword collection coverage over a window (full vs partial page runs). */
 export interface KeywordCoverageSummaryResponse {
   days: number;

@@ -269,6 +269,7 @@ export interface CategorySnapshotStore {
     items: BestsellerRankSnapshot[],
     previousSnapshots?: readonly BestsellerRankSnapshot[],
   ): void;
+  getCategoryReviewPrices(categoryId: number, date: string, orgId: number): Map<string, number | null>;
   listProductPriceHistory(filter?: {
     orgId?: number;
     date?: string;
@@ -637,11 +638,32 @@ export interface OperationalStore {
     limit?: number,
     offset?: number,
     orgId?: number,
-  ): CollectTaskLog[];  listTaskLogs(
-    limit?: number,
-    offset?: number,
-    orgId?: number,
   ): CollectTaskLog[];
+  /** Queue depth by task type plus the age of the oldest pending job. */
+  getQueueSummary(orgId?: number): Array<{
+    taskType: string;
+    pending: number;
+    processing: number;
+    failed: number;
+    oldestPendingMinutes: number | null;
+    oldestPendingAt: string | null;
+  }>;
+
+  /** Daily keyword/category throughput aggregated from the task log. */
+  getCollectionThroughput(
+    days: number,
+    orgId?: number,
+  ): Array<{
+    date: string;
+    taskType: string;
+    marketplace: string;
+    jobs: number;
+    failures: number;
+    pages: number;
+    cards: number;
+    avgDurationSeconds: number | null;
+  }>;
+
   /** Delete task logs older than the retention window; returns removed rows. */
   pruneTaskLogs(days: number, orgId?: number): number;
   countTaskLogs(orgId?: number): number;
@@ -1381,6 +1403,7 @@ export interface IdentityStore {
     email?: string | null;
   }): User;
   listUsers(): User[];
+  getUser(id: number): User | null;
   getUserByUsername(username: string): User | null;
   verifyUserCredentials(username: string, password: string): User | null;
   recordUserLogin(userId: number): void;

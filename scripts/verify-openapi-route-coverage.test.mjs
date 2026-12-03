@@ -18,9 +18,9 @@ describe("OpenAPI route coverage", () => {
 
     expect(result).toMatchObject({
       ok: true,
-      routeCount: 287,
+      routeCount: 293,
       directEndpointCount: DEFAULT_DIRECT_ENDPOINTS.length,
-      openApiCount: 292,
+      openApiCount: 298,
       missingRoutes: [],
       undocumentedOpenApi: [],
       duplicateRoutes: [],

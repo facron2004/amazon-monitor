@@ -19,7 +19,7 @@ export interface BrowserPoolOptions {
 export interface BrowserPoolStats {
   /** Chromium processes launched by the pool. */
   launches: number;
-  /** Acquisitions served by the warm browser instead of launching. */
+  /** Acquisitions served by an existing browser or its in-flight launch. */
   reuses: number;
   /** Highest number of simultaneous leases seen. */
   concurrentPeak: number;
@@ -31,7 +31,7 @@ export interface BrowserPoolStats {
 
 export interface BrowserPool {
   acquire(): Promise<BrowserLease>;
-  /** Close the warm browser now (shutdown / tests). */
+  /** Close the warm browser or drain and close a pending startup. */
   closeShared(): Promise<void>;
   /** Forget a browser that was closed elsewhere so the pool cannot close it twice. */
   forget(browser: Browser): void;
@@ -49,6 +49,7 @@ export interface BrowserPool {
  */
 export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
   let shared: Browser | null = null;
+  let pendingLaunch: Promise<Browser> | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let activeLeases = 0;
   let launches = 0;
@@ -101,8 +102,17 @@ export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
     };
   };
 
+  const launchBrowser = async (): Promise<Browser> => {
+    const browser = await options.launch();
+    launches += 1;
+    return browser;
+  };
+
   return {
     async acquire() {
+      if (!options.reuseEnabled()) {
+        return leaseFor(await launchBrowser());
+      }
       if (shared && !shared.isConnected()) {
         shared = null;
         clearIdle();
@@ -112,19 +122,31 @@ export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
         reuses += 1;
         return leaseFor(shared);
       }
-      const browser = await options.launch();
-      launches += 1;
-      if (options.reuseEnabled()) {
-        shared = browser;
+      const reuseLaunch = pendingLaunch !== null;
+      const launch = pendingLaunch ??= launchBrowser();
+      try {
+        const browser = await launch;
+        if (pendingLaunch === launch) shared = browser;
+        // Shutdown can detach this launch while Chromium is booting.
+        if (shared !== browser) throw new Error("Shared browser pool closed during startup");
+        if (reuseLaunch) reuses += 1;
+        return leaseFor(browser);
+      } finally {
+        if (pendingLaunch === launch) pendingLaunch = null;
       }
-      return leaseFor(browser);
     },
 
     async closeShared() {
       clearIdle();
       const browser = shared;
+      const launch = pendingLaunch;
       shared = null;
+      pendingLaunch = null;
       if (browser) await options.close(browser);
+      if (launch) {
+        const startingBrowser = await launch.catch(() => null);
+        if (startingBrowser) await options.close(startingBrowser);
+      }
     },
 
     stats() {

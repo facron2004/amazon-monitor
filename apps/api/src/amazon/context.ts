@@ -1,8 +1,20 @@
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from "playwright";
+import { throwIfAborted } from "./abort.js";
 import { setDeliveryZipCode } from "./browser.js";
 import { defaultZipCode, intEnv, normalizeMarketplaceHost } from "./config.js";
 
 const verifiedDeliveryTargets = new WeakMap<BrowserContext, string>();
+const closingContexts = new WeakMap<BrowserContext, Promise<void>>();
+
+export async function closeAmazonContext(context?: BrowserContext): Promise<void> {
+  if (!context) return;
+  let closing = closingContexts.get(context);
+  if (!closing) {
+    closing = context.close().catch(() => undefined);
+    closingContexts.set(context, closing);
+  }
+  await closing;
+}
 
 export function deliveryZipTarget(marketplace: string, zipCode?: string | null): string {
   return `${normalizeMarketplaceHost(marketplace)}|${defaultZipCode(zipCode, marketplace)}`;
@@ -99,9 +111,12 @@ interface AmazonContextOptions {
   marketplace: string;
   zipCode?: string | null;
   viewport?: BrowserContextOptions["viewport"];
+  signal?: AbortSignal;
 }
 
 export async function createAmazonContext(browser: Browser, options: AmazonContextOptions): Promise<BrowserContext> {
+  const { signal } = options;
+  throwIfAborted(signal);
   const context = await browser.newContext({
     locale: options.locale,
     timezoneId: resolveTimezone(options.marketplace),
@@ -112,8 +127,20 @@ export async function createAmazonContext(browser: Browser, options: AmazonConte
     viewport: options.viewport ?? { width: 1920, height: 1080 },
     ...(options.viewport ? { viewport: options.viewport } : {})
   });
-  await applyDeliveryZipCodeSafely(context, options.marketplace, options.zipCode);
-  return context;
+  if (signal) {
+    const abortContext = () => { void closeAmazonContext(context); };
+    signal.addEventListener("abort", abortContext, { once: true });
+    context.once("close", () => signal.removeEventListener("abort", abortContext));
+  }
+  try {
+    throwIfAborted(signal);
+    await applyDeliveryZipCodeSafely(context, options.marketplace, options.zipCode, signal);
+    throwIfAborted(signal);
+    return context;
+  } catch (error) {
+    await closeAmazonContext(context);
+    throw error;
+  }
 }
 
 /**
@@ -133,7 +160,12 @@ export function resetDeliveryZipCooldown(): void {
   zipFailureCooldownUntil.clear();
 }
 
-async function applyDeliveryZipCodeSafely(context: BrowserContext, marketplace: string, zipCode?: string | null): Promise<void> {
+async function applyDeliveryZipCodeSafely(
+  context: BrowserContext,
+  marketplace: string,
+  zipCode?: string | null,
+  signal?: AbortSignal
+): Promise<void> {
   const target = deliveryZipTarget(marketplace, zipCode);
   const cooldownUntil = zipFailureCooldownUntil.get(target) ?? 0;
   if (cooldownUntil > Date.now()) {
@@ -146,10 +178,13 @@ async function applyDeliveryZipCodeSafely(context: BrowserContext, marketplace: 
   let zipPage: Page | undefined;
   try {
     zipPage = await context.newPage();
+    throwIfAborted(signal);
     await withTimeout(setDeliveryZipCode(zipPage, marketplace, zipCode), zipSetupTimeoutMs(), "Delivery ZIP setup");
+    throwIfAborted(signal);
     verifiedDeliveryTargets.set(context, target);
     zipFailureCooldownUntil.delete(target);
   } catch (error) {
+    throwIfAborted(signal);
     const cooldown = zipFailureCooldownMs();
     if (cooldown > 0) {
       zipFailureCooldownUntil.set(target, Date.now() + cooldown);

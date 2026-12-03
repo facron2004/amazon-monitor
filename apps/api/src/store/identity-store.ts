@@ -22,6 +22,7 @@ type IdentityStoreMethods = Pick<
   | "createUser"
   | "replaceBootstrapAdmin"
   | "listUsers"
+  | "getUser"
   | "getUserByUsername"
   | "verifyUserCredentials"
   | "recordUserLogin"
@@ -103,6 +104,11 @@ export function createIdentityStore(db: DatabaseSync): IdentityStoreMethods {
     listUsers() {
       const rows = db.prepare("SELECT * FROM users ORDER BY id ASC").all() as unknown as UserRow[];
       return rows.map(mapUser);
+    },
+
+    getUser(id) {
+      const row = db.prepare("SELECT * FROM users WHERE id = ? LIMIT 1").get(id) as unknown as UserRow | undefined;
+      return row ? mapUser(row) : null;
     },
 
     getUserByUsername(username) {

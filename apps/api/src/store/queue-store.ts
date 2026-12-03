@@ -7,6 +7,7 @@ import type { ClaimedCollectJob, CollectJob, Store } from "./types.js";
 type QueueStoreMethods = Pick<
   Store,
   | "pushJob"
+  | "getQueueSummary"
   | "claimNextJob"
   | "renewJobLease"
   | "isJobLeaseActive"
@@ -263,6 +264,40 @@ export function createQueueStore(db: DatabaseSync): QueueStoreMethods {
         `).run(errorMessage, nextRetryCount, nextAttemptAt, id, leaseOwner, leaseToken, nowIso());
         return result.changes > 0;
       }
+    },
+
+    getQueueSummary(orgId) {
+      const rows = db.prepare(`
+        SELECT task_type AS task_type,
+               SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
+               SUM(CASE WHEN status = 'processing' THEN 1 ELSE 0 END) AS processing,
+               SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed,
+               MIN(CASE WHEN status = 'pending' THEN created_at END) AS oldest_pending
+        FROM amazon_collect_job_queue
+        ${orgId === undefined ? "" : "WHERE org_id = ?"}
+        GROUP BY task_type
+        ORDER BY task_type
+      `).all(...(orgId === undefined ? [] : [orgId])) as unknown as Array<{
+        task_type: string;
+        pending: number;
+        processing: number;
+        failed: number;
+        oldest_pending: string | null;
+      }>;
+      const now = Date.parse(nowIso());
+      return rows.map((row) => {
+        const oldest = row.oldest_pending ? Date.parse(row.oldest_pending) : Number.NaN;
+        return {
+          taskType: row.task_type,
+          pending: Number(row.pending ?? 0),
+          processing: Number(row.processing ?? 0),
+          failed: Number(row.failed ?? 0),
+          oldestPendingMinutes: Number.isFinite(oldest) && Number.isFinite(now)
+            ? Math.max(0, Math.round((now - oldest) / 60_000))
+            : null,
+          oldestPendingAt: row.oldest_pending ?? null
+        };
+      });
     },
 
     listJobs(limit = 50, offset = 0, orgId) {

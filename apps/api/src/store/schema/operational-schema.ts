@@ -72,6 +72,8 @@ CREATE TABLE IF NOT EXISTS amazon_collect_task_log (
   helpful_review_count INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_collect_task_log_org_id ON amazon_collect_task_log(org_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_collect_task_log_org_time ON amazon_collect_task_log(org_id, start_time);
+CREATE INDEX IF NOT EXISTS idx_collect_task_log_type_time ON amazon_collect_task_log(task_type, start_time);
 
 CREATE TABLE IF NOT EXISTS amazon_daily_report (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

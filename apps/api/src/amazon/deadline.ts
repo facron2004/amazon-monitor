@@ -1,4 +1,5 @@
 import { intEnv } from "./config.js";
+import { throwIfAborted, type AbortableCollectOptions } from "./abort.js";
 
 /**
  * Time budget for a single collect job.
@@ -61,6 +62,14 @@ export function hasCollectionBudget(deadlineAt: number | undefined, estimatedWor
     return true;
   }
   return Date.now() + Math.max(0, estimatedWorkMs) < deadlineAt;
+}
+
+export function canStartFirstListPage(options: AbortableCollectOptions, label: string): boolean {
+  throwIfAborted(options.signal);
+  if (hasCollectionBudget(options.deadlineAt, LIST_PAGE_BUDGET_MS)) return true;
+  console.warn(`[Collector] ${label} stopped before the first page: job time budget exhausted.`);
+  options.onPhaseStats?.({ pageCount: 0, cardCount: 0, detailCount: 0, listMs: 0, detailMs: 0 });
+  return false;
 }
 
 /** Floor for a clamped navigation timeout, so a page is never given zero chance. */

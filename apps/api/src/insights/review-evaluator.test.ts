@@ -24,16 +24,28 @@ describe("evaluateDueInsightEventReviews", () => {
       const otherOrg = store.createOrganization({ name: "Other review team" });
       const date = "2026-06-22";
       const asin = "B0EVIDENCE";
+      const nullPriceAsin = "B0NULLPRC1";
+      const missingPriceAsin = "B0NOPRICE1";
       const base = sampleRouteLikeEvent();
       const categories = ["First", "Second"].map((name) => store.createCategoryMonitor({
         name, marketplace: "amazon.com", categoryUrl: "https://www.amazon.com/Best-Sellers/zgbs", crawlTopN: 100
       }));
       const [first, second] = categories;
       for (const [category, rank] of [[first, 15], [second, 75]] as const) {
-        store.insertCategorySnapshots(decorateBestsellerSnapshots({
+        const products = [product(rank, asin, "Ice Maker", "Acme", 100, null, null, 200)];
+        if (category.id === first.id) {
+          products.push(product(65, nullPriceAsin, "No Current Price", "Acme", 100, null, null, 200));
+          products.push(product(66, missingPriceAsin, "No Price Record", "Acme", 100, null, null, 200));
+        }
+        const snapshots = decorateBestsellerSnapshots({
           categoryId: category.id, categoryName: category.name, marketplace: category.marketplace, snapshotDate: date,
-          products: [product(rank, asin, "Ice Maker", "Acme", 100, null, null, 200)]
-        }));
+          products
+        });
+        store.insertCategorySnapshots(snapshots);
+        store.replaceProductPriceHistoryForDate(category.id, date, [
+          { ...snapshots[0], currentPrice: category.id === first.id ? 80 : 120 },
+          ...(category.id === first.id ? [{ ...snapshots[1], currentPrice: null }] : [])
+        ], []);
       }
       const newEvent = (id: string, categoryId: number, orgId = 1) =>
         store.upsertInsightEvent({ ...base, id, categoryId, orgId, asin });
@@ -44,16 +56,28 @@ describe("evaluateDueInsightEventReviews", () => {
       const byBrand = ["Acme", "A second brand"].map((brand, index) => store.upsertInsightEvent({
         ...base, id: `brand-event-${index}`, categoryId: first.id, orgId: 1, asin: null, brand, eventType: "BRAND_MATRIX_SURGE"
       }));
+      const priceDrops = [nullPriceAsin, missingPriceAsin].map((dropAsin) => store.upsertInsightEvent({
+        ...base, id: `price-drop-${dropAsin}`, categoryId: first.id, asin: dropAsin, eventType: "PRICE_DROP",
+        evidence: { ...base.evidence, priceAfter: 100 }
+      }));
       const snapshots = vi.spyOn(store, "listCategorySnapshots");
       const prices = vi.spyOn(store, "listProductPriceHistory");
+      const reviewPrices = vi.spyOn(store, "getCategoryReviewPrices");
       const brands = vi.spyOn(store, "listBrandMatrix");
 
-      const reviewed = new Map(evaluateDueInsightEventReviews(store, date).map((event) => [event.id, event.reviewResult]));
+      const reviewed = new Map(evaluateDueInsightEventReviews(store, date).map((event) => [event.id, event]));
 
-      expect(byAsin.map((event) => reviewed.get(event.id))).toEqual(["CONFIRMED", "CONFIRMED", "CONTINUING", "UNCLEAR"]);
-      expect(byBrand.map((event) => reviewed.get(event.id))).toEqual(["FAILED", "FAILED"]);
+      expect(byAsin.map((event) => reviewed.get(event.id)?.reviewResult)).toEqual(["CONFIRMED", "CONFIRMED", "CONTINUING", "UNCLEAR"]);
+      expect(byBrand.map((event) => reviewed.get(event.id)?.reviewResult)).toEqual(["FAILED", "FAILED"]);
+      expect(reviewed.get(byAsin[0].id)?.userNote).toContain("当前价格 $80");
+      expect(reviewed.get(byAsin[2].id)?.userNote).toContain("当前价格 $120");
+      expect(reviewed.get(byAsin[3].id)?.userNote).not.toContain("当前价格");
+      expect(reviewed.get(priceDrops[0].id)).toMatchObject({ reviewResult: "CONFIRMED", userNote: expect.stringContaining("当前价格 暂无") });
+      expect(reviewed.get(priceDrops[1].id)?.reviewResult).toBe("CONFIRMED");
+      expect(reviewed.get(priceDrops[1].id)?.userNote).not.toContain("当前价格");
       expect(snapshots).toHaveBeenCalledTimes(3);
-      expect(prices).toHaveBeenCalledTimes(2);
+      expect(prices).not.toHaveBeenCalled();
+      expect(reviewPrices.mock.calls).toEqual([[first.id, date, 1], [second.id, date, 1]]);
       expect(brands).toHaveBeenCalledOnce();
     } finally {
       db.close();
@@ -118,23 +142,24 @@ describe("evaluateDueInsightEventReviews", () => {
     expect(evaluateDueInsightEventReviews(store, "2026-06-22")).toEqual([]);
   });
 
-  // categoryId 过滤:evaluator 只评指定 category 的 due events
-  it("filters review candidates by categoryId when provided", async () => {
+  it("filters review candidates by organization and category when provided", () => {
     const db = new DatabaseSync(":memory:");
     initSchema(db);
     const store = createStore(db);
-    // 直接插两个不同 categoryId 的 due events
+    const otherOrg = store.createOrganization({ name: "Other review organization" });
     const base = sampleRouteLikeEvent();
     const eventA = { ...base, id: "2026-06-19|cat:1|asin:A|NEW_TOP50_ENTRY", categoryId: 1, asin: "A", brand: null };
     const eventB = { ...base, id: "2026-06-19|cat:2|asin:B|NEW_TOP50_ENTRY", categoryId: 2, asin: "B", brand: null };
     store.upsertInsightEvent(eventA);
     store.upsertInsightEvent(eventB);
+    const foreignEvent = store.upsertInsightEvent({ ...eventA, orgId: otherOrg.id });
 
-    const reviewed = evaluateDueInsightEventReviews(store, "2026-06-22", { categoryId: 1 });
+    const reviewed = evaluateDueInsightEventReviews(store, "2026-06-22", { orgId: 1, categoryId: 1 });
     expect(reviewed).toHaveLength(1);
     expect(reviewed[0]).toMatchObject({ categoryId: 1 });
     expect(store.getInsightEvent(eventA.id)?.status).not.toBe("TODO");
     expect(store.getInsightEvent(eventB.id)?.status).toBe("TODO");
+    expect(store.getInsightEvent(foreignEvent.id, otherOrg.id)?.status).toBe("TODO");
   });
 
   // evaluateMissingAsin:DROPPED_FROM_TOP100 缺席 → CONFIRMED,正事件缺席 → FAILED

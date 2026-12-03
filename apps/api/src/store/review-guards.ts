@@ -12,6 +12,7 @@ type ReviewNeighbors = {
 };
 
 type ReviewCountRow = Pick<ReviewNeighbors, "category_id" | "asin" | "snapshot_date"> & { review_count: number };
+type ReviewNeighborCounts = Pick<ReviewNeighbors, "prev_rc" | "next_rc">;
 
 const MAX_BOUNDED_REVIEW_ROWS = 1000;
 
@@ -49,15 +50,14 @@ export function sanitizeBestsellerSnapshotRows(db: DatabaseSync, rows: Bestselle
   const neighborColumns = `s.category_id, s.asin, s.snapshot_date,
     LAG(s.review_count) OVER w AS prev_rc, LEAD(s.review_count) OVER w AS next_rc`;
   const neighborWindow = "WINDOW w AS (PARTITION BY s.category_id, s.asin ORDER BY s.snapshot_date)";
-  const neighborMap = new Map<string, Pick<ReviewNeighbors, "prev_rc" | "next_rc">>();
+  let neighborMap: Map<string, ReviewNeighborCounts> | null = null;
 
   // Keep the nearest non-null date on either side so edge rows have the same neighbors.
   const useBoundedHistory = checkable.length <= MAX_BOUNDED_REVIEW_ROWS;
-  let needsLegacyWindow = false;
   if (useBoundedHistory) {
     const placeholders = pairs.map(() => "(?, ?, ?, ?)").join(", ");
     const params = pairs.flatMap((pair) => [pair.categoryId, pair.asin, pair.firstDate, pair.lastDate]);
-    const neighbors = db.prepare(
+    const history = db.prepare(
       `WITH target(category_id, asin, first_date, last_date) AS (VALUES ${placeholders}),
        bounds AS MATERIALIZED (
          SELECT t.*,
@@ -75,20 +75,16 @@ export function sanitizeBestsellerSnapshotRows(db: DatabaseSync, rows: Bestselle
            ), t.last_date) AS upper_date
          FROM target t
        )
-       SELECT ${neighborColumns}
+       SELECT s.category_id, s.asin, s.snapshot_date, s.review_count
        FROM bounds t CROSS JOIN amazon_bestseller_rank_snapshot s INDEXED BY idx_bestseller_asin_date
        WHERE s.category_id = t.category_id AND s.asin = t.asin
          AND s.snapshot_date BETWEEN t.lower_date AND t.upper_date AND s.review_count IS NOT NULL
-       ${neighborWindow}`
-    ).all(...params) as ReviewNeighbors[];
-    for (const n of neighbors) {
-      neighborMap.set(`${n.category_id}|${n.asin}|${n.snapshot_date}`, n);
-    }
-    // Legacy rows can share a date. Keep the original window plan for ordered ties.
-    needsLegacyWindow = neighborMap.size !== neighbors.length;
+       ORDER BY s.category_id, s.asin, s.snapshot_date`
+    ).all(...params) as ReviewCountRow[];
+    neighborMap = buildReviewNeighbors(history);
   }
 
-  if (!useBoundedHistory || needsLegacyWindow) {
+  if (!neighborMap) {
     const placeholders = pairs.map(() => "(?, ?)").join(", ");
     const params = pairs.flatMap((pair) => [pair.categoryId, pair.asin]);
     const target = `WITH target(category_id, asin) AS (VALUES ${placeholders})`;
@@ -96,32 +92,20 @@ export function sanitizeBestsellerSnapshotRows(db: DatabaseSync, rows: Bestselle
       JOIN target t ON s.category_id = t.category_id AND s.asin = t.asin
       WHERE s.review_count IS NOT NULL`;
 
-    if (!needsLegacyWindow) {
-      // A single ordered read gives each record its neighbors without SQL window passes.
+    if (!useBoundedHistory) {
       const history = db.prepare(
         `${target} SELECT s.category_id, s.asin, s.snapshot_date, s.review_count
          ${historyScope} ORDER BY s.category_id, s.asin, s.snapshot_date`
       ).all(...params) as ReviewCountRow[];
-      for (let i = 0; i < history.length; i += 1) {
-        const row = history[i];
-        const before = history[i - 1];
-        const after = history[i + 1];
-        const previousOfSameProduct = before?.category_id === row.category_id && before.asin === row.asin;
-        if (previousOfSameProduct && before.snapshot_date === row.snapshot_date) {
-          needsLegacyWindow = true;
-          break;
-        }
-        neighborMap.set(`${row.category_id}|${row.asin}|${row.snapshot_date}`, {
-          prev_rc: previousOfSameProduct ? before.review_count : null,
-          next_rc: after?.category_id === row.category_id && after.asin === row.asin ? after.review_count : null
-        });
-      }
+      neighborMap = buildReviewNeighbors(history);
     }
 
-    if (needsLegacyWindow) {
+    if (!neighborMap) {
+      // Legacy rows can share a date. Keep the original window plan for ordered ties.
       const neighbors = db.prepare(
         `${target} SELECT ${neighborColumns} ${historyScope} ${neighborWindow}`
       ).all(...params) as ReviewNeighbors[];
+      neighborMap = new Map();
       for (const n of neighbors) {
         neighborMap.set(`${n.category_id}|${n.asin}|${n.snapshot_date}`, n);
       }
@@ -143,6 +127,22 @@ export function sanitizeBestsellerSnapshotRows(db: DatabaseSync, rows: Bestselle
     }
     return row;
   });
+}
+
+function buildReviewNeighbors(history: ReviewCountRow[]): Map<string, ReviewNeighborCounts> | null {
+  const neighbors = new Map<string, ReviewNeighborCounts>();
+  for (let i = 0; i < history.length; i += 1) {
+    const row = history[i];
+    const before = history[i - 1];
+    const after = history[i + 1];
+    const previousOfSameProduct = before?.category_id === row.category_id && before.asin === row.asin;
+    if (previousOfSameProduct && before.snapshot_date === row.snapshot_date) return null;
+    neighbors.set(`${row.category_id}|${row.asin}|${row.snapshot_date}`, {
+      prev_rc: previousOfSameProduct ? before.review_count : null,
+      next_rc: after?.category_id === row.category_id && after.asin === row.asin ? after.review_count : null
+    });
+  }
+  return neighbors;
 }
 
 export function sanitizeProductPriceHistory(item: ProductPriceHistory): ProductPriceHistory {

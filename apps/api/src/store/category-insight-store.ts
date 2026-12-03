@@ -8,6 +8,7 @@ import {
   type CategorySignalRow
 } from "./snapshot-mappers.js";
 import { shouldExposeActivityEvent } from "./review-guards.js";
+import { ensureBrandMatrixQualityColumns } from "./brand-matrix-quality-migration.js";
 import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, whereGte, whereLte, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
@@ -25,6 +26,7 @@ type CategoryInsightStoreMethods = Pick<
 >;
 
 export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightStoreMethods {
+  ensureBrandMatrixQualityColumns(db);
   return {
     replaceBrandMatrix(categoryId, date, items) {
       const stmt = db.prepare(
@@ -32,8 +34,8 @@ export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightSto
          (category_id, category_name, marketplace, snapshot_date, brand, product_count_top100, product_count_top50,
           product_count_top20, best_rank, average_rank, new_entry_count, dropped_count, rank_up_count,
           rank_down_count, price_down_count, coupon_count, deal_count, badge_count, bought_in_past_month_total,
-          five_star_share_avg, top_asins_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          five_star_share_avg, avg_price, avg_rating, avg_review_count, top_asins_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       withTransaction(db, () => {
         db.prepare("DELETE FROM amazon_brand_matrix_snapshot WHERE category_id = ? AND snapshot_date = ?").run(categoryId, date);
@@ -59,6 +61,9 @@ export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightSto
             item.badgeCount ?? 0,
             item.boughtInPastMonthTotal ?? 0,
             item.fiveStarShareAvg ?? null,
+            item.avgPrice ?? null,
+            item.avgRating ?? null,
+            item.avgReviewCount ?? null,
             JSON.stringify(item.topAsins)
           );
         }

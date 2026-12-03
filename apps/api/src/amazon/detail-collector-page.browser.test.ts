@@ -1,20 +1,56 @@
 import { chromium } from "playwright";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { readDetailWithRetry, resolveBrandFromStorePage } from "./detail-collector-page.js";
+import { extractProductDetailRanks } from "./parsers/product-detail-parser.js";
 
-it.each([
-  { mode: "dom", rating: 4.6, reviewCount: 2345 },
-  { mode: "partial", rating: 4.4, reviewCount: 2345 },
-  { mode: "embedded", rating: 4.7, reviewCount: 876 }
-])("reads late metrics from a $mode detail page", async ({ mode, rating, reviewCount }) => {
+it("skips unrelated rank nodes but keeps hidden and rendered rank fallbacks", async () => {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
     await page.setContent(`
+      <div id="unrelated">Other appliances</div>
+      <h1 id="productTitle">Fixture Ice Maker</h1>
+      <p>500+ bought in past month</p>
+      <p>Date First Available June 21, 2024</p>
+    `);
+    await page.evaluate(() => {
+      const unrelated = document.getElementById("unrelated")!;
+      Object.defineProperty(unrelated, "innerText", { get() { throw new Error("Unexpected rank scan"); } });
+    });
+    await expect(page.evaluate(extractProductDetailRanks)).resolves.toMatchObject({
+      bsrRank: null, bsrText: null, bestsellerRanks: [], boughtInPastMonth: 500, dateFirstAvailable: "2024-06-21"
+    });
+
+    for (const rankMarkup of [
+      "<div hidden>Best Sellers Rank #7 in Ice Makers</div>",
+      "<div>Best <span hidden>ignore this</span>Sellers <b>Rank</b> #7 in Ice Makers</div>",
+      "<span>Best Sellers Rank #7 in Ice Makers</span>"
+    ]) {
+      await page.setContent(rankMarkup);
+      await expect(page.evaluate(extractProductDetailRanks)).resolves.toMatchObject({
+        bsrRank: 7, bsrCategory: "Ice Makers", bsrText: "Best Sellers Rank #7 in Ice Makers"
+      });
+    }
+  } finally {
+    await browser.close();
+  }
+}, 15000);
+
+it.each([
+  { mode: "dom", rating: 4.6, reviewCount: 2345 },
+  { mode: "partial", rating: 4.4, reviewCount: 2345 },
+  { mode: "embedded", rating: 4.7, reviewCount: 876 },
+  { mode: "hidden", rating: 4.6, reviewCount: 2345 }
+])("reads late metrics from a $mode detail page", async ({ mode, rating, reviewCount }) => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    const poll = vi.spyOn(page, "waitForFunction");
+    await page.setContent(`
       <h1 id="productTitle">Fixture Ice Maker</h1>
       <span id="priceblock_ourprice">$129.99</span>
       <span id="acrPopover" title="${mode === "partial" ? "4.4 out of 5 stars" : "Loading rating"}"></span>
-      <span id="acrCustomerReviewText">Loading reviews</span>
+      <span id="acrCustomerReviewText" ${mode === "hidden" ? "hidden" : ""}>Loading reviews</span>
       <div id="couponFeatureDiv">Save $10 with coupon</div>
       <div id="SalesRank">Best Sellers Rank #7 in Ice Makers</div>
     `);
@@ -22,7 +58,9 @@ it.each([
       const rating = document.getElementById("acrPopover");
       const count = document.getElementById("acrCustomerReviewText");
       if (fixtureMode === "partial") setTimeout(() => rating?.remove(), 200);
-      if (fixtureMode === "dom") setTimeout(() => rating?.setAttribute("title", "4,6 von 5 Sternen"), 200);
+      if (fixtureMode === "dom" || fixtureMode === "hidden") {
+        setTimeout(() => rating?.setAttribute("title", "4,6 von 5 Sternen"), 200);
+      }
       setTimeout(() => {
         if (fixtureMode === "embedded") {
           const payload = document.createElement("div");
@@ -32,7 +70,7 @@ it.each([
           count?.setAttribute("aria-label", "2,345 ratings");
         }
         document.getElementById("couponFeatureDiv")?.remove();
-      }, 450);
+      }, fixtureMode === "hidden" ? 1500 : 450);
     }, mode);
 
     await expect(readDetailWithRetry(page)).resolves.toMatchObject({
@@ -42,6 +80,9 @@ it.each([
       bsrRank: 7,
       couponText: null
     });
+    if (mode === "hidden") {
+      expect(poll).toHaveBeenCalledWith(expect.any(Function), expect.anything(), expect.objectContaining({ timeout: 3200 }));
+    }
   } finally {
     await browser.close();
   }

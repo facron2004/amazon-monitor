@@ -739,7 +739,7 @@ function normalizeImportPayload(
 
 function ensureOwnerInOrg(store: Store, ownerId: number | undefined, orgId: number): void {
   if (ownerId === undefined) return;
-  const owner = store.listUsers().find((user) => user.id === ownerId);
+  const owner = store.getUser(ownerId);
   if (!owner || owner.orgId !== orgId) {
     throw Object.assign(new Error("Owner not found"), { statusCode: 404 });
   }

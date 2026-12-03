@@ -179,8 +179,9 @@ export async function runCollectionForKeyword(
     const historyCards = historyCompetition.reduce((sum, point) => sum + point.cardCount, 0);
     const historySponsored = historyCompetition.reduce((sum, point) => sum + point.sponsoredCount, 0);
     const previousAdsShare = historyCards > 0 ? Math.round((historySponsored / historyCards) * 100) : null;
+    const recentStart = shiftIsoDate(date, -2);
     const recentShares = todayCompetition
-      ? [...store.listKeywordCompetition(keyword.id, shiftIsoDate(date, -2), shiftIsoDate(date, -1))
+      ? [...historyCompetition.filter((point) => point.date >= recentStart)
         .map((point) => Math.round((point.sponsoredCount / Math.max(1, point.cardCount)) * 100)),
       Math.round((todayCompetition.sponsoredCount / Math.max(1, todayCompetition.cardCount)) * 100)]
       : [];

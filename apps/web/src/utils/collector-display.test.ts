@@ -7,6 +7,12 @@ import {
   collectFailureRateLabel,
   qualityGapStreaks,
   collectorHealthAdvice,
+  queueSummaryDetail,
+  collectorLimitGroupLabel,
+  collectorLimitKeyLabel,
+  formatCollectorLimitValue,
+  throughputDetail,
+  throughputMarketplaceDetail,
   collectorHealthScore,
   collectFailureTrendLabel,
   matchCollectorLog,
@@ -395,5 +401,92 @@ describe("collectorHealthScore with detail cache hit rate", () => {
       "详情缓存命中率 5%（-5）"
     );
     expect(collectorHealthScore({ ...base, detailCacheHitRate: 40 }).score).toBe(100);
+  });
+});
+
+describe("collector queue and throughput details", () => {
+  it("formats per-task-type queue rows including the oldest wait", () => {
+    expect(queueSummaryDetail({
+      rows: [
+        { taskType: "keyword", pending: 2, processing: 1, failed: 0, oldestPendingMinutes: 12 },
+        { taskType: "category", pending: 0, processing: 0, failed: 1, oldestPendingMinutes: null }
+      ]
+    })).toBe("keyword：pending 2 / processing 1 / failed 0，最久等待 12 分钟；category：pending 0 / processing 0 / failed 1");
+    expect(queueSummaryDetail(null)).toBeUndefined();
+  });
+
+  it("groups throughput by day, newest first, and averages durations", () => {
+    expect(throughputDetail({
+      rows: [
+        { date: "2026-12-01", taskType: "keyword_collect", jobs: 2, failures: 1, avgDurationSeconds: 4 },
+        { date: "2026-12-01", taskType: "category_collect", jobs: 1, failures: 0, avgDurationSeconds: 8 },
+        { date: "2026-12-02", taskType: "keyword_collect", jobs: 3, failures: 0, avgDurationSeconds: null }
+      ]
+    })).toBe("2026-12-02：3 次 / 失败 0；2026-12-01：3 次 / 失败 1 · 平均 6 秒");
+    expect(throughputDetail({ rows: [] })).toBeUndefined();
+  });
+});
+
+describe("collector limit labels", () => {
+  it("formats numbers, booleans and viewport objects", () => {
+    expect(formatCollectorLimitValue(16)).toBe("16");
+    expect(formatCollectorLimitValue(true)).toBe("是");
+    expect(formatCollectorLimitValue("domcontentloaded")).toBe("domcontentloaded");
+    expect(formatCollectorLimitValue({ width: 1440, height: 900 })).toBe("1440×900");
+  });
+
+  it("falls back to the raw key when unmapped", () => {
+    expect(collectorLimitKeyLabel("cacheMaxItems")).toBe("缓存上限");
+    expect(collectorLimitKeyLabel("newKnob")).toBe("newKnob");
+    expect(collectorLimitGroupLabel("search")).toBe("SERP 采集");
+    expect(collectorLimitGroupLabel("worker")).toBe("Worker 队列");
+    expect(collectorLimitGroupLabel("budgets")).toBe("时间预算");
+    expect(collectorLimitGroupLabel("future")).toBe("future");
+  });
+});
+
+describe("throughputMarketplaceDetail", () => {
+  it("splits totals by marketplace when more than one site is involved", () => {
+    expect(throughputMarketplaceDetail({
+      rows: [
+        { marketplace: "amazon.com", jobs: 3, failures: 0 },
+        { marketplace: "amazon.co.uk", jobs: 1, failures: 1 }
+      ]
+    })).toBe("amazon.com：3 次 / 失败 0；amazon.co.uk：1 次 / 失败 1");
+  });
+
+  it("prefers the server-provided byMarketplace totals", () => {
+    expect(
+      throughputMarketplaceDetail({
+        rows: [],
+        byMarketplace: [
+          { marketplace: "amazon.com", jobs: 5, failures: 1 },
+          { marketplace: "amazon.de", jobs: 2, failures: 0 }
+        ]
+      })
+    ).toBe("amazon.com：5 次 / 失败 1；amazon.de：2 次 / 失败 0");
+  });
+
+  it("stays silent for a single marketplace or no rows", () => {
+    expect(throughputMarketplaceDetail({ rows: [{ marketplace: "amazon.com", jobs: 3, failures: 0 }] })).toBeUndefined();
+    expect(throughputMarketplaceDetail({ rows: [] })).toBeUndefined();
+  });
+});
+
+describe("collectorHealthScore with queue wait", () => {
+  const base = {
+    failureRate: 0,
+    criticalTriggerRate: 0,
+    coolingAsinCount: 0,
+    detailShareWarning: null
+  };
+
+  it("penalises a queue whose oldest job waits over an hour", () => {
+    expect(collectorHealthScore({ ...base, queueOldestMinutes: 90 }).score).toBe(95);
+    expect(collectorHealthScore({ ...base, queueOldestMinutes: 90 }).breakdown).toContain(
+      "队列最久等待 90 分钟（-5）"
+    );
+    expect(collectorHealthScore({ ...base, queueOldestMinutes: 10 }).score).toBe(100);
+    expect(collectorHealthAdvice(["队列最久等待 90 分钟（-5）"])?.label).toBe("检查队列等待");
   });
 });

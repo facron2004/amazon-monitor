@@ -35,6 +35,9 @@ export interface BrandMatrixSnapshot {
   avgPrice?: NullableNumber;
   minPrice?: NullableNumber;
   maxPrice?: NullableNumber;
+  /** Mean star rating / review count across the brand's ranked listings. */
+  avgRating?: NullableNumber;
+  avgReviewCount?: NullableNumber;
 }
 
 export type CategorySignalType =
@@ -207,6 +210,14 @@ export interface CategoryReportInput {
     /** Missing/duplicate rank detail when the collection was partial. */
     gaps?: string | null;
   } | null;
+  /** Thresholds for the price/quality opportunity section. */
+  opportunityThresholds?: {
+    /** Minimum average rating (default 4.4). */
+    ratingFloor?: number;
+    /** Minimum Top100 listings (default 3). */
+    minProducts?: number;
+  } | null;
+
   /** Brand concentration (CR3) per ranking depth, oldest API shape: see brand-concentration.ts. */
   brandConcentration?: Array<{
     limit: number;

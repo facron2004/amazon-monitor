@@ -54,20 +54,29 @@ export function formatMoneyForMarketplace(
   return formatMarketplaceMoney(value, marketplace?.trim() || "amazon.com");
 }
 
+const currencyFormatters = new Map<string, Intl.NumberFormat>();
+const plainAmountFormatter = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+
 export function formatMarketplaceMoney(value: number | null, marketplace: string): string {
   if (value === null) return "--";
   const code = normalizeMarketplaceCode(marketplace);
   if (!code) return `${marketplace} ${formatPlainAmount(value)}`;
   const profile = CURRENCY_PROFILES[code];
-  return new Intl.NumberFormat(profile.locale, {
-    style: "currency",
-    currency: profile.currency,
-    maximumFractionDigits: profile.currency === "JPY" ? 0 : 2
-  }).format(value);
+  // Keyed by marketplace code, not currency: EUR formats differently in de/fr/it/es.
+  let formatter = currencyFormatters.get(code);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(profile.locale, {
+      style: "currency",
+      currency: profile.currency,
+      maximumFractionDigits: profile.currency === "JPY" ? 0 : 2
+    });
+    currencyFormatters.set(code, formatter);
+  }
+  return formatter.format(value);
 }
 
 function formatPlainAmount(value: number): string {
-  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 }).format(value);
+  return plainAmountFormatter.format(value);
 }
 
 /** Signed money (deltas), formatted for the marketplace: `+CA$1.00`, `-1,00 €`. */

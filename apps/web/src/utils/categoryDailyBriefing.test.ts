@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BrandMatrixSnapshot } from "@amazon-monitor/shared";
-import { brandPriceBandLabel } from "./categoryDailyBriefing";
+import { brandPriceBandLabel, brandRatingSummary } from "./categoryDailyBriefing";
 
 const brand = (overrides: Partial<BrandMatrixSnapshot> = {}): BrandMatrixSnapshot => ({
   categoryId: 1,
@@ -31,5 +31,15 @@ describe("brandPriceBandLabel", () => {
 
   it("returns null when no price was observed", () => {
     expect(brandPriceBandLabel(brand())).toBeNull();
+  });
+});
+
+describe("brandRatingSummary", () => {
+  it("formats the average rating with the review count", () => {
+    expect(brandRatingSummary(brand({ avgRating: 4.44, avgReviewCount: 750 }))).toBe("4.4★（750 评）");
+  });
+
+  it("returns null when no rating was observed", () => {
+    expect(brandRatingSummary(brand())).toBeNull();
   });
 });

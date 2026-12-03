@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import { ref, watch } from "vue";
+import { watchDebounced } from "@vueuse/core";
 import { FolderOpen } from "@lucide/vue";
+import { computed } from "vue";
 import { storeToRefs } from "pinia";
 import { useCompetitorStore } from "../stores/competitor";
+import { competitorPricePresets } from "../utils/competitor-pool";
 import type { CompetitorFolder } from "@amazon-monitor/shared";
 import {
   competitorSortOptions,
@@ -39,13 +43,39 @@ function setCompetitorPriceMin(raw: string): void {
   competitorPriceMin.value = parsed !== null && Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
+const pricePresets = computed(() => competitorPricePresets(competitorStore.competitors));
+
+function applyPricePreset(preset: "cheap" | "mid" | "premium"): void {
+  const bands = pricePresets.value;
+  if (preset === "cheap") {
+    competitorPriceMin.value = null;
+    competitorPriceMax.value = bands.cheapMax;
+  } else if (preset === "mid") {
+    competitorPriceMin.value = bands.midMin;
+    competitorPriceMax.value = bands.midMax;
+  } else {
+    competitorPriceMin.value = bands.premiumMin;
+    competitorPriceMax.value = null;
+  }
+}
+
 function setCompetitorPriceMax(raw: string): void {
   const parsed = raw.trim() === "" ? null : Number(raw);
   competitorPriceMax.value = parsed !== null && Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
 const emit = defineEmits<Emits>();
+
+// The pool table renders ~1300 rows; writing the filter on every keystroke re-renders all of it.
+const queryInput = ref(props.competitorQuery);
+watch(
+  () => props.competitorQuery,
+  (value) => {
+    if (value !== queryInput.value) queryInput.value = value;
+  }
+);
+watchDebounced(queryInput, (value) => emit("update:competitor-query", value.trim()), { debounce: 250 });
 </script>
 
 <template>
@@ -56,7 +86,7 @@ const emit = defineEmits<Emits>();
     </div>
 
     <div class="panel-controls competitor-controls">
-      <input :value="competitorQuery" placeholder="筛选 ASIN / 标题 / 品牌 / 入池原因" @input="emit('update:competitor-query', ($event.target as HTMLInputElement).value.trim())" />
+      <input v-model="queryInput" placeholder="筛选 ASIN / 标题 / 品牌 / 入池原因" />
       <select :value="competitorSourceFilter" aria-label="按竞品来源筛选" @change="emit('update:competitor-source-filter', ($event.target as HTMLSelectElement).value as CompetitorSourceFilter)">
         <option v-for="option in competitorSourceOptions" :key="option.value" :value="option.value">
           {{ option.label }}
@@ -94,6 +124,11 @@ const emit = defineEmits<Emits>();
         class="competitor-price-input"
         @input="setCompetitorPriceMax(($event.target as HTMLInputElement).value)"
       />
+      <div class="competitor-price-presets" role="group" aria-label="价格带快捷筛选">
+        <button type="button" :disabled="pricePresets.cheapMax === null" @click="applyPricePreset('cheap')">低价</button>
+        <button type="button" :disabled="pricePresets.midMin === null" @click="applyPricePreset('mid')">中间价位</button>
+        <button type="button" :disabled="pricePresets.premiumMin === null" @click="applyPricePreset('premium')">高价</button>
+      </div>
     </div>
 
     <div class="folder-strip">

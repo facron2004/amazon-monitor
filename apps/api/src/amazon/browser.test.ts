@@ -57,7 +57,12 @@ describe("setDeliveryZipCode", () => {
 
     expect(trigger.click).toHaveBeenCalledTimes(1);
     expect(selectLocation.click).toHaveBeenCalledTimes(1);
-    expect(filledValues(page.define("#GLUXZipUpdateInput"))).toEqual(["", "30301"]);
+    const zipInput = page.define("#GLUXZipUpdateInput");
+    expect(filledValues(zipInput)).toEqual(["", "30301"]);
+    const waitsBeforeTyping = page.waitForTimeout.mock.calls.filter((_, index) =>
+      page.waitForTimeout.mock.invocationCallOrder[index] < zipInput.fill.mock.invocationCallOrder[0]
+    );
+    expect(waitsBeforeTyping).not.toContainEqual([800]);
   });
 
   it("types the ZIP without a pointer click so a modal overlay cannot block it", async () => {
