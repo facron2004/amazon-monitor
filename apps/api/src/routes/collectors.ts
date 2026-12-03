@@ -320,6 +320,19 @@ export function registerCollectorRoutes(
       });
     }
 
+    const reviewPasses = store.getReviewCriticalPassStats(30, orgId);
+    const reviewJobs = reviewPasses.reduce((sum, row) => sum + row.jobCount, 0);
+    const starJobs = reviewPasses.reduce((sum, row) => sum + (row.topStarJobCount ?? 0), 0);
+    const starRate = reviewJobs > 0 ? Math.round((starJobs / reviewJobs) * 100) : 0;
+    if (reviewJobs >= 5 && starRate >= 25) {
+      alerts.push({
+        code: "top_star_frequent",
+        severity: "info",
+        title: `五星补采触发率 ${starRate}%`,
+        detail: `${starJobs}/${reviewJobs} 次评论采集触发了五星补采，说明近期样本差评集中，建议查看差评主题`
+      });
+    }
+
     if (retentionIntervalHours() === 0) {
       alerts.push({
         code: "retention_disabled",

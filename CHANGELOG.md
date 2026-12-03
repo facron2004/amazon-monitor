@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **五星补采触发率告警**：告警接口新增 `top_star_frequent`（近 30 天五星补采触发率 ≥25% 且评论采集 ≥5 次，info 级），提示"近期样本差评集中、建议查看差评主题"；运维手册告警规则表同步，用例覆盖 2/5 触发场景。
+
+
+### Added
+
 - **五星补采计数落库**：`amazon_collect_task_log` 新增 `top_star_page_count / top_star_review_count`（建表 + `ensureColumn` 旧库升级），Review 管线写入、任务日志 mapper 读回；`/api/collectors/review-critical-stats` 增加 `topStarJobCount / topStarReviewCount`，面板「补采构成」在有五星补采时显示「五星 N 次」——此前只能从运行日志看到是否触发。
 
 

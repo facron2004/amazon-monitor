@@ -231,6 +231,7 @@ export interface CollectorOperationalAlert {
     | "bsr_quality"
     | "keyword_partial"
     | "detail_cache_low"
+    | "top_star_frequent"
     | "retention_disabled";
   severity: "warning" | "info";
   title: string;

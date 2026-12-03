@@ -953,6 +953,32 @@ describe("collector routes", () => {
     const relaxedQueue = await api.get("/api/collectors/alerts").expect(200);
     expect(relaxedQueue.body.alerts.map((alert: { code: string }) => alert.code)).not.toContain("queue_stuck");
     delete process.env.AMAZON_QUEUE_STUCK_MINUTES;
+
+    const reviewLog = (topStar: number) => store.insertTaskLog({
+      orgId: 1,
+      taskType: "review_voc_collect",
+      keywordId: null,
+      keyword: "ice maker",
+      marketplace: "amazon.com",
+      status: "success",
+      startTime: now,
+      endTime: now,
+      pageCount: 2,
+      successCount: 10,
+      failCount: 0,
+      errorMessage: null,
+      retryCount: 0,
+      topStarPageCount: topStar,
+      topStarReviewCount: topStar * 10
+    });
+    reviewLog(1);
+    reviewLog(1);
+    reviewLog(0);
+    reviewLog(0);
+    reviewLog(0);
+
+    const withStarPass = await api.get("/api/collectors/alerts").expect(200);
+    expect(withStarPass.body.alerts.map((alert: { code: string }) => alert.code)).toContain("top_star_frequent");
     db.close();
 
   });
