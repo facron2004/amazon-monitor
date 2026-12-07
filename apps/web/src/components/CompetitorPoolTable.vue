@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { CalendarDays, ExternalLink, Star, StarOff } from "@lucide/vue";
-import { ElButton, ElOption, ElSelect, ElTag, ElTooltip } from "element-plus";
+import { ElButton, ElOption, ElPagination, ElSelect, ElTag, ElTooltip } from "element-plus";
+import { computed, ref, watch } from "vue";
 import type { AsinWatchLevel, AsinWatchState, CompetitorPoolItem } from "@amazon-monitor/shared";
 import {
   categoryLabel,
@@ -21,6 +22,7 @@ import {
   normalizeCompetitorWatchLevel
 } from "../utils/competitorWatchState";
 import { useWriteAccess } from "../composables/useWriteAccess";
+import { activateRowOnKey } from "../utils/interactive-row";
 import { isNewListing, listingAgeDays } from "../utils/listing-age";
 import { formatMoneyForMarketplace } from "../utils/marketplace-money";
 
@@ -42,6 +44,26 @@ interface Emits {
 const props = defineProps<Props>();
 const emit = defineEmits<Emits>();
 const { canWrite: canManageCompetitors } = useWriteAccess("manage_competitors");
+
+/** 整池 1000+ 行的全量渲染拖慢了筛选、排序和滚动，按页切片只渲染 25 行。 */
+const PAGE_SIZE = 25;
+const currentPage = ref(1);
+const tableWrap = ref<HTMLElement | null>(null);
+const totalPages = computed(() => Math.max(1, Math.ceil(props.visibleCompetitors.length / PAGE_SIZE)));
+const pagedCompetitors = computed(() => {
+  const start = (currentPage.value - 1) * PAGE_SIZE;
+  return props.visibleCompetitors.slice(start, start + PAGE_SIZE);
+});
+
+/* 筛选后行数变少时把页码夹回去，避免停在空页。 */
+watch(totalPages, (pages) => {
+  if (currentPage.value > pages) currentPage.value = pages;
+});
+
+function changePage(page: number): void {
+  currentPage.value = page;
+  tableWrap.value?.scrollTo({ top: 0 });
+}
 
 function watchStateFor(item: CompetitorPoolItem): AsinWatchState | null {
   return findCompetitorWatchState(props.watchStates, item.asin);
@@ -77,7 +99,7 @@ function productCellTitle(item: CompetitorPoolItem): string {
 </script>
 
 <template>
-  <div class="table-wrap compact-scroll competitor-pool-wrap">
+  <div ref="tableWrap" class="table-wrap compact-scroll competitor-pool-wrap">
     <table>
       <thead>
         <tr>
@@ -91,11 +113,15 @@ function productCellTitle(item: CompetitorPoolItem): string {
         </tr>
       </thead>
       <tbody>
+        <!-- Focusable row: Enter/Space open the competitor drawer. No role
+             override — the row must stay a row inside the table. -->
         <tr
-          v-for="item in visibleCompetitors"
+          v-for="item in pagedCompetitors"
           :key="item.asin"
           :class="{ selected: selectedCompetitor?.asin === item.asin }"
+          tabindex="0"
           @click="emit('open-competitor-drawer', item)"
+          @keydown="activateRowOnKey($event, () => emit('open-competitor-drawer', item))"
         >
           <td
             class="product-cell"
@@ -174,6 +200,20 @@ function productCellTitle(item: CompetitorPoolItem): string {
         </tr>
       </tbody>
     </table>
+    <div v-if="visibleCompetitors.length > PAGE_SIZE" class="table-pager">
+      <span class="table-pager-count">
+        共 {{ formatCount(visibleCompetitors.length) }} 个竞品 · 第 {{ currentPage }}/{{ totalPages }} 页
+      </span>
+      <ElPagination
+        size="small"
+        background
+        layout="prev, pager, next"
+        :current-page="currentPage"
+        :page-size="PAGE_SIZE"
+        :total="visibleCompetitors.length"
+        @current-change="changePage"
+      />
+    </div>
   </div>
 </template>
 
@@ -301,5 +341,25 @@ function productCellTitle(item: CompetitorPoolItem): string {
   font-size: 10px !important;
   font-weight: 700;
   margin-top: 0 !important;
+}
+
+/* 分页条贴住 620px 滚动容器的底边，翻页后不用再滚回去找页码。 */
+.table-pager {
+  align-items: center;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--apple-separator);
+  bottom: 0;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 6px 8px;
+  position: sticky;
+  z-index: 1;
+}
+
+.table-pager-count {
+  color: var(--apple-label-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 </style>

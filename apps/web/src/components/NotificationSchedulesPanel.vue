@@ -3,6 +3,10 @@ import { Mail, MessageSquare, RefreshCw, Send, Trash2 } from "@lucide/vue";
 import type { NotificationSchedule } from "@amazon-monitor/shared";
 import type { NotificationForm } from "../types/notification";
 import { statusText } from "../utils/formatters";
+import { useWriteAccess } from "../composables/useWriteAccess";
+import ReadOnlyNotice from "./ReadOnlyNotice.vue";
+
+const { canWrite: canManageNotifications } = useWriteAccess("manage_reports");
 import { formatLocalDateTime, formatWebTimezoneLabel } from "../utils/formatters-time";
 
 interface Props {
@@ -28,7 +32,8 @@ const emit = defineEmits<Emits>();
       <h2>通知计划</h2>
       <span>{{ notificationSchedules.length }} 个计划</span>
     </div>
-    <form class="notification-form" @submit.prevent="emit('create-notification')">
+    <ReadOnlyNotice v-if="!canManageNotifications" />
+    <form v-if="canManageNotifications" class="notification-form" @submit.prevent="emit('create-notification')">
       <input v-model="notificationForm.name" aria-label="通知计划名称" placeholder="计划名称" />
       <select v-model="notificationForm.channel" aria-label="通知发送通道">
         <option value="email">邮箱</option>
@@ -76,14 +81,14 @@ const emit = defineEmits<Emits>();
               <small>{{ item.lastSentAt ? formatLocalDateTime(item.lastSentAt) : item.lastError || "" }}</small>
             </td>
             <td class="row-actions">
-              <button title="立即发送" type="button" :disabled="sendingScheduleId === item.id" @click="emit('send-notification-now', item)">
+              <button title="立即发送" type="button" :disabled="!canManageNotifications || sendingScheduleId === item.id" @click="emit('send-notification-now', item)">
                 <RefreshCw v-if="sendingScheduleId === item.id" :size="16" class="spinning" />
                 <Send v-else :size="16" />
               </button>
-              <button title="切换计划状态" type="button" @click="emit('toggle-notification', item)">
+              <button title="切换计划状态" type="button" :disabled="!canManageNotifications" @click="emit('toggle-notification', item)">
                 <RefreshCw :size="16" />
               </button>
-              <button title="删除计划" type="button" @click="emit('remove-notification', item)">
+              <button title="删除计划" type="button" :disabled="!canManageNotifications" @click="emit('remove-notification', item)">
                 <Trash2 :size="16" />
               </button>
             </td>

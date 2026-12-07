@@ -2,8 +2,10 @@ import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { InventoryPlanLevel, InventoryReplenishmentPlan } from "@amazon-monitor/shared";
 import { inventoryApi, type InventorySettingPayload } from "../api-inventory";
+import { createResponseSequence } from "../utils/latest-response";
 
 export const useInventoryStore = defineStore("inventory", () => {
+  const listSequence = createResponseSequence();
   const plans = ref<InventoryReplenishmentPlan[]>([]);
   const selectedProductId = ref<number | null>(null);
   const loading = ref(false);
@@ -19,15 +21,20 @@ export const useInventoryStore = defineStore("inventory", () => {
   );
 
   async function fetchPlans(date: string): Promise<void> {
+    const token = listSequence.begin();
     loading.value = true;
     error.value = null;
     try {
-      plans.value = await inventoryApi.listPlans({
+      const rows = await inventoryApi.listPlans({
         date,
         q: query.value,
         level: level.value || undefined,
         limit: 100
       });
+      // Drop a superseded response: it belongs to an earlier date/filter and
+      // would replace the rows the operator is looking at right now.
+      if (!listSequence.isCurrent(token)) return;
+      plans.value = rows;
       if (selectedProductId.value === null && plans.value.length > 0) {
         selectedProductId.value = plans.value[0].productId;
       }
@@ -35,9 +42,10 @@ export const useInventoryStore = defineStore("inventory", () => {
         selectedProductId.value = plans.value[0]?.productId ?? null;
       }
     } catch (err) {
+      if (!listSequence.isCurrent(token)) return;
       error.value = (err as Error).message;
     } finally {
-      loading.value = false;
+      if (listSequence.isCurrent(token)) loading.value = false;
     }
   }
 

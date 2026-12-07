@@ -10,6 +10,7 @@ import {
   listCompetitorSnapshotEvidence,
 } from "../services/competitor-history-service.js";
 import { optionalNumber, optionalString } from "./http-utils.js";
+import { requireSessionContext, requireSessionOrganizationId } from "./session-scope.js";
 import {
   categoryCompetitorSchema,
   competitorKeySchema,
@@ -28,10 +29,108 @@ import {
   type CompetitorCsvImportError,
   type CompetitorCsvImportResult,
   type CompetitorSourceType,
+  type CompetitorPoolItem,
   type CreateManualCompetitorInput,
-  type SessionContext,
 } from "@amazon-monitor/shared";
 import { z } from "zod";
+
+/**
+ * Fields the competitor pool list does not ship to the browser.
+ *
+ * The pool view filters, sorts and renders client-side, so the endpoint has to
+ * stay a full (unpaginated) list — but of the 33 mapped fields it only consumes
+ * 23. The dropped ones are worth ~1 MB of the 2.2 MB body, and the body is
+ * where this endpoint's latency lives (SQL read ≈ 10 ms, 2.2 MB response
+ * ≈ 50 ms), so trimming them is the highest-leverage change available here.
+ *
+ * Every entry was verified unused across `apps/web/src` (the pool table,
+ * drawer, filters, KBIs and composables):
+ *   - orgId              every request is already organization-scoped server-side
+ *   - firstSeenKeyword   keyword provenance is not rendered in the pool views
+ *   - lastSeenDate       the pool renders firstSeenDate, not last-seen
+ *   - bestRank           the pool renders latestRank, not the all-time best
+ *   - latestBsrText      BSR free text is not rendered
+ *   - latestBestsellerRanks  only latestBsrRank/latestBsrCategory are rendered
+ *   - firstSeenSource    provenance string is not rendered
+ *   - latestProductUrl   the "open on Amazon" action resolves the URL through
+ *                        `/api/competitors/:asin/link` and only falls back to
+ *                        `https://<marketplace>/dp/<asin>` when that fails
+ *   - createdAt/updatedAt audit timestamps are not rendered
+ */
+const COMPETITOR_LIST_OMITTED_FIELDS = [
+  "orgId",
+  "firstSeenKeyword",
+  "lastSeenDate",
+  "bestRank",
+  "latestBsrText",
+  "latestBestsellerRanks",
+  "firstSeenSource",
+  "latestProductUrl",
+  "createdAt",
+  "updatedAt",
+] as const satisfies ReadonlyArray<keyof CompetitorPoolItem>;
+
+type CompetitorListOmittedField =
+  (typeof COMPETITOR_LIST_OMITTED_FIELDS)[number];
+
+/** Pool-list payload: the full row minus the fields the browser never reads. */
+export type CompetitorListPayloadItem = Omit<
+  CompetitorPoolItem,
+  CompetitorListOmittedField
+>;
+
+/**
+ * Copy the row into a fresh object without the omitted fields. Returning a new
+ * object (instead of `delete`) keeps the store's own item — which callers such
+ * as the EV/pipeline code reuse — untouched.
+ *
+ * The four detail-page facts (A+ / video / brand story / date first available)
+ * are tri-state and only populated for rows whose detail page was actually read
+ * (137 of 1285 rows in the production dataset). Shipping `null` for every other
+ * row would add ≈110 KB to the body for no information, so an unknown flag is
+ * left out of the payload entirely; the drawer and the pool table already treat
+ * "missing" and `null` identically (see `apps/web/src/utils/listing-assets.ts`).
+ */
+function toCompetitorListPayload(
+  item: CompetitorPoolItem,
+): CompetitorListPayloadItem {
+  const {
+    orgId: _orgId,
+    firstSeenKeyword: _firstSeenKeyword,
+    lastSeenDate: _lastSeenDate,
+    bestRank: _bestRank,
+    latestBsrText: _latestBsrText,
+    latestBestsellerRanks: _latestBestsellerRanks,
+    firstSeenSource: _firstSeenSource,
+    latestProductUrl: _latestProductUrl,
+    createdAt: _createdAt,
+    updatedAt: _updatedAt,
+    hasAplusContent,
+    hasVideo,
+    hasBrandStory,
+    dateFirstAvailable,
+    ...rest
+  } = item;
+  void [
+    _orgId,
+    _firstSeenKeyword,
+    _lastSeenDate,
+    _bestRank,
+    _latestBsrText,
+    _latestBestsellerRanks,
+    _firstSeenSource,
+    _latestProductUrl,
+    _createdAt,
+    _updatedAt,
+  ];
+  return {
+    ...rest,
+    ...(hasAplusContent === null ? {} : { hasAplusContent }),
+    ...(hasVideo === null ? {} : { hasVideo }),
+    ...(hasBrandStory === null ? {} : { hasBrandStory }),
+    ...(dateFirstAvailable ? { dateFirstAvailable } : {}),
+  };
+}
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const competitorSnapshotQuerySchema = z.object({
@@ -54,22 +153,6 @@ function requireCompetitorManagement(request: Request): void {
       { statusCode: 403 },
     );
   }
-}
-
-function requireSessionContext(request: Request): SessionContext {
-  const ctx = (request as Request & { sessionContext?: SessionContext })
-    .sessionContext;
-  if (!ctx) {
-    throw Object.assign(new Error("Unauthorized"), { statusCode: 401 });
-  }
-  return ctx;
-}
-
-function sessionOrganizationId(request: Request): number {
-  return (
-    (request as Request & { sessionContext?: SessionContext }).sessionContext
-      ?.organization.id ?? 1
-  );
 }
 
 function isAmazonUrl(url: string): boolean {
@@ -178,7 +261,7 @@ export function registerCompetitorRoutes(app: Express, store: Store): void {
   });
 
   app.get("/api/competitors", (request, response) => {
-    const organizationId = sessionOrganizationId(request);
+    const organizationId = requireSessionOrganizationId(request);
     const keywordId = optionalNumber(request.query.keywordId);
     const keyword = optionalString(request.query.keyword);
     const sourceType = parseCompetitorSourceType(request.query.sourceType);
@@ -190,20 +273,22 @@ export function registerCompetitorRoutes(app: Express, store: Store): void {
       "private, max-age=8, stale-while-revalidate=20",
     );
     response.json(
-      store.listCompetitors({
-        orgId: organizationId,
-        keywordId,
-        keyword,
-        sourceType,
-        tier,
-        priceMin,
-        priceMax,
-      }),
+      store
+        .listCompetitors({
+          orgId: organizationId,
+          keywordId,
+          keyword,
+          sourceType,
+          tier,
+          priceMin,
+          priceMax,
+        })
+        .map(toCompetitorListPayload),
     );
   });
 
   app.get("/api/competitors/kpis", (request, response) => {
-    const organizationId = sessionOrganizationId(request);
+    const organizationId = requireSessionOrganizationId(request);
     const date = isoDate();
     store.captureCompetitorDailyKpiSnapshot(organizationId, date);
     response.setHeader("Cache-Control", "private, no-store");
@@ -258,7 +343,7 @@ export function registerCompetitorRoutes(app: Express, store: Store): void {
   });
 
   app.get("/api/competitor-folders", (request, response) => {
-    const organizationId = sessionOrganizationId(request);
+    const organizationId = requireSessionOrganizationId(request);
     response.setHeader(
       "Cache-Control",
       "private, max-age=15, stale-while-revalidate=30",
@@ -301,7 +386,7 @@ export function registerCompetitorRoutes(app: Express, store: Store): void {
   });
 
   app.get("/api/competitors/:asin/reviews", (request, response) => {
-    const organizationId = sessionOrganizationId(request);
+    const organizationId = requireSessionOrganizationId(request);
     const asin = String(request.params.asin ?? "").trim().toUpperCase();
     if (!/^[A-Z0-9]{10}$/.test(asin)) {
       response.status(400).json({ message: "invalid asin" });
@@ -344,7 +429,7 @@ export function registerCompetitorRoutes(app: Express, store: Store): void {
     const result = store.getProductLink(
       request.params.asin,
       optionalNumber(request.query.keywordId),
-      sessionOrganizationId(request),
+      requireSessionOrganizationId(request),
     );
     if (!result) {
       response.status(404).json({ message: "product link not found" });
@@ -357,7 +442,7 @@ export function registerCompetitorRoutes(app: Express, store: Store): void {
     const result = store.getProductLink(
       request.params.asin,
       optionalNumber(request.query.keywordId),
-      sessionOrganizationId(request),
+      requireSessionOrganizationId(request),
     );
     if (!result) {
       response.status(404).json({ message: "product link not found" });
@@ -373,7 +458,7 @@ export function registerCompetitorRoutes(app: Express, store: Store): void {
   });
 
   app.get("/api/products/:asin/activity-calendar", (request, response) => {
-    const organizationId = sessionOrganizationId(request);
+    const organizationId = requireSessionOrganizationId(request);
     const query = validateQuery(limitDaysQuerySchema, request.query);
     response.setHeader(
       "Cache-Control",

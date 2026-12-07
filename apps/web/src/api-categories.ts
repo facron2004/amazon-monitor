@@ -25,6 +25,11 @@ import type {
   DatedBsrScopeQuery
 } from "./api-types";
 
+export type CategoryCollectRequest = CategoryCollectPayload & {
+  /** Required by the API when `date` is before today. */
+  confirmHistoricalDate?: boolean;
+};
+
 function buildCategoryScopeParams(
   payload: Pick<CategoryPriceHistoryQuery, "date" | "categoryId" | "asin"> & Pick<CategoryActivityEventsQuery, "brand">,
   limit = 500
@@ -75,12 +80,12 @@ export const categoryApi = {
     const params = new URLSearchParams({ date, compareDate });
     return request<CategorySnapshotDiffResponse>(`/categories/${id}/diff?${params.toString()}`);
   },
-  collectCategory: (id: number, payload: CategoryCollectPayload) =>
+  collectCategory: (id: number, payload: CategoryCollectRequest) =>
     request<CollectJob>(`/categories/${id}/collect`, {
       method: "POST",
       body: JSON.stringify(payload)
     }),
-  collectAllCategories: (payload: CategoryCollectPayload) =>
+  collectAllCategories: (payload: CategoryCollectRequest) =>
     request<CollectJob[]>("/categories/collect/run", {
       method: "POST",
       body: JSON.stringify(payload)

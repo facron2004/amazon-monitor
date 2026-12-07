@@ -10,6 +10,11 @@ import CollectorJobsTable from "./collectors/CollectorJobsTable.vue";
 import CollectorTaskLogs from "./collectors/CollectorTaskLogs.vue";
 import DetailRetryCooldownPanel from "./collectors/DetailRetryCooldownPanel.vue";
 import { useWriteAccess } from "../composables/useWriteAccess";
+import {
+  collectionDateError,
+  confirmHistoricalCollection,
+  isHistoricalCollectionDate
+} from "../composables/collect-jobs";
 import { summarizeCollectorError } from "../utils/collector-error-display";
 import ReadOnlyNotice from "./ReadOnlyNotice.vue";
 
@@ -17,8 +22,10 @@ const props = defineProps<{ date: string }>();
 
 const store = useCollectorsStore();
 const { canWrite } = useWriteAccess("manage_collection");
-const { refreshing, running, error, failedJobs, loadedAt, refreshFailed } = storeToRefs(store);
+const { refreshing, running, error, failedJobs, failedJobCount, loadedAt, refreshFailed } = storeToRefs(store);
 const runTaskType = ref<CollectorRunTaskType>("all");
+/** True while the historical-date confirmation dialog owns the click. */
+const confirming = ref(false);
 
 onMounted(() => {
   void refresh();
@@ -37,22 +44,43 @@ async function refresh(): Promise<void> {
 }
 
 async function runCollection(): Promise<void> {
-  if (!canWrite.value || running.value) return;
+  if (!canWrite.value || running.value || confirming.value) return;
+
+  const targetDate = props.date;
+  const dateError = collectionDateError(targetDate);
+  if (dateError) {
+    ElMessage.error(dateError);
+    return;
+  }
+
+  confirming.value = true;
   try {
-    const jobs = await store.runCollection({ taskType: runTaskType.value, date: props.date, forceRefresh: true });
+    if (!(await confirmHistoricalCollection(targetDate))) return;
+    if (running.value) return;
+
+    const jobs = await store.runCollection({
+      taskType: runTaskType.value,
+      date: targetDate,
+      forceRefresh: true,
+      confirmHistoricalDate: isHistoricalCollectionDate(targetDate)
+    });
     if (jobs.length === 0) {
       ElMessage.warning("当前范围没有已启用的采集目标。");
       return;
     }
-    ElMessage.success(`${jobs.length} 个采集任务已入队。`);
+    ElMessage.success(`${jobs.length} 个采集任务已入队，将在后台执行。`);
   } catch (cause) {
     ElMessage.error(cause instanceof Error ? cause.message : String(cause));
+  } finally {
+    confirming.value = false;
   }
 }
 
-function showFailures(): void {
+async function showFailures(): Promise<void> {
   store.statusFilter = "failed";
   store.sort = "failures";
+  try { await store.goToJobsPage(1); }
+  catch (cause) { ElMessage.error(cause instanceof Error ? cause.message : String(cause)); }
 }
 </script>
 
@@ -76,9 +104,14 @@ function showFailures(): void {
           <template #icon><RefreshCw :size="15" /></template>
           {{ refreshing ? "刷新中" : "刷新" }}
         </ElButton>
-        <ElButton type="primary" :loading="running" :disabled="!canWrite || running" @click="runCollection">
+        <ElButton
+          type="primary"
+          :loading="running || confirming"
+          :disabled="!canWrite || running || confirming"
+          @click="runCollection"
+        >
           <template #icon><Play :size="15" /></template>
-          {{ running ? "正在入队" : "运行采集" }}
+          {{ confirming ? "等待确认" : running ? "正在入队" : "运行采集" }}
         </ElButton>
       </div>
     </header>
@@ -96,11 +129,11 @@ function showFailures(): void {
 
     <CollectorHealthPanel />
 
-    <div v-if="failedJobs.length" class="collector-attention-banner">
+    <div v-if="failedJobCount" class="collector-attention-banner">
       <AlertTriangle :size="18" />
       <div>
-        <strong>{{ failedJobs.length }} 个失败任务需要处理</strong>
-        <span>最近失败 #{{ failedJobs[0].id }}：{{ summarizeCollectorError(failedJobs[0].errorMessage) || "未记录错误原因，请检查 Worker 日志。" }}</span>
+        <strong>{{ failedJobCount }} 个失败任务需要处理</strong>
+        <span>{{ failedJobs.length ? `当前页最近失败 #${failedJobs[0].id}：${summarizeCollectorError(failedJobs[0].errorMessage) || "未记录错误原因，请检查 Worker 日志。"}` : "点击“只看失败”加载完整失败队列；行内可直接重试。" }}</span>
       </div>
       <ElButton size="small" @click="showFailures">只看失败</ElButton>
     </div>

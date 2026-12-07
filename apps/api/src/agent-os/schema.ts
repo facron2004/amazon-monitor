@@ -1,5 +1,5 @@
-import type { DatabaseSync } from "node:sqlite";
-import { withTransaction } from "../store/sql-utils.js";
+import type { StoreDatabase } from "../store/store-database.js";
+import { usesPostgresSchema, withTransaction } from "../store/sql-utils.js";
 
 export const agentOsSchemaSql = `
 CREATE TABLE IF NOT EXISTS agent_os_goals (
@@ -109,7 +109,9 @@ CREATE INDEX IF NOT EXISTS idx_agent_os_actions_org_workflow
  * mutate unrelated host-store tables while remaining part of the API store's
  * schema initialization.
  */
-export function initializeAgentOsSchema(db: DatabaseSync): void {
+export function initializeAgentOsSchema(db: StoreDatabase): void {
+  // SQLite-only DDL (`INTEGER PRIMARY KEY AUTOINCREMENT` + `PRAGMA table_info`).
+  if (usesPostgresSchema(db)) return;
   withTransaction(db, () => {
     db.exec(agentOsSchemaSql);
     const columns = db.prepare("PRAGMA table_info(agent_os_workflow_runs)").all() as Array<{ name?: string }>;

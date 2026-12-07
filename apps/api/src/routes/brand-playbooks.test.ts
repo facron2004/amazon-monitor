@@ -116,11 +116,21 @@ function activity(
 }
 
 describe("brand playbook routes", () => {
+  /**
+   * Brand playbooks are organization-scoped through the session, so the requests below must
+   * be authenticated (anonymous access used to fall back to organization 1 and "pass").
+   */
+  async function signedInApi(app: ReturnType<typeof createApiApp>) {
+    const api = request.agent(app);
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+    return api;
+  }
+
   it("builds an evidence-backed brand playbook from existing category evidence", async () => {
     const db = new DatabaseSync(":memory:");
     initSchema(db);
     const store = createStore(db);
-    const app = createApiApp(store);
+    const api = await signedInApi(createApiApp(store));
     const category = store.createCategoryMonitor({
       name: "Ice Makers",
       marketplace: "amazon.com",
@@ -160,7 +170,7 @@ describe("brand playbook routes", () => {
       activity(category, "2026-06-20", "rank_surge", "B0ACMEC003", 18, "high")
     ]);
 
-    const response = await request(app)
+    const response = await api
       .get(`/api/brand-playbooks?categoryId=${category.id}&brand=Acme&date=2026-06-20&windowDays=3`)
       .expect(200);
 
@@ -184,9 +194,9 @@ describe("brand playbook routes", () => {
     const db = new DatabaseSync(":memory:");
     initSchema(db);
     const store = createStore(db);
-    const app = createApiApp(store);
+    const api = await signedInApi(createApiApp(store));
 
-    await request(app).get("/api/brand-playbooks?categoryId=abc&brand=Acme").expect(400);
-    await request(app).get("/api/brand-playbooks?categoryId=999&brand=Acme&date=2026-06-20").expect(404);
+    await api.get("/api/brand-playbooks?categoryId=abc&brand=Acme").expect(400);
+    await api.get("/api/brand-playbooks?categoryId=999&brand=Acme&date=2026-06-20").expect(404);
   });
 });

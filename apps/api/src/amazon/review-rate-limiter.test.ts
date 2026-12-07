@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ReviewRequestPacer } from "./review-rate-limiter.js";
 
 function controlledClock(startAt = 1_000_000) {
@@ -83,6 +83,59 @@ describe("ReviewRequestPacer", () => {
     controller.abort();
 
     await expect(pacer.waitForSlot(controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("rejects cancelled active and queued waits while leaving the original slot for live work", async () => {
+    vi.useFakeTimers();
+    try {
+      const pacer = new ReviewRequestPacer({ minIntervalMs: () => 8_000, jitterMs: () => 0 });
+      const active = new AbortController();
+      const queued = new AbortController();
+      await pacer.waitForSlot();
+      const activeResult = expect(pacer.waitForSlot(active.signal)).rejects.toMatchObject({ name: "AbortError" });
+      const queuedResult = expect(pacer.waitForSlot(queued.signal)).rejects.toMatchObject({ name: "AbortError" });
+      const started = vi.fn();
+      const live = pacer.waitForSlot().then(started);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      queued.abort();
+      await queuedResult;
+      active.abort();
+      await activeResult;
+
+      await vi.advanceTimersByTimeAsync(6_999);
+      expect(started).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await live;
+      expect(started).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a block penalty applied during an abandoned wait", async () => {
+    vi.useFakeTimers();
+    try {
+      const pacer = new ReviewRequestPacer({ minIntervalMs: () => 8_000, jitterMs: () => 0, blockPenaltyMs: () => 30_000 });
+      await pacer.waitForSlot();
+      const controller = new AbortController();
+      const cancelled = expect(pacer.waitForSlot(controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+      const started = vi.fn();
+      const live = pacer.waitForSlot().then(started);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      pacer.noteBlock();
+      controller.abort();
+      await cancelled;
+
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(started).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await live;
+      expect(started).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("noteBlock pushes all future slots out by the adaptive penalty", async () => {

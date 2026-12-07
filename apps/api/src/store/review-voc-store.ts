@@ -1,4 +1,4 @@
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { StoreDatabase, StoreValue } from "./store-database.js";
 import type {
   ProductDataFreshness,
   ProductReview,
@@ -7,6 +7,7 @@ import type {
   ReviewSentiment,
   ReviewVocListFilter,
   ReviewVocSummary,
+  UpsertProductReviewInput,
   UpsertProductReviewSyncStateInput
 } from "@amazon-monitor/shared";
 import {
@@ -16,12 +17,13 @@ import {
   reviewVocWindowDays,
   type ReviewVocWindowStats
 } from "../services/review-voc-service.js";
-import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, type WhereBuilder } from "./sql-utils.js";
+import { buildWhere, clampLimit, clampOffset, insertRowsInBatches, jsonArraySql, nowIso, offsetStoreDate, whereEq, withTransaction, type WhereBuilder } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
 type ReviewVocStoreMethods = Pick<
   Store,
-  "upsertProductReview" | "listProductReviews" | "getReviewVocSummary" | "listReviewVocSummaries"
+  "upsertProductReview" | "upsertProductReviews" | "listProductReviews" | "listProductReviewThemeSamples"
+  | "getReviewVocSummary" | "listReviewVocSummaries"
   | "countProductReviews"
   | "getProductReviewSyncState" | "upsertProductReviewSyncState"
 >;
@@ -61,54 +63,55 @@ interface ReviewProductRow {
   sync_error: string | null;
 }
 
-export function createReviewVocStore(db: DatabaseSync): ReviewVocStoreMethods {
+const productReviewInsertSql = `INSERT INTO own_product_reviews
+  (product_id, review_date, external_review_id, rating, title, body, reviewer_name,
+   variant, verified_purchase, helpful_votes, sentiment, topics_json, data_source,
+   last_synced_at, sync_status, sync_error, created_at)`;
+
+const productReviewConflict = {
+  sql: `ON CONFLICT(product_id, review_date, external_review_id, title, body) DO UPDATE SET
+    rating = excluded.rating,
+    reviewer_name = excluded.reviewer_name,
+    variant = excluded.variant,
+    verified_purchase = excluded.verified_purchase,
+    helpful_votes = excluded.helpful_votes,
+    sentiment = excluded.sentiment,
+    topics_json = excluded.topics_json,
+    data_source = excluded.data_source,
+    last_synced_at = excluded.last_synced_at,
+    sync_status = excluded.sync_status,
+    sync_error = excluded.sync_error`,
+  key: (input: UpsertProductReviewInput) => JSON.stringify([
+    input.productId, input.reviewDate, input.externalReviewId ?? "", input.title, input.body
+  ])
+};
+
+function bindProductReview(input: UpsertProductReviewInput, now: string): StoreValue[] {
+  const sentiment = input.sentiment ?? inferReviewSentiment(input.rating, input.title, input.body);
+  const topics = normalizeReviewTopics(input.topics, input.title, input.body);
+  return [
+    input.productId, input.reviewDate, input.externalReviewId ?? "", input.rating, input.title, input.body,
+    input.reviewerName ?? null, input.variant ?? null, input.verifiedPurchase ? 1 : 0, input.helpfulVotes ?? null,
+    sentiment, JSON.stringify(topics), input.dataSource ?? "manual", input.lastSyncedAt ?? now,
+    input.syncStatus ?? "manual", input.syncError ?? null, now
+  ];
+}
+
+export function createReviewVocStore(db: StoreDatabase): ReviewVocStoreMethods {
   return {
     upsertProductReview(input) {
-      const now = nowIso();
-      const sentiment = input.sentiment ?? inferReviewSentiment(input.rating, input.title, input.body);
-      const topics = normalizeReviewTopics(input.topics, input.title, input.body);
-      db.prepare(
-        `INSERT INTO own_product_reviews
-         (product_id, review_date, external_review_id, rating, title, body, reviewer_name,
-          variant, verified_purchase, helpful_votes, sentiment, topics_json, data_source,
-          last_synced_at, sync_status, sync_error, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(product_id, review_date, external_review_id, title, body) DO UPDATE SET
-          rating = excluded.rating,
-          reviewer_name = excluded.reviewer_name,
-          variant = excluded.variant,
-          verified_purchase = excluded.verified_purchase,
-          helpful_votes = excluded.helpful_votes,
-          sentiment = excluded.sentiment,
-          topics_json = excluded.topics_json,
-          data_source = excluded.data_source,
-          last_synced_at = excluded.last_synced_at,
-          sync_status = excluded.sync_status,
-          sync_error = excluded.sync_error`
-      ).run(
-        input.productId,
-        input.reviewDate,
-        input.externalReviewId ?? "",
-        input.rating,
-        input.title,
-        input.body,
-        input.reviewerName ?? null,
-        input.variant ?? null,
-        input.verifiedPurchase ? 1 : 0,
-        input.helpfulVotes ?? null,
-        sentiment,
-        JSON.stringify(topics),
-        input.dataSource ?? "manual",
-        input.lastSyncedAt ?? now,
-        input.syncStatus ?? "manual",
-        input.syncError ?? null,
-        now
-      );
       const row = db.prepare(
-        `SELECT * FROM own_product_reviews
-         WHERE product_id = ? AND review_date = ? AND external_review_id = ? AND title = ? AND body = ?`
-      ).get(input.productId, input.reviewDate, input.externalReviewId ?? "", input.title, input.body) as unknown as ProductReviewRow;
+        `${productReviewInsertSql} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ${productReviewConflict.sql} RETURNING *`
+      ).get(...bindProductReview(input, nowIso())) as unknown as ProductReviewRow;
       return mapProductReview(row);
+    },
+
+    upsertProductReviews(inputs) {
+      if (inputs.length === 0) return;
+      const now = nowIso();
+      withTransaction(db, () => insertRowsInBatches(db, productReviewInsertSql, inputs,
+        (input) => bindProductReview(input, now), productReviewConflict));
     },
 
     countProductReviews(productId) {
@@ -119,7 +122,13 @@ export function createReviewVocStore(db: DatabaseSync): ReviewVocStoreMethods {
     },
 
     listProductReviews(filter = {}) {
-      return listReviewRows(db, filter).map(mapProductReview);
+      const rows = listReviewRows(db, filter, "r.*") as unknown as ProductReviewRow[];
+      return rows.map(mapProductReview);
+    },
+
+    listProductReviewThemeSamples(orgId, startDate, limit) {
+      return listReviewRows(db, { orgId, startDate, limit }, "r.title, r.body, r.rating") as unknown as
+        Array<Pick<ProductReview, "title" | "body" | "rating">>;
     },
 
     getReviewVocSummary(productId, filter = {}) {
@@ -136,70 +145,44 @@ export function createReviewVocStore(db: DatabaseSync): ReviewVocStoreMethods {
       const row = db.prepare(
         `SELECT s.* FROM own_product_review_sync s
          JOIN own_products p ON p.id = s.product_id
-         WHERE s.product_id = ? AND (? IS NULL OR p.org_id = ?)
+         WHERE s.product_id = ? AND (CAST(? AS TEXT) IS NULL OR p.org_id = ?)
          LIMIT 1`
       ).get(productId, orgId ?? null, orgId ?? null) as unknown as ProductReviewSyncRow | undefined;
       return row ? mapProductReviewSyncState(row) : null;
     },
 
     upsertProductReviewSyncState(input) {
-      const product = db.prepare(
-        `SELECT id, org_id FROM own_products WHERE id = ?`
-      ).get(input.productId) as { id: number; org_id: number } | undefined;
-      if (!product) {
-        throw Object.assign(new Error(`Product ${input.productId} not found`), { statusCode: 404 });
-      }
-
-      const existing = db.prepare(
-        `SELECT * FROM own_product_review_sync WHERE product_id = ?`
-      ).get(input.productId) as unknown as ProductReviewSyncRow | undefined;
-
-      const next: ProductReviewSyncRow = {
-        product_id: input.productId,
-        org_id: existing?.org_id ?? product.org_id,
-        last_attempt_at: pickPatch(input.lastAttemptAt, existing?.last_attempt_at ?? null),
-        last_success_at: pickPatch(input.lastSuccessAt, existing?.last_success_at ?? null),
-        next_due_at: pickPatch(input.nextDueAt, existing?.next_due_at ?? null),
-        review_count: input.reviewCount ?? existing?.review_count ?? 0,
-        sync_status: input.syncStatus ?? existing?.sync_status ?? "pending",
-        sync_error: pickPatch(input.syncError, existing?.sync_error ?? null),
-        blocked_count: input.blockedCount ?? existing?.blocked_count ?? 0,
-        blocked_until: pickPatch(input.blockedUntil, existing?.blocked_until ?? null),
-        updated_at: nowIso()
-      };
-
-      db.prepare(
+      // Resolve omitted fields against the row at write time. Nullable fields
+      // use separate presence flags so an explicit null still clears them.
+      const row = db.prepare(
         `INSERT INTO own_product_review_sync
          (product_id, org_id, last_attempt_at, last_success_at, next_due_at, review_count,
           sync_status, sync_error, blocked_count, blocked_until, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         SELECT id, org_id, ?, ?, ?, ?, ?, ?, ?, ?, ?
+         FROM own_products WHERE id = ?
          ON CONFLICT(product_id) DO UPDATE SET
-          last_attempt_at = excluded.last_attempt_at,
-          last_success_at = excluded.last_success_at,
-          next_due_at = excluded.next_due_at,
-          review_count = excluded.review_count,
-          sync_status = excluded.sync_status,
-          sync_error = excluded.sync_error,
-          blocked_count = excluded.blocked_count,
-          blocked_until = excluded.blocked_until,
-          updated_at = excluded.updated_at`
-      ).run(
-        next.product_id,
-        next.org_id,
-        next.last_attempt_at,
-        next.last_success_at,
-        next.next_due_at,
-        next.review_count,
-        next.sync_status,
-        next.sync_error,
-        next.blocked_count,
-        next.blocked_until,
-        next.updated_at
-      );
-
-      const row = db.prepare(
-        `SELECT * FROM own_product_review_sync WHERE product_id = ?`
-      ).get(input.productId) as unknown as ProductReviewSyncRow;
+          last_attempt_at = CASE WHEN ? = 1 THEN excluded.last_attempt_at ELSE own_product_review_sync.last_attempt_at END,
+          last_success_at = CASE WHEN ? = 1 THEN excluded.last_success_at ELSE own_product_review_sync.last_success_at END,
+          next_due_at = CASE WHEN ? = 1 THEN excluded.next_due_at ELSE own_product_review_sync.next_due_at END,
+          review_count = CASE WHEN ? = 1 THEN excluded.review_count ELSE own_product_review_sync.review_count END,
+          sync_status = CASE WHEN ? = 1 THEN excluded.sync_status ELSE own_product_review_sync.sync_status END,
+          sync_error = CASE WHEN ? = 1 THEN excluded.sync_error ELSE own_product_review_sync.sync_error END,
+          blocked_count = CASE WHEN ? = 1 THEN excluded.blocked_count ELSE own_product_review_sync.blocked_count END,
+          blocked_until = CASE WHEN ? = 1 THEN excluded.blocked_until ELSE own_product_review_sync.blocked_until END,
+          updated_at = excluded.updated_at
+         RETURNING *`
+      ).get(
+        input.lastAttemptAt ?? null, input.lastSuccessAt ?? null, input.nextDueAt ?? null,
+        input.reviewCount ?? 0, input.syncStatus ?? "pending", input.syncError ?? null,
+        input.blockedCount ?? 0, input.blockedUntil ?? null, nowIso(), input.productId,
+        Number(input.lastAttemptAt !== undefined), Number(input.lastSuccessAt !== undefined),
+        Number(input.nextDueAt !== undefined), Number(input.reviewCount != null),
+        Number(input.syncStatus != null), Number(input.syncError !== undefined),
+        Number(input.blockedCount != null), Number(input.blockedUntil !== undefined)
+      ) as unknown as ProductReviewSyncRow | undefined;
+      if (!row) {
+        throw Object.assign(new Error(`Product ${input.productId} not found`), { statusCode: 404 });
+      }
       return mapProductReviewSyncState(row);
     }
   };
@@ -238,10 +221,6 @@ function mapProductReviewSyncState(row: ProductReviewSyncRow): ProductReviewSync
  * Patch semantics for the sync-state upsert: `undefined` keeps the stored
  * value, an explicit value — including null — replaces it.
  */
-function pickPatch(next: string | null | undefined, stored: string | null): string | null {
-  return next === undefined ? stored : next;
-}
-
 const RECENT_REVIEW_LIMIT = 10;
 const TOPIC_LIMIT = 8;
 const TOPIC_SAMPLE_LIMIT = 3;
@@ -268,7 +247,7 @@ interface WindowTopicRow {
  * and topics cover the whole window; only the displayed recent reviews are
  * capped. `q` matches product fields or review text inside the same window.
  */
-function summarizeProducts(db: DatabaseSync, products: ReviewProductRow[], filter: ReviewVocListFilter): ReviewVocSummary[] {
+function summarizeProducts(db: StoreDatabase, products: ReviewProductRow[], filter: ReviewVocListFilter): ReviewVocSummary[] {
   if (products.length === 0) return [];
   const productIds = products.map((product) => product.product_id);
   const counts = loadWindowCounts(db, productIds, filter);
@@ -305,7 +284,7 @@ function summarizeProducts(db: DatabaseSync, products: ReviewProductRow[], filte
 }
 
 function loadWindowCounts(
-  db: DatabaseSync,
+  db: StoreDatabase,
   productIds: number[],
   filter: ReviewVocListFilter
 ): Map<number, WindowCountRow> {
@@ -327,14 +306,18 @@ function loadWindowCounts(
 }
 
 function loadWindowTopics(
-  db: DatabaseSync,
+  db: StoreDatabase,
   productIds: number[],
   filter: ReviewVocListFilter
 ): Map<number, ReviewVocWindowStats["topTopics"]> {
   const range = reviewDateRange(filter);
   const sampleRange = reviewDateRange(filter, "sample");
   const scope = productIdScope(productIds);
-  const { sql, params } = buildWhere(scope, { clause: "json_valid(r.topics_json)" }, range);
+  const validJson = (column: string) => db.dialect === "postgres" ? `${column} IS JSON ARRAY` : `json_valid(${column})`;
+  const jsonTopics = (column: string) => jsonArraySql(db, db.dialect === "postgres"
+    ? `CASE WHEN ${validJson(column)} THEN ${column} ELSE '[]' END`
+    : column);
+  const { sql, params } = buildWhere(scope, { clause: validJson("r.topics_json") }, range);
   const rows = db.prepare(
     `SELECT product_id, topic, mention_count, negative_count, sample_review_ids
      FROM (
@@ -343,13 +326,13 @@ function loadWindowTopics(
          COUNT(*) AS mention_count,
          SUM(CASE WHEN r.sentiment = 'negative' THEN 1 ELSE 0 END) AS negative_count,
          (
-           SELECT GROUP_CONCAT(sample.id, ',')
+           SELECT ${db.dialect === "postgres" ? "string_agg(CAST(sample.id AS text), ',')" : "GROUP_CONCAT(sample.id, ',')"}
            FROM (
              SELECT sample.id
-             FROM own_product_reviews sample, json_each(sample.topics_json) sample_topic
+             FROM own_product_reviews sample, ${jsonTopics("sample.topics_json")} sample_topic
              WHERE sample.product_id = r.product_id
                AND sample_topic.value = je.value
-               AND json_valid(sample.topics_json)
+               AND ${validJson("sample.topics_json")}
                ${sampleRange ? `AND ${sampleRange.clause}` : ""}
              ORDER BY sample.review_date DESC, sample.id DESC
              LIMIT ${TOPIC_SAMPLE_LIMIT}
@@ -359,7 +342,7 @@ function loadWindowTopics(
            PARTITION BY r.product_id
            ORDER BY SUM(CASE WHEN r.sentiment = 'negative' THEN 1 ELSE 0 END) DESC, COUNT(*) DESC, je.value ASC
          ) AS topic_rank
-       FROM own_product_reviews r, json_each(r.topics_json) je
+       FROM own_product_reviews r, ${jsonTopics("r.topics_json")} je
        ${sql}
        GROUP BY r.product_id, je.value
      )
@@ -383,7 +366,7 @@ function loadWindowTopics(
 }
 
 function loadRecentReviews(
-  db: DatabaseSync,
+  db: StoreDatabase,
   productIds: number[],
   filter: ReviewVocListFilter
 ): Map<number, ProductReview[]> {
@@ -421,7 +404,7 @@ function productIdScope(productIds: number[], column = "r.product_id"): WhereBui
   };
 }
 
-function listProductRows(db: DatabaseSync, filter: ReviewVocListFilter): ReviewProductRow[] {
+function listProductRows(db: StoreDatabase, filter: ReviewVocListFilter): ReviewProductRow[] {
   const { sql, params } = buildWhere(
     whereEq("p.org_id", filter.orgId),
     whereEq("p.id", filter.productId),
@@ -439,7 +422,7 @@ function listProductRows(db: DatabaseSync, filter: ReviewVocListFilter): ReviewP
   ).all(...params, limit, offset) as unknown as ReviewProductRow[];
 }
 
-function getProductRow(db: DatabaseSync, productId: number, orgId: number | undefined): ReviewProductRow | null {
+function getProductRow(db: StoreDatabase, productId: number, orgId: number | undefined): ReviewProductRow | null {
   const { sql, params } = buildWhere(whereEq("p.id", productId), whereEq("p.org_id", orgId));
   const row = db.prepare(
     `SELECT p.id AS product_id, p.org_id, p.sku, p.asin, p.marketplace, p.brand,
@@ -451,7 +434,7 @@ function getProductRow(db: DatabaseSync, productId: number, orgId: number | unde
   return row ?? null;
 }
 
-function listReviewRows(db: DatabaseSync, filter: ReviewVocListFilter): ProductReviewRow[] {
+function listReviewRows(db: StoreDatabase, filter: ReviewVocListFilter, columns: "r.*" | "r.title, r.body, r.rating") {
   const range = reviewDateRange(filter);
   const { sql, params } = buildWhere(
     whereEq("p.org_id", filter.orgId),
@@ -462,20 +445,20 @@ function listReviewRows(db: DatabaseSync, filter: ReviewVocListFilter): ProductR
   const limit = clampLimit(filter.limit ?? 100);
   const offset = clampOffset(filter.offset);
   return db.prepare(
-    `SELECT r.*
+    `SELECT ${columns}
      FROM own_product_reviews r
      JOIN own_products p ON p.id = r.product_id
      ${sql}
      ORDER BY r.review_date DESC, r.id DESC
      LIMIT ? OFFSET ?`
-  ).all(...params, limit, offset) as unknown as ProductReviewRow[];
+  ).all(...params, limit, offset);
 }
 
 function reviewDateRange(filter: ReviewVocListFilter, alias = "r"): WhereBuilder | null {
   const column = `${alias}.review_date`;
   if (filter.startDate || filter.endDate) {
     const clauses: string[] = [];
-    const params: SQLInputValue[] = [];
+    const params: StoreValue[] = [];
     if (filter.startDate) {
       clauses.push(`${column} >= ?`);
       params.push(filter.startDate);
@@ -488,8 +471,8 @@ function reviewDateRange(filter: ReviewVocListFilter, alias = "r"): WhereBuilder
   }
   if (!filter.date) return null;
   return {
-    clause: `${column} <= ? AND ${column} >= date(?, ?)`,
-    params: [filter.date, filter.date, `-${reviewVocWindowDays} days`]
+    clause: `${column} <= ? AND ${column} >= ?`,
+    params: [filter.date, offsetStoreDate(filter.date, -reviewVocWindowDays)]
   };
 }
 

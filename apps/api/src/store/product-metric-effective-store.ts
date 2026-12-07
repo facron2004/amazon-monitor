@@ -3,7 +3,7 @@ import type {
   OwnedProductDailyMetricField,
   OwnedProductDailyMetricFieldSource
 } from "@amazon-monitor/shared";
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 
 interface OverrideAuditRow {
   product_id?: number;
@@ -55,7 +55,7 @@ const ALL_METRIC_FIELDS = [
  * newer SP-API fact arrives when restoration is enabled.
  */
 export function resolveEffectiveProductMetrics(
-  db: DatabaseSync,
+  db: StoreDatabase,
   productId: number,
   manualMetrics: OwnedProductDailyMetric[],
   spApiMetrics: OwnedProductDailyMetric[],
@@ -67,7 +67,7 @@ export function resolveEffectiveProductMetrics(
 
 /** Resolves many products with one bounded override-audit read per query chunk. */
 export function resolveEffectiveProductMetricsForProducts(
-  db: DatabaseSync,
+  db: StoreDatabase,
   inputs: readonly EffectiveProductMetricInput[],
   limit = 30,
   orgId?: number
@@ -156,7 +156,7 @@ interface OverrideAuditKey {
 }
 
 function latestOverrideAudits(
-  db: DatabaseSync,
+  db: StoreDatabase,
   keys: OverrideAuditKey[],
   orgId?: number
 ): OverrideAuditsByProduct {

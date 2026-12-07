@@ -17,14 +17,14 @@ import {
 } from "@amazon-monitor/shared";
 import { useRulesStore } from "../stores/rules";
 import { useWriteAccess } from "../composables/useWriteAccess";
+import { activateRowOnKey } from "../utils/interactive-row";
 import ReadOnlyNotice from "./ReadOnlyNotice.vue";
-
-interface ConditionDraft {
-  metric: string;
-  operator: AlertRuleCondition["operator"];
-  value: string;
-  unit: string;
-}
+import {
+  conditionDraftFromCondition,
+  createConditionDraft,
+  removeConditionDraft,
+  type ConditionDraft
+} from "../utils/condition-drafts";
 
 const store = useRulesStore();
 const { canWrite } = useWriteAccess("manage_rules");
@@ -79,16 +79,16 @@ function openEdit(rule: AlertRule | null = selectedRule.value): void {
   editForm.severity = rule.config.severity;
   editForm.cooldownHours = rule.config.cooldownHours;
   editForm.notes = rule.config.notes ?? "";
-  conditionDrafts.value = rule.config.conditions.map(toConditionDraft);
+  conditionDrafts.value = rule.config.conditions.map(conditionDraftFromCondition);
   editOpen.value = true;
 }
 
 function addCondition(): void {
-  conditionDrafts.value.push({ metric: "", operator: ">=", value: "", unit: "" });
+  conditionDrafts.value.push(createConditionDraft({ metric: "", operator: ">=", value: "", unit: "" }));
 }
 
 function removeCondition(index: number): void {
-  conditionDrafts.value = conditionDrafts.value.filter((_, idx) => idx !== index);
+  conditionDrafts.value = removeConditionDraft(conditionDrafts.value, index);
 }
 
 async function toggleRule(rule: AlertRule, value: boolean): Promise<void> {
@@ -144,15 +144,6 @@ function severityType(severity: AlertRuleSeverity): "info" | "success" | "warnin
   if (severity === "high") return "warning";
   if (severity === "medium") return "info";
   return "success";
-}
-
-function toConditionDraft(condition: AlertRuleCondition): ConditionDraft {
-  return {
-    metric: condition.metric,
-    operator: condition.operator,
-    value: String(condition.value),
-    unit: condition.unit ?? ""
-  };
 }
 
 function fromConditionDraft(draft: ConditionDraft): AlertRuleCondition {
@@ -247,7 +238,11 @@ function parseConditionValue(value: string): AlertRuleConditionValue {
             v-for="rule in rules"
             :key="rule.ruleId"
             :class="['rules-row', { selected: selectedRuleId === rule.ruleId }]"
+            role="button"
+            tabindex="0"
+            :aria-pressed="selectedRuleId === rule.ruleId"
             @click="selectRule(rule)"
+            @keydown="activateRowOnKey($event, () => selectRule(rule))"
           >
             <div class="rules-row__main">
               <div class="rules-row__title">
@@ -376,7 +371,7 @@ function parseConditionValue(value: string): AlertRuleConditionValue {
             <strong>触发条件</strong>
             <ElButton size="small" @click="addCondition">添加条件</ElButton>
           </div>
-          <div v-for="(condition, index) in conditionDrafts" :key="index" class="rules-condition-editor__row">
+          <div v-for="(condition, index) in conditionDrafts" :key="condition.id" class="rules-condition-editor__row">
             <ElInput v-model="condition.metric" placeholder="指标" />
             <ElSelect v-model="condition.operator" placeholder="运算符">
               <ElOption v-for="operator in alertRuleOperators" :key="operator" :label="operator" :value="operator" />

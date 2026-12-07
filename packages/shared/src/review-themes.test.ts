@@ -68,6 +68,20 @@ describe("per-review theme matching", () => {
     expect(matchesReviewTheme(leaking, "leak")).toBe(true);
     expect(matchesReviewTheme(noisy, "leak")).toBe(false);
   });
+
+  it("counts bilingual synonyms once and keeps English word boundaries", () => {
+    const mixed = sample("LEAKING and LOUD", "漏水，声音也大。Still leaks and stays noisy.", 1);
+    const unrelated = sample("Leakage and loudness", "Resupport and unleaked are different words.");
+
+    expect(reviewThemeKeysFor(mixed)).toEqual(["leak", "noise"]);
+    expect(buildReviewThemes([mixed, unrelated])).toEqual([
+      { key: "leak", label: "漏水", count: 1, negativeCount: 1 },
+      { key: "noise", label: "噪音", count: 1, negativeCount: 1 }
+    ]);
+    expect(matchesReviewTheme(mixed, "noise")).toBe(true);
+    expect(matchesReviewTheme(mixed, "unknown")).toBe(false);
+    expect(matchesReviewTheme(unrelated, "leak")).toBe(false);
+  });
 });
 
 describe("compareReviewThemes", () => {

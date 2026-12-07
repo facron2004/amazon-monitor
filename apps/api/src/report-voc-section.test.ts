@@ -66,6 +66,14 @@ describe("buildDailyReportVocSection", () => {
         ]
       });
 
+      expect(store.listCompetitorReviewThemeSamples(1, ["B0COMP0001"], "2026-11-27", 1)).toEqual([
+        { asin: "B0COMP0001", title: "Leaks", body: "Water leaks everywhere", rating: 1 }
+      ]);
+      expect(store.listCompetitorReviewThemeSamples(1, [], "2026-11-27", 1)).toEqual([]);
+      expect(store.listProductReviewThemeSamples(1, "2026-11-27", 1)).toEqual([
+        { title: "Noisy", body: "The compressor is very loud", rating: 2 }
+      ]);
+
       const section = buildDailyReportVocSection(store, {
         orgId: 1,
         asins: ["B0COMP0001", "B0UNRELATED"],

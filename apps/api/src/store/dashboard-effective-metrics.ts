@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type { OwnedProductDailyMetric } from "@amazon-monitor/shared";
 
 export interface EffectiveMarketplaceMetricRow {
@@ -64,7 +64,7 @@ interface MetricAccumulator {
  * effective SKU rows still contribute coverage and non-sales planning fields.
  */
 export function loadEffectiveMarketplaceMetricRows(
-  db: DatabaseSync,
+  db: StoreDatabase,
   orgId: number,
   startDate: string,
   endDate: string,
@@ -116,7 +116,7 @@ export function loadEffectiveMarketplaceMetricRows(
     .sort((left, right) => left.marketplace.localeCompare(right.marketplace) || left.metric_date.localeCompare(right.metric_date));
 }
 
-function loadProductContexts(db: DatabaseSync, orgId: number): Map<number, ProductContextRow> {
+function loadProductContexts(db: StoreDatabase, orgId: number): Map<number, ProductContextRow> {
   const rows = db.prepare(`
     SELECT id, marketplace, store_id
     FROM own_products
@@ -125,7 +125,7 @@ function loadProductContexts(db: DatabaseSync, orgId: number): Map<number, Produ
   return new Map(rows.map((row) => [row.id, row]));
 }
 
-function loadStoreDailyRows(db: DatabaseSync, orgId: number, startDate: string, endDate: string): StoreDailyRow[] {
+function loadStoreDailyRows(db: StoreDatabase, orgId: number, startDate: string, endDate: string): StoreDailyRow[] {
   return db.prepare(`
     SELECT commerce_store_id, marketplace, business_date, MIN(currency) AS currency,
            SUM(sales_amount) AS sales_amount, SUM(orders) AS orders
@@ -136,7 +136,7 @@ function loadStoreDailyRows(db: DatabaseSync, orgId: number, startDate: string, 
   `).all(orgId, startDate, endDate) as unknown as StoreDailyRow[];
 }
 
-function loadSkuCurrencies(db: DatabaseSync, orgId: number, startDate: string, endDate: string): Map<string, string> {
+function loadSkuCurrencies(db: StoreDatabase, orgId: number, startDate: string, endDate: string): Map<string, string> {
   const rows = db.prepare(`
     SELECT s.product_id, s.business_date AS metric_date, MAX(s.currency) AS currency
     FROM sp_api_sales_traffic_daily s

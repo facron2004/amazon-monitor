@@ -5,6 +5,7 @@ import type {
   InsightReviewResult
 } from "@amazon-monitor/shared";
 import type { Store } from "../store.js";
+import type { InsightReviewUpdate } from "../store/types.js";
 import { scheduleNextReviewDate } from "./review-scheduler.js";
 import { canonicalImageUrl, normalizeListingText } from "./listing-diff.js";
 
@@ -53,6 +54,7 @@ const dropAsinEventTypes: ReadonlySet<InsightEvent["eventType"]> = new Set([
 export interface EvaluateDueReviewOptions {
   categoryId?: number;
   orgId?: number;
+  collectionEvidence?: Pick<CategoryReviewEvidence, "snapshots" | "brands">;
 }
 
 export function evaluateDueInsightEventReviews(store: Store, date: string, options: EvaluateDueReviewOptions = {}): InsightEvent[] {
@@ -68,6 +70,11 @@ export function evaluateDueInsightEventReviews(store: Store, date: string, optio
   try {
     store.runInTransaction(() => {
       const evidenceByCategory = new Map<string, CategoryReviewEvidence>();
+      const { orgId, categoryId, collectionEvidence } = options;
+      if (orgId !== undefined && categoryId !== undefined && collectionEvidence) {
+        evidenceByCategory.set(`${orgId}|${categoryId}`, { ...collectionEvidence });
+      }
+      const reviews = new Map<string, InsightReviewUpdate>();
       for (const event of claimed) {
         const decision = evaluateReview(store, event, date, evidenceByCategory);
         const nextReviewDueDate = scheduleNextReviewDate({
@@ -76,17 +83,9 @@ export function evaluateDueInsightEventReviews(store: Store, date: string, optio
           scoreLevel: event.scoreLevel,
           attributionTags: event.attributionTags
         }, date);
-        const updated = store.markInsightEventReviewed(
-          event.id,
-          decision.result,
-          decision.reason,
-          nextReviewDueDate,
-          options.orgId
-        );
-        if (updated) {
-          reviewed.push(updated);
-        }
+        reviews.set(event.id, { result: decision.result, note: decision.reason, nextReviewDueDate });
       }
+      reviewed.push(...store.markInsightEventsReviewed(reviews, options.orgId));
     });
   } finally {
     store.releaseReviewClaim(claimId);

@@ -1,4 +1,4 @@
-import { throwIfAborted } from "./abort.js";
+import { abortableDelay, abortableWait, throwIfAborted } from "./abort.js";
 import { reviewBlockPenaltyMs, reviewJitterMs, reviewMinRequestIntervalMs } from "./config.js";
 
 export interface ReviewPacerOptions {
@@ -28,7 +28,7 @@ export class ReviewRequestPacer {
   private readonly jitterMs: () => number;
   private readonly blockPenaltyMs: () => number;
   private readonly now: () => number;
-  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
   private readonly random: () => number;
 
   private nextSlotAt = 0;
@@ -39,7 +39,8 @@ export class ReviewRequestPacer {
     this.jitterMs = options.jitterMs ?? reviewJitterMs;
     this.blockPenaltyMs = options.blockPenaltyMs ?? reviewBlockPenaltyMs;
     this.now = options.now ?? Date.now;
-    this.sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    const sleep = options.sleep;
+    this.sleep = sleep ? (ms, signal) => abortableWait(sleep(ms), signal) : abortableDelay;
     this.random = options.random ?? Math.random;
   }
 
@@ -47,22 +48,25 @@ export class ReviewRequestPacer {
    * Wait for the next navigation slot. Reservations are serialized through a
    * promise chain so concurrent callers get distinct, ordered slots.
    */
-  public waitForSlot(signal?: AbortSignal): Promise<void> {
+  public async waitForSlot(signal?: AbortSignal): Promise<void> {
+    throwIfAborted(signal);
     const reserve = async (): Promise<void> => {
       throwIfAborted(signal);
       const now = this.now();
-      const jitter = this.jitterMs() > 0 ? Math.floor(this.random() * this.jitterMs()) : 0;
-      const earliest = Math.max(this.nextSlotAt, now);
-      // The next caller is guaranteed at least minIntervalMs after this slot.
-      this.nextSlotAt = earliest + this.minIntervalMs() + jitter;
-      const waitMs = Math.max(0, earliest + jitter - this.now());
+      const jitterLimit = this.jitterMs();
+      const jitter = jitterLimit > 0 ? Math.floor(this.random() * jitterLimit) : 0;
+      const slotAt = Math.max(this.nextSlotAt, now) + jitter;
+      const nextSlotAt = slotAt + this.minIntervalMs();
+      const waitMs = Math.max(0, slotAt - this.now());
       if (waitMs > 0) {
-        await this.sleep(waitMs);
+        await this.sleep(waitMs, signal);
         throwIfAborted(signal);
       }
+      // A cancelled wait never claims a slot. Preserve any block penalty added while waiting.
+      this.nextSlotAt = Math.max(this.nextSlotAt, nextSlotAt);
     };
     this.chain = this.chain.then(reserve, reserve);
-    return this.chain;
+    return abortableWait(this.chain, signal);
   }
 
   /**

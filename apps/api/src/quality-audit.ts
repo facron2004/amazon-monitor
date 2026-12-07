@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store/store-database.js";
 import { hasWeakBrandValue } from "./amazon/brand-quality.js";
 
 interface CategorySnapshotRow {
@@ -41,13 +41,13 @@ export interface CategorySnapshotQualityAudit {
   unknownIceTypeExamples: QualityExampleRow[];
 }
 
-export function latestCategorySnapshotDate(db: DatabaseSync): string | null {
+export function latestCategorySnapshotDate(db: StoreDatabase): string | null {
   const row = db.prepare("SELECT MAX(snapshot_date) AS snapshot_date FROM amazon_bestseller_rank_snapshot").get() as { snapshot_date: string | null } | undefined;
   return row?.snapshot_date ?? null;
 }
 
 export function listCategorySnapshotQualityAudits(
-  db: DatabaseSync,
+  db: StoreDatabase,
   snapshotDate = latestCategorySnapshotDate(db)
 ): CategorySnapshotQualityAudit[] {
   if (!snapshotDate) {

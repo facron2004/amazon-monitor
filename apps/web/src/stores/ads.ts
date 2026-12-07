@@ -3,8 +3,10 @@ import { computed, ref } from "vue";
 import type { AdsWorkflowItem, AdsWorkflowLevel, AdsWorkflowResponse, AiAdsAnalysisResponse } from "@amazon-monitor/shared";
 import { adsApi, type AdsMetricPayload } from "../api-ads";
 import { aiApi } from "../api-ai";
+import { createResponseSequence } from "../utils/latest-response";
 
 export const useAdsStore = defineStore("ads", () => {
+  const listSequence = createResponseSequence();
   const summary = ref<AdsWorkflowResponse | null>(null);
   const selectedMetricId = ref<number | null>(null);
   const aiAnalysis = ref<AiAdsAnalysisResponse | null>(null);
@@ -21,16 +23,20 @@ export const useAdsStore = defineStore("ads", () => {
   );
 
   async function fetchSummary(date: string): Promise<void> {
+    const token = listSequence.begin();
     if (aiAnalysis.value?.date !== date) aiAnalysis.value = null;
     loading.value = true;
     error.value = null;
     try {
-      summary.value = await adsApi.fetchSummary({
+      const rows = await adsApi.fetchSummary({
         date,
         q: query.value,
         level: level.value || undefined,
         limit: 200
       });
+      // A newer date/filter change already superseded this response.
+      if (!listSequence.isCurrent(token)) return;
+      summary.value = rows;
       if (selectedMetricId.value === null && items.value.length > 0) {
         selectedMetricId.value = items.value[0].metric.id;
       }
@@ -38,9 +44,10 @@ export const useAdsStore = defineStore("ads", () => {
         selectedMetricId.value = items.value[0]?.metric.id ?? null;
       }
     } catch (err) {
+      if (!listSequence.isCurrent(token)) return;
       error.value = (err as Error).message;
     } finally {
-      loading.value = false;
+      if (listSequence.isCurrent(token)) loading.value = false;
     }
   }
 

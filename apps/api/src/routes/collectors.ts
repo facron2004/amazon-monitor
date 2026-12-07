@@ -1,12 +1,13 @@
 import { spawn, type SpawnOptions } from "node:child_process";
 import { kill } from "node:process";
 import type { Express, Request, RequestHandler } from "express";
-import type { CollectJob, SessionContext } from "@amazon-monitor/shared";
+import type { CollectJob, CollectionFreshness, QueueStats, SessionContext, WorkerStatus } from "@amazon-monitor/shared";
 import { selectCompetitorVocTargets } from "../competitor-voc-pipeline.js";
 import { ts } from "../log.js";
 import { isoDate } from "../pipeline.js";
 import type { Store } from "../store.js";
 import { amazonBrowserPoolStats } from "../amazon/browser.js";
+import { ProxyPool } from "../amazon/proxy-pool.js";
 import { detailCacheStats } from "../amazon/detail-cache-stats.js";
 import { DETAIL_PAGE_BUDGET_MS, LIST_PAGE_BUDGET_MS, SCROLL_PASS_BUDGET_MS } from "../amazon/deadline.js";
 import {
@@ -70,10 +71,14 @@ import {
 } from "../amazon/config.js";
 import { pruneOldCollectorScreenshots } from "../collectors/screenshot-retention.js";
 import { workerSettings } from "../worker-settings.js";
+import { restartWorkerInProcess } from "../worker.js";
+import { sortKeywordsByPriority } from "../services/keyword-priority.js";
 import { asyncHandler, optionalNumber, optionalString } from "./http-utils.js";
 import {
   collectorRunSchema,
+  collectorJobsQuerySchema,
   paginationQuerySchema,
+  resolveCollectionDate,
   validateBody,
   validateIdParam,
   validateQuery
@@ -81,6 +86,72 @@ import {
 
 interface CollectorRouteOptions {
   collectLimiter?: RequestHandler;
+}
+
+function summarizeQueueTotals(rows: ReturnType<Store["getQueueSummary"]>) {
+  return rows.reduce(
+    (totals, row) => ({
+      pending: totals.pending + row.pending,
+      processing: totals.processing + row.processing,
+      failed: totals.failed + row.failed
+    }),
+    { pending: 0, processing: 0, failed: 0 }
+  );
+}
+
+/**
+ * Short TTL in-process cache for the three endpoints the web shell polls on
+ * every view switch (`freshness`, `queue-stats`, `worker-status`).
+ *
+ * The queries behind them are cheap aggregates (≈0.1–1 ms measured), but the
+ * shell hits all three on each tab click while the underlying data only moves
+ * when a collection run writes rows. A 3 s TTL keeps repeats off SQLite and,
+ * more importantly, keeps a slow query out of the request path during a
+ * collection run. Cached values are read-only snapshots: handlers must not
+ * mutate them. Writes that must be visible immediately call
+ * `resetCollectorPollCaches()`.
+ */
+const SHELL_POLL_CACHE_TTL_MS = 3_000;
+
+interface ShellPollCacheEntry<T> {
+  storedAt: number;
+  value: T;
+}
+
+interface ShellPollCache<T> {
+  read(key: string, load: () => T): T;
+  clear(): void;
+}
+
+/**
+ * Resetters are kept per route registration (i.e. per Express app) so an app
+ * never serves another app's cached rows — important for the in-memory DBs the
+ * API tests build one per case.
+ */
+const shellPollCacheResetters = new Set<() => void>();
+
+/** Drop the shell poll caches (tests and any write path that must show at once). */
+export function resetCollectorPollCaches(): void {
+  for (const reset of shellPollCacheResetters) reset();
+}
+
+function createShellPollCache<T>(ttlMs = SHELL_POLL_CACHE_TTL_MS): ShellPollCache<T> {
+  const entries = new Map<string, ShellPollCacheEntry<T>>();
+  const cache: ShellPollCache<T> = {
+    read(key, load) {
+      const startedAt = Date.now();
+      const hit = entries.get(key);
+      if (hit && startedAt - hit.storedAt < ttlMs) return hit.value;
+      const value = load();
+      entries.set(key, { storedAt: startedAt, value });
+      return value;
+    },
+    clear() {
+      entries.clear();
+    }
+  };
+  shellPollCacheResetters.add(cache.clear);
+  return cache;
 }
 
 /**
@@ -114,21 +185,27 @@ export function registerCollectorRoutes(
   options: CollectorRouteOptions = {}
 ): void {
   const collectGuard: RequestHandler[] = options.collectLimiter ? [options.collectLimiter] : [];
+  const freshnessPollCache = createShellPollCache<CollectionFreshness[]>();
+  const queueStatsPollCache = createShellPollCache<QueueStats>();
+  const workerStatusPollCache = createShellPollCache<WorkerStatus>();
 
   app.post("/api/collectors/run", ...collectGuard, asyncHandler(async (request, response) => {
     const context = requireSessionContext(request);
     const input = validateBody(collectorRunSchema, request.body ?? {});
+    const date = resolveCollectionDate(input.date, input.confirmHistoricalDate);
     const jobs = queueCollectorJobs(
       store,
       context.organization.id,
       input.taskType,
-      input.date ?? isoDate(),
+      date,
       input.targetId,
       input.forceRefresh
     );
     console.log(
       `[${ts()}] [API] Collector run requested: task_type=${input.taskType}, jobs=${jobs.length}, date=${input.date ?? jobs[0]?.date ?? isoDate()}`
     );
+    // New pending jobs must show up on the very next shell poll.
+    resetCollectorPollCaches();
     response.status(202).json(jobs);
   }));
 
@@ -136,6 +213,21 @@ export function registerCollectorRoutes(
     const context = requireSessionContext(request);
     const query = validateQuery(paginationQuerySchema, request.query);
     response.json(store.listJobs(query.limit ?? 50, query.offset ?? 0, context.organization.id));
+  });
+
+  app.get("/api/collectors/jobs/page", (request, response) => {
+    const context = requireSessionContext(request);
+    const query = validateQuery(collectorJobsQuerySchema, request.query);
+    response.json(store.listJobsPage({
+      orgId: context.organization.id,
+      limit: query.limit ?? 50,
+      offset: query.offset ?? 0,
+      status: query.status,
+      taskType: query.taskType,
+      query: query.query,
+      sort: query.sort,
+      includeTargets: query.include === "targets"
+    }));
   });
 
   app.get("/api/collectors/jobs/:id", (request, response) => {
@@ -148,6 +240,42 @@ export function registerCollectorRoutes(
     }
     response.json(job);
   });
+
+  app.post("/api/collectors/jobs/:id/cancel", asyncHandler(async (request, response) => {
+    const context = requireSessionContext(request);
+    const id = validateIdParam(request.params.id);
+    const current = store.getJobStatus(id, context.organization.id);
+    if (!current) {
+      response.status(404).json({ message: "Collector job not found" });
+      return;
+    }
+    if (current.status === "completed" || current.status === "failed") {
+      response.status(409).json({ message: "Only pending or processing jobs can be cancelled" });
+      return;
+    }
+    const job = store.cancelJob(id, context.organization.id);
+    resetCollectorPollCaches();
+    response.json({ job, message: current.status === "processing"
+      ? "取消已生效，Worker 将在租约检查时发现取消并停止提交"
+      : "待处理任务已取消" });
+  }));
+
+  app.post("/api/collectors/jobs/:id/retry", asyncHandler(async (request, response) => {
+    const context = requireSessionContext(request);
+    const id = validateIdParam(request.params.id);
+    const current = store.getJobStatus(id, context.organization.id);
+    if (!current) {
+      response.status(404).json({ message: "Collector job not found" });
+      return;
+    }
+    const job = store.retryJob(id, context.organization.id);
+    if (!job) {
+      response.status(409).json({ message: "Only failed or cancelled jobs can be retried" });
+      return;
+    }
+    resetCollectorPollCaches();
+    response.status(202).json({ job, message: "已创建新的重试任务，原任务记录保持不变" });
+  }));
 
   app.get("/api/collectors/logs", (request, response) => {
     const context = requireSessionContext(request);
@@ -170,7 +298,10 @@ export function registerCollectorRoutes(
 
   app.get("/api/collectors/freshness", (request, response) => {
     const context = requireSessionContext(request);
-    response.json(store.getCollectionFreshness(context.organization.id));
+    const orgId = context.organization.id;
+    response.json(
+      freshnessPollCache.read(`org:${orgId}`, () => store.getCollectionFreshness(orgId)),
+    );
   });
 
   // Detail pages that are cooling down after repeated failures: the collection
@@ -198,8 +329,13 @@ export function registerCollectorRoutes(
   });
 
   // Browser reuse counters: proves whether the warm pool actually saves launches.
+  // `proxy` reports how often the proxy pool had to fall back to a direct connection
+  // (the server's real egress IP), which used to happen silently.
   app.get("/api/collectors/browser-pool", (_request, response) => {
-    response.json(amazonBrowserPoolStats());
+    response.json({
+      ...amazonBrowserPoolStats(),
+      proxy: ProxyPool.getInstance().getDiagnostics()
+    });
   });
 
   // Disk retention: drop diagnostic screenshots older than the window.
@@ -263,6 +399,7 @@ export function registerCollectorRoutes(
   app.get("/api/collectors/alerts", (request, response) => {
     const context = requireSessionContext(request);
     const orgId = context.organization.id;
+    const includeReadouts = request.query.include === "readouts";
     const alerts: Array<{
       code: string;
       severity: "warning" | "info";
@@ -271,8 +408,8 @@ export function registerCollectorRoutes(
     }> = [];
 
     const queue = store.getQueueSummary(orgId);
-    const pending = queue.reduce((sum, row) => sum + row.pending, 0);
-    const processing = queue.reduce((sum, row) => sum + row.processing, 0);
+    const totals = summarizeQueueTotals(queue);
+    const { pending, processing } = totals;
     const oldest = queue.reduce((max, row) => Math.max(max, row.oldestPendingMinutes ?? 0), 0);
     const stuckThreshold = queueStuckMinutes();
     if (oldest >= stuckThreshold && pending + processing > 0) {
@@ -379,8 +516,22 @@ export function registerCollectorRoutes(
     }
 
     alerts.sort((left, right) => (left.severity === right.severity ? 0 : left.severity === "warning" ? -1 : 1));
-    response.setHeader("Cache-Control", "private, max-age=10, stale-while-revalidate=20");
-    response.json({ alerts, generatedAt: new Date().toISOString() });
+    response.setHeader("Cache-Control", includeReadouts ? "private, no-store" : "private, max-age=10, stale-while-revalidate=20");
+    response.json({
+      alerts,
+      generatedAt: new Date().toISOString(),
+      ...(includeReadouts ? {
+        readouts: {
+          queueSummary: { rows: queue, totals },
+          failureSummary: { days: 7, ...failures },
+          bsrQuality: { days: 7, ...quality },
+          keywordCoverage: { days: 7, ...coverage, partialRate },
+          detailCache: cache,
+          reviewCriticalStats: { days: 30, stats: reviewPasses },
+          keywordSerpCoverage: { days: 7, rows: serpRows, lowCoverage: serpRows.filter((row) => row.coverageRate < 75) }
+        }
+      } : {})
+    });
   });
 
   // Effective runtime limits: verifies which env knobs the process really loaded.
@@ -492,14 +643,7 @@ export function registerCollectorRoutes(
   app.get("/api/collectors/queue-summary", (request, response) => {
     const context = requireSessionContext(request);
     const rows = store.getQueueSummary(context.organization.id);
-    const totals = rows.reduce(
-      (accumulator, row) => ({
-        pending: accumulator.pending + row.pending,
-        processing: accumulator.processing + row.processing,
-        failed: accumulator.failed + row.failed
-      }),
-      { pending: 0, processing: 0, failed: 0 }
-    );
+    const totals = summarizeQueueTotals(rows);
     response.setHeader("Cache-Control", "private, max-age=5, stale-while-revalidate=10");
     response.json({ rows, totals });
   });
@@ -621,7 +765,10 @@ export function registerCollectorRoutes(
 
   app.get("/api/collectors/queue-stats", (request, response) => {
     const context = requireSessionContext(request);
-    response.json(store.getQueueStats(context.organization.id));
+    const orgId = context.organization.id;
+    response.json(
+      queueStatsPollCache.read(`org:${orgId}`, () => store.getQueueStats(orgId)),
+    );
   });
 
   // Measured list/detail phase times per day: the history that shows whether a
@@ -636,7 +783,8 @@ export function registerCollectorRoutes(
   });
 
   app.get("/api/collectors/worker-status", (_request, response) => {
-    response.json(store.getWorkerStatus());
+    // One worker serves the whole database, so this status is not per-organization.
+    response.json(workerStatusPollCache.read("global", () => store.getWorkerStatus()));
   });
 
   // Track last spawned worker so we can kill it before spawning another
@@ -651,6 +799,21 @@ export function registerCollectorRoutes(
   }
 
   app.post("/api/collectors/worker-restart", asyncHandler(async (_request, response) => {
+    if (process.env.RUN_WORKER === "true") {
+      // Embedded mode shares the API PID. Killing the heartbeat PID would stop
+      // the API itself, so restart the worker lifecycle inside this process.
+      const restarted = await restartWorkerInProcess(store);
+      resetCollectorPollCaches();
+      response.status(202).json({
+        started: true,
+        pid: process.pid,
+        mode: "in_process",
+        workerId: restarted.workerId,
+        interruptedJobIds: restarted.interruptedJobIds
+      });
+      return;
+    }
+
     // Kill previously spawned worker (if any)
     if (lastWorkerProcess?.pid) {
       try {
@@ -670,7 +833,9 @@ export function registerCollectorRoutes(
     const child = spawn("npm", ["run", "worker"], workerSpawnOptions());
     child.unref();
     lastWorkerProcess = child;
-    response.status(202).json({ started: true, pid: child.pid ?? null });
+    // The restart outcome is what the topbar polls for; don't serve a stale beat.
+    resetCollectorPollCaches();
+    response.status(202).json({ started: true, pid: child.pid ?? null, mode: "detached" });
   }));
 }
 
@@ -683,14 +848,11 @@ function queueCollectorJobs(
   forceRefresh = false
 ): CollectJob[] {
   if (taskType === "all") {
-    const keywordJobs = store
-      .listKeywords({ orgId: organizationId, status: "enabled" })
-      .map((keyword) => store.pushJob("keyword", keyword.id, date, organizationId, { forceRefresh }));
-    const categoryJobs = store
-      .listCategoryMonitors({ orgId: organizationId, status: "enabled" })
-      .map((category) => store.pushJob("category", category.id, date, organizationId, { forceRefresh }));
-    const reviewVocJobs = listReviewVocTargets(store, organizationId)
-      .map((product) => store.pushJob("review_voc", product.id, date, organizationId, { forceRefresh }));
+    const keywords = sortKeywordsByPriority(store.listKeywords({ orgId: organizationId, status: "enabled" }));
+    const keywordJobs = store.pushJobs("keyword", keywords, date, { forceRefresh });
+    const categories = store.listCategoryMonitors({ orgId: organizationId, status: "enabled" });
+    const categoryJobs = store.pushJobs("category", categories, date, { forceRefresh });
+    const reviewVocJobs = store.pushJobs("review_voc", listReviewVocTargets(store, organizationId), date, { forceRefresh });
     return [...keywordJobs, ...categoryJobs, ...reviewVocJobs];
   }
 
@@ -700,27 +862,25 @@ function queueCollectorJobs(
   }
 
   if (taskType === "keyword") {
-    return store
-      .listKeywords({ orgId: organizationId, status: "enabled" })
-      .map((keyword) => store.pushJob("keyword", keyword.id, date, organizationId, { forceRefresh }));
+    const keywords = sortKeywordsByPriority(store.listKeywords({ orgId: organizationId, status: "enabled" }));
+    return store.pushJobs(taskType, keywords, date, { forceRefresh });
   }
 
   if (taskType === "review_voc") {
-    return listReviewVocTargets(store, organizationId)
-      .map((product) => store.pushJob("review_voc", product.id, date, organizationId, { forceRefresh }));
+    return store.pushJobs(taskType, listReviewVocTargets(store, organizationId), date, { forceRefresh });
   }
 
   if (taskType === "competitor_voc") {
     // Deliberately NOT part of "all": review pages are the most block-sensitive
     // surface, so competitor reviews are queued only on explicit request.
-    return selectCompetitorVocTargets(store, organizationId)
+    const targets = selectCompetitorVocTargets(store, organizationId)
       .filter((target): target is { id: number; asin: string; marketplace: string } => typeof target.id === "number")
-      .map((target) => store.pushJob("competitor_voc", target.id, date, organizationId, { forceRefresh }));
+      .map((target) => ({ id: target.id, orgId: organizationId }));
+    return store.pushJobs(taskType, targets, date, { forceRefresh });
   }
 
-  return store
-    .listCategoryMonitors({ orgId: organizationId, status: "enabled" })
-    .map((category) => store.pushJob("category", category.id, date, organizationId, { forceRefresh }));
+  const categories = store.listCategoryMonitors({ orgId: organizationId, status: "enabled" });
+  return store.pushJobs(taskType, categories, date, { forceRefresh });
 }
 
 /** Active own products with an ASIN — the only targets review collection supports. */

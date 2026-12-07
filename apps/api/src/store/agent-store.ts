@@ -1,6 +1,6 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import {
-  buildWhere, clampLimit, clampOffset, nowIso, whereEq, whereGte, whereLte, withTransaction,
+  buildWhere, clampLimit, clampOffset, jsonNumberSql, nowIso, whereEq, whereGte, whereLte, withTransaction,
 } from "./sql-utils.js";
 import {
   mapActionApproval, mapActionExecution, mapActionProposal, mapAgentMessage,
@@ -29,7 +29,7 @@ type AgentStoreMethods = Pick<Store,
   | "finishActionExecution"
 >;
 
-export function createAgentStore(db: DatabaseSync): AgentStoreMethods {
+export function createAgentStore(db: StoreDatabase): AgentStoreMethods {
   return {
     createAgentSession(input) {
       const timestamp = nowIso();
@@ -115,20 +115,25 @@ export function createAgentStore(db: DatabaseSync): AgentStoreMethods {
         throw new Error("An idempotent Agent request requires a fingerprint");
       }
       const timestamp = nowIso();
-      const result = db.prepare(
+      // `RETURNING *` hands back the row this statement actually wrote, so the
+      // caller never depends on `lastInsertRowid` after a conflict-swallowing
+      // insert: PostgreSQL returns no row at all there (id 0) and SQLite keeps
+      // the previous statement's rowid, which points at an unrelated row.
+      const inserted = db.prepare(
         `INSERT INTO agent_runs
          (session_id, org_id, user_id, task_type, input_text, status, model,
           fallback_model, recovery_of_run_id, created_at, updated_at,
           idempotency_key, request_fingerprint)
          VALUES (?, ?, ?, ?, ?, 'created', ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(org_id, user_id, session_id, idempotency_key) DO NOTHING`,
-      ).run(
+         ON CONFLICT(org_id, user_id, session_id, idempotency_key) DO NOTHING
+         RETURNING *`,
+      ).get(
         input.sessionId, input.orgId, input.userId, input.taskType, input.input,
         input.model, input.fallbackModel, input.recoveryOfRunId ?? null,
         timestamp, timestamp, input.idempotencyKey ?? null, input.requestFingerprint ?? null,
-      );
-      if (result.changes === 1) {
-        return { run: getRunRow(db, Number(result.lastInsertRowid)), created: true };
+      ) as unknown as AgentRunRow | undefined;
+      if (inserted) {
+        return { run: mapAgentRun(inserted), created: true };
       }
       const existing = db.prepare(
         `SELECT * FROM agent_runs WHERE org_id = ? AND user_id = ?
@@ -171,7 +176,7 @@ export function createAgentStore(db: DatabaseSync): AgentStoreMethods {
          INNER JOIN agent_run_events e ON e.run_id = r.id
          WHERE r.task_type = 'recovery' AND r.status = 'created'
            AND e.event_type = 'recovery.waiting_for_collection'
-           AND CAST(json_extract(e.payload_json, '$.jobId') AS INTEGER) = ?
+           AND ${jsonNumberSql(db, "e.payload_json", "jobId")} = ?
          ORDER BY r.id ASC`,
       ).all(jobId) as unknown as (AgentRunRow & { recovery_payload_json: string })[];
       return rows.map((row) => {
@@ -449,9 +454,9 @@ export function createAgentStore(db: DatabaseSync): AgentStoreMethods {
     createActionExecution(input) {
       const timestamp = nowIso();
       db.prepare(
-        `INSERT OR IGNORE INTO action_executions
+        `INSERT INTO action_executions
          (proposal_id, idempotency_key, status, created_at, updated_at)
-         VALUES (?, ?, 'executing', ?, ?)`,
+         VALUES (?, ?, 'executing', ?, ?) ON CONFLICT DO NOTHING`,
       ).run(input.proposalId, input.idempotencyKey, timestamp, timestamp);
       const execution = this.getActionExecutionByKey(input.idempotencyKey);
       if (!execution) throw new Error("Failed to create action execution");
@@ -559,15 +564,11 @@ export function createAgentStore(db: DatabaseSync): AgentStoreMethods {
 
 class ActionProposalConflictError extends Error {}
 
-function getSessionRow(db: DatabaseSync, id: number) {
+function getSessionRow(db: StoreDatabase, id: number) {
   return mapAgentSession(db.prepare("SELECT * FROM agent_sessions WHERE id = ?")
     .get(id) as unknown as AgentSessionRow);
 }
-function getRunRow(db: DatabaseSync, id: number) {
-  return mapAgentRun(db.prepare("SELECT * FROM agent_runs WHERE id = ?")
-    .get(id) as unknown as AgentRunRow);
-}
-function getProposalRow(db: DatabaseSync, id: number) {
+function getProposalRow(db: StoreDatabase, id: number) {
   return mapActionProposal(db.prepare("SELECT * FROM action_proposals WHERE id = ?")
     .get(id) as unknown as ActionProposalRow);
 }

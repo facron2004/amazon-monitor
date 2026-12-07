@@ -1,8 +1,10 @@
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { StoreDatabase, StoreValue } from "./store-database.js";
 import {
   buildCompetitorDailyKpiSnapshot,
   diffCompetitorDailyKpis,
   inferIceType,
+  isAllowedAmazonMarketplace,
+  isAmazonOwnedHost,
   isoDateOffset,
 } from "@amazon-monitor/shared";
 import type {
@@ -23,7 +25,7 @@ import {
 } from "./competitor-mappers.js";
 import { flagToInt } from "./json-utils.js";
 import { serpKeywordCountsByAsinMarket } from "./keyword-snapshot-store.js";
-import { buildWhere, nowIso, withTransaction } from "./sql-utils.js";
+import { buildWhere, insertRowsInBatches, nowIso, withTransaction, jsonArraySql } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
 type CompetitorStoreMethods = Pick<
@@ -47,7 +49,7 @@ function hasCompetitorSortTie(previous: CompetitorRow | undefined, current: Comp
 }
 
 export function createCompetitorStore(
-  db: DatabaseSync,
+  db: StoreDatabase,
 ): CompetitorStoreMethods {
   const manualStatement = db.prepare(
     `INSERT INTO amazon_competitor_pool
@@ -71,6 +73,12 @@ export function createCompetitorStore(
     input: Parameters<Store["createManualCompetitor"]>[0],
     orgId: number,
   ): CompetitorPoolItem {
+    // 手动竞品的 latest_product_url 是用 marketplace 拼出来的；不校验就等于允许
+    // 把任意 host 写进竞品池（前端「打开 Amazon」会直接用它）。接受 Amazon-owned
+    // host，也接受市场代码（US/DE…）以兼容既有数据，其它一律拒绝。
+    if (!isAmazonOwnedHost(input.marketplace) && !isAllowedAmazonMarketplace(input.marketplace)) {
+      throw Object.assign(new Error("Competitor marketplace must be an Amazon domain"), { statusCode: 400 });
+    }
     const now = nowIso();
     manualStatement.run(
       orgId,
@@ -97,8 +105,8 @@ export function createCompetitorStore(
     if (filter.asins?.length === 0) return [];
     const joins: string[] = [];
     const clauses = ["cp.status = 1"];
-    const joinParams: SQLInputValue[] = [];
-    const whereParams: SQLInputValue[] = [];
+    const joinParams: StoreValue[] = [];
+    const whereParams: StoreValue[] = [];
     if (filter.orgId !== undefined) {
       clauses.push("cp.org_id = ?");
       whereParams.push(filter.orgId);
@@ -107,7 +115,7 @@ export function createCompetitorStore(
       joins.push(`INNER JOIN (
         SELECT DISTINCT s.asin, s.marketplace FROM amazon_keyword_serp_snapshot s
         INNER JOIN amazon_keyword_monitor m ON m.id = s.keyword_id
-        WHERE s.keyword_id = ? AND (? IS NULL OR m.org_id = ?)
+        WHERE s.keyword_id = ? AND (CAST(? AS TEXT) IS NULL OR m.org_id = ?)
       ) k1 ON k1.asin = cp.asin AND k1.marketplace = cp.marketplace`);
       joinParams.push(
         filter.keywordId,
@@ -119,7 +127,7 @@ export function createCompetitorStore(
       joins.push(`INNER JOIN (
         SELECT DISTINCT s.asin, s.marketplace FROM amazon_keyword_serp_snapshot s
         INNER JOIN amazon_keyword_monitor m ON m.id = s.keyword_id
-        WHERE s.keyword = ? AND (? IS NULL OR m.org_id = ?)
+        WHERE s.keyword = ? AND (CAST(? AS TEXT) IS NULL OR m.org_id = ?)
       ) k2 ON k2.asin = cp.asin AND k2.marketplace = cp.marketplace`);
       joinParams.push(
         filter.keyword,
@@ -146,7 +154,7 @@ export function createCompetitorStore(
     function selectRows(asins?: readonly string[]): CompetitorRow[] {
       const { sql: where, params } = buildWhere(
         { clause: clauses.join(" AND "), params: whereParams },
-        asins && { clause: "cp.asin IN (SELECT value FROM json_each(?))", param: JSON.stringify(asins) },
+        asins && { clause: `cp.asin IN (SELECT value FROM ${jsonArraySql(db, "?")})`, param: JSON.stringify(asins) },
       );
       return db.prepare(
         `SELECT cp.* FROM amazon_competitor_pool cp
@@ -204,54 +212,60 @@ export function createCompetitorStore(
       const unique = new Map<string, SerpSnapshot>();
       for (const item of items)
         unique.set(`${item.marketplace}:${item.asin}`, item);
-      const keywordCounts = serpKeywordCountsByAsinMarket(
+      const rows = Array.from(unique.values());
+      const keywordCounts = serpKeywordCountsByAsinMarket(db, rows, orgId);
+      withTransaction(db, () => insertRowsInBatches(
         db,
-        Array.from(unique.values()),
-        orgId,
-      );
-      const statement = keywordCompetitorUpsertStatement(db);
-      withTransaction(db, () => {
-        for (const item of unique.values()) {
-          statement.run(
-            orgId,
-            item.asin,
-            item.marketplace,
-            item.title,
-            item.brand,
-            item.imageUrl,
-            item.keyword,
-            item.snapshotDate,
-            item.snapshotDate,
-            keywordCounts.get(`${item.marketplace}:${item.asin}`) ?? 0,
-            item.absoluteRank,
-            item.absoluteRank,
-            item.currentPrice,
-            item.currentPrice,
-            item.reviewCount,
-            item.productUrl,
-            item.couponText,
-            item.dealBadge,
-            item.bsrRank,
-            item.bsrCategory,
-            item.bsrText,
-            JSON.stringify(item.bestsellerRanks ?? []),
-            item.cardBadge ?? null,
-            item.boughtInPastMonth ?? null,
-            item.sellerText ?? null,
-            item.availabilityText ?? null,
-            item.ratingDistribution ? JSON.stringify(item.ratingDistribution) : null,
-            flagToInt(item.hasAplusContent),
-            flagToInt(item.hasVideo),
-            flagToInt(item.hasBrandStory),
-            item.dateFirstAvailable ?? null,
-            `keyword:${item.keyword}`,
-            item.iceType ?? inferIceType(item.title),
-            keywordCompetitorTier(item),
-            JSON.stringify(keywordCompetitorReasons(item)),
-            nowIso(),
-          );
-        }
-      });
+        keywordCompetitorInsertSql,
+        rows,
+        (item) => [
+          orgId,
+          item.asin,
+          item.marketplace,
+          item.title,
+          item.brand,
+          item.imageUrl,
+          item.keyword,
+          item.snapshotDate,
+          item.snapshotDate,
+          keywordCounts.get(`${item.marketplace}:${item.asin}`) ?? 0,
+          item.absoluteRank,
+          item.absoluteRank,
+          item.currentPrice,
+          item.currentPrice,
+          item.reviewCount,
+          item.productUrl,
+          item.couponText,
+          item.dealBadge,
+          item.bsrRank,
+          item.bsrCategory,
+          item.bsrText,
+          JSON.stringify(item.bestsellerRanks ?? []),
+          item.cardBadge ?? null,
+          item.boughtInPastMonth ?? null,
+          item.sellerText ?? null,
+          item.availabilityText ?? null,
+          item.ratingDistribution ? JSON.stringify(item.ratingDistribution) : null,
+          flagToInt(item.hasAplusContent),
+          flagToInt(item.hasVideo),
+          flagToInt(item.hasBrandStory),
+          item.dateFirstAvailable ?? null,
+          "keyword",
+          `keyword:${item.keyword}`,
+          null,
+          null,
+          item.iceType ?? inferIceType(item.title),
+          keywordCompetitorTier(item),
+          JSON.stringify(keywordCompetitorReasons(item)),
+          0,
+          1,
+          nowIso(),
+        ],
+        {
+          sql: keywordCompetitorConflictSql,
+          key: (item) => `${item.marketplace}:${item.asin}`,
+        },
+      ));
     },
 
     createManualCompetitor(input, orgId = 1) {
@@ -269,6 +283,14 @@ export function createCompetitorStore(
     listCompetitors,
 
     captureCompetitorDailyKpiSnapshot(orgId, date) {
+      // Ensure semantics: the HTTP read path (`GET /api/competitors/kpis`)
+      // calls this on every poll, but the snapshot is a "first visit of the
+      // day" freeze. Rebuilding it re-reads and re-maps the whole competitor
+      // pool (thousands of rows) just to overwrite identical counts, so an
+      // existing row is returned as-is and nothing is written.
+      const captured = readDailyKpiSnapshot(orgId, date);
+      if (captured) return captured;
+
       const watchStates = db
         .prepare(
           "SELECT asin, watch_level FROM asin_watch_states WHERE org_id = ?",
@@ -285,17 +307,14 @@ export function createCompetitorStore(
           watchLevel: state.watch_level,
         })),
       );
+      // Two first requests of the day can race; `DO NOTHING` makes the loser a
+      // no-op instead of overwriting the winner, and re-reading below hands
+      // every caller the same persisted row.
       db.prepare(
         `INSERT INTO amazon_competitor_daily_kpi_snapshot
          (org_id, snapshot_date, total_count, core_count, new_count, price_active_count, key_count, captured_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(org_id, snapshot_date) DO UPDATE SET
-           total_count = excluded.total_count,
-           core_count = excluded.core_count,
-           new_count = excluded.new_count,
-           price_active_count = excluded.price_active_count,
-           key_count = excluded.key_count,
-           captured_at = excluded.captured_at`,
+         ON CONFLICT(org_id, snapshot_date) DO NOTHING`,
       ).run(
         orgId,
         date,
@@ -306,7 +325,7 @@ export function createCompetitorStore(
         snapshot.key,
         nowIso(),
       );
-      return snapshot;
+      return readDailyKpiSnapshot(orgId, date) ?? snapshot;
     },
 
     getCompetitorKpiComparison(orgId, date) {
@@ -325,7 +344,7 @@ export function createCompetitorStore(
     getCompetitor(id, orgId) {
       const row = db
         .prepare(
-          "SELECT * FROM amazon_competitor_pool WHERE id = ? AND status = 1 AND (? IS NULL OR org_id = ?)",
+          "SELECT * FROM amazon_competitor_pool WHERE id = ? AND status = 1 AND (CAST(? AS TEXT) IS NULL OR org_id = ?)",
         )
         .get(id, orgId ?? null, orgId ?? null) as unknown as
         CompetitorRow | undefined;
@@ -339,7 +358,7 @@ export function createCompetitorStore(
           COUNT(DISTINCT s.asin) AS competitor_count, MAX(s.snapshot_date) AS latest_snapshot_date
          FROM amazon_keyword_monitor k
          LEFT JOIN amazon_keyword_serp_snapshot s ON s.keyword_id = k.id
-         WHERE (? IS NULL OR k.org_id = ?)
+         WHERE (CAST(? AS TEXT) IS NULL OR k.org_id = ?)
          GROUP BY k.id, k.keyword, k.marketplace
          ORDER BY k.id`,
         )
@@ -348,14 +367,14 @@ export function createCompetitorStore(
     },
 
     getProductLink(asin, keywordId, orgId) {
-      const params: SQLInputValue[] = [asin, orgId ?? null, orgId ?? null];
+      const params: StoreValue[] = [asin, orgId ?? null, orgId ?? null];
       const keywordClause = keywordId ? "AND s.keyword_id = ?" : "";
       if (keywordId) params.push(keywordId);
       const snapshot = db
         .prepare(
           `SELECT s.asin, s.marketplace, s.product_url FROM amazon_keyword_serp_snapshot s
          INNER JOIN amazon_keyword_monitor m ON m.id = s.keyword_id
-         WHERE s.asin = ? AND (? IS NULL OR m.org_id = ?) ${keywordClause}
+         WHERE s.asin = ? AND (CAST(? AS TEXT) IS NULL OR m.org_id = ?) ${keywordClause}
          ORDER BY s.snapshot_date DESC, s.absolute_rank ASC LIMIT 1`,
         )
         .get(...params) as
@@ -370,7 +389,7 @@ export function createCompetitorStore(
       }
       const competitor = db
         .prepare(
-          "SELECT asin, marketplace, latest_product_url FROM amazon_competitor_pool WHERE asin = ? AND (? IS NULL OR org_id = ?) LIMIT 1",
+          "SELECT asin, marketplace, latest_product_url FROM amazon_competitor_pool WHERE asin = ? AND (CAST(? AS TEXT) IS NULL OR org_id = ?) LIMIT 1",
         )
         .get(asin, orgId ?? null, orgId ?? null) as
         | {
@@ -390,9 +409,7 @@ export function createCompetitorStore(
   };
 }
 
-function keywordCompetitorUpsertStatement(db: DatabaseSync) {
-  return db.prepare(
-    `INSERT INTO amazon_competitor_pool
+const keywordCompetitorInsertSql = `INSERT INTO amazon_competitor_pool
      (org_id, asin, marketplace, title, brand, image_url, first_seen_keyword, first_seen_date, last_seen_date,
       appear_keyword_count, best_rank, latest_rank, lowest_price, latest_price, latest_review_count, latest_product_url,
       coupon_text, deal_badge, latest_bsr_rank, latest_bsr_category, latest_bsr_text, latest_bestseller_ranks_json,
@@ -400,16 +417,23 @@ function keywordCompetitorUpsertStatement(db: DatabaseSync) {
       seller_text, availability_text, rating_distribution_json,
       has_aplus_content, has_video, has_brand_story, date_first_available,
       source_type, first_seen_source, latest_category_name, latest_category_rank, ice_type, competitor_tier,
-      competitor_reasons_json, is_key_competitor, status, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'keyword', ?, NULL, NULL, ?, ?, ?, 0, 1, ?)
-     ON CONFLICT(org_id, asin, marketplace) DO UPDATE SET
+      competitor_reasons_json, is_key_competitor, status, updated_at)`;
+const keywordCompetitorConflictSql = `ON CONFLICT(org_id, asin, marketplace) DO UPDATE SET
       title = excluded.title, brand = COALESCE(excluded.brand, amazon_competitor_pool.brand),
       image_url = excluded.image_url, last_seen_date = excluded.last_seen_date,
       appear_keyword_count = excluded.appear_keyword_count,
-      best_rank = MIN(amazon_competitor_pool.best_rank, excluded.best_rank), latest_rank = excluded.latest_rank,
+      -- 最佳排名是「历次观测里的最小值」：任一侧为空时保留非空的那一侧，
+      -- 否则一次 NULL 观测（手动添加 / 迁移遗留行、解析不到排名）会把已有的
+      -- 历史最佳抹成 NULL。类目采集的那份 upsert 就是这个语义。
+      best_rank = CASE
+        WHEN amazon_competitor_pool.best_rank IS NULL THEN excluded.best_rank
+        WHEN excluded.best_rank IS NULL THEN amazon_competitor_pool.best_rank
+        WHEN amazon_competitor_pool.best_rank < excluded.best_rank THEN amazon_competitor_pool.best_rank
+        ELSE excluded.best_rank END,
+      latest_rank = excluded.latest_rank,
       lowest_price = CASE WHEN amazon_competitor_pool.lowest_price IS NULL THEN excluded.lowest_price
         WHEN excluded.lowest_price IS NULL THEN amazon_competitor_pool.lowest_price
-        ELSE MIN(amazon_competitor_pool.lowest_price, excluded.lowest_price) END,
+        ELSE CASE WHEN amazon_competitor_pool.lowest_price < excluded.lowest_price THEN amazon_competitor_pool.lowest_price ELSE excluded.lowest_price END END,
       latest_price = excluded.latest_price, latest_review_count = excluded.latest_review_count,
       latest_product_url = excluded.latest_product_url, coupon_text = excluded.coupon_text,
       deal_badge = excluded.deal_badge, latest_bsr_rank = excluded.latest_bsr_rank,
@@ -428,6 +452,4 @@ function keywordCompetitorUpsertStatement(db: DatabaseSync) {
       first_seen_source = COALESCE(amazon_competitor_pool.first_seen_source, excluded.first_seen_source),
       ice_type = excluded.ice_type,
       competitor_tier = CASE WHEN amazon_competitor_pool.competitor_tier = 'core' THEN 'core' ELSE excluded.competitor_tier END,
-      competitor_reasons_json = excluded.competitor_reasons_json, updated_at = excluded.updated_at`,
-  );
-}
+      competitor_reasons_json = excluded.competitor_reasons_json, updated_at = excluded.updated_at`;

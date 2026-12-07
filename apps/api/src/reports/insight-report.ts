@@ -3,6 +3,7 @@ import { attributionTagLabels, inferInsightEventStrategyTags, insightEventStatus
 import type { Store } from "../store.js";
 import { escapeHtml } from "../notifications/text-utils.js";
 import { imagePreviewCell, type WorkbookSheet } from "./excel-workbook.js";
+import { escapeMarkdownText } from "./markdown-text.js";
 
 export interface DailyInsightReportData {
   insightEvents: InsightEvent[];
@@ -325,24 +326,38 @@ function buildInsightOverviewHtml(data: DailyInsightReportData): string {
         </ul>`;
 }
 
+/**
+ * Markdown bullets only — the same lines feed the HTML/email renderer, so collected values
+ * are sanitised through the `sanitize` hook at the Markdown sink and stay untouched for the
+ * HTML path (which HTML-escapes everything on its own).
+ */
 function formatInsightBullets(events: InsightEvent[], emptyText: string): string[] {
-  return events.length ? events.map((event, index) => `${index + 1}. ${formatInsightLine(event)}`) : [`- ${emptyText}`];
+  return events.length
+    ? events.map((event, index) => `${index + 1}. ${formatInsightLine(event, escapeMarkdownText)}`)
+    : [`- ${emptyText}`];
 }
 
 function formatReviewBullets(events: InsightEvent[]): string[] {
-  return events.length ? events.map((event, index) => `${index + 1}. ${formatReviewLine(event)}`) : ["- 暂无已完成复盘"];
+  return events.length
+    ? events.map((event, index) => `${index + 1}. ${formatReviewLine(event, escapeMarkdownText)}`)
+    : ["- 暂无已完成复盘"];
 }
 
-function formatReviewLine(event: InsightEvent): string {
-  const target = [event.brand, event.asin].filter(Boolean).join(" ") || event.brand || event.asin || "品牌事件";
+/** Identity by default: the HTML renderer escapes on its own and must not see `\` markers. */
+type ReportTextSanitizer = (value: string) => string;
+
+const rawText: ReportTextSanitizer = (value) => value;
+
+function formatReviewLine(event: InsightEvent, sanitize: ReportTextSanitizer = rawText): string {
+  const target = sanitize([event.brand, event.asin].filter(Boolean).join(" ") || event.brand || event.asin || "品牌事件");
   const result = event.reviewResult ? insightReviewResultLabels[event.reviewResult] : "数据不足";
-  return `${target} ${event.eventType}：${result}。负责人 ${formatAssignee(event)}。${event.userNote ?? "暂无复盘备注"}`;
+  return `${target} ${event.eventType}：${result}。负责人 ${sanitize(formatAssignee(event))}。${sanitize(event.userNote ?? "暂无复盘备注")}`;
 }
 
-function formatInsightLine(event: InsightEvent): string {
-  const target = [event.brand, event.asin].filter(Boolean).join(" ") || event.brand || event.asin || "品牌事件";
+function formatInsightLine(event: InsightEvent, sanitize: ReportTextSanitizer = rawText): string {
+  const target = sanitize([event.brand, event.asin].filter(Boolean).join(" ") || event.brand || event.asin || "品牌事件");
   const dueText = event.reviewDueDate ? `，复盘 ${event.reviewDueDate.slice(5)}` : "";
-  return `${target} ${event.eventType}，机会分 ${event.scoreTotal}，归因 ${formatAttribution(event)}，状态 ${insightEventStatusLabels[event.status]}，负责人 ${formatAssignee(event)}${dueText}。证据：${firstEvidence(event)}。${event.suggestedAction}`;
+  return `${target} ${event.eventType}，机会分 ${event.scoreTotal}，归因 ${formatAttribution(event)}，状态 ${insightEventStatusLabels[event.status]}，负责人 ${sanitize(formatAssignee(event))}${dueText}。证据：${sanitize(firstEvidence(event))}。${sanitize(event.suggestedAction)}`;
 }
 
 function formatAttribution(event: InsightEvent): string {

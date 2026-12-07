@@ -1,3 +1,6 @@
+export const competitorReviewSampleDateIndexSql = `CREATE INDEX IF NOT EXISTS idx_competitor_review_sample_asin_review_date
+  ON amazon_competitor_review_sample(org_id, asin, review_date DESC, id DESC);`;
+
 export const reviewVocSchemaSql = `
 CREATE TABLE IF NOT EXISTS own_product_reviews (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -66,6 +69,7 @@ CREATE TABLE IF NOT EXISTS amazon_competitor_review_sample (
 );
 CREATE INDEX IF NOT EXISTS idx_competitor_review_sample_asin_date
   ON amazon_competitor_review_sample(org_id, asin, snapshot_date);
+${competitorReviewSampleDateIndexSql}
 CREATE INDEX IF NOT EXISTS idx_competitor_review_sample_market
   ON amazon_competitor_review_sample(org_id, marketplace, review_date);
 

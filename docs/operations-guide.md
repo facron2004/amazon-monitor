@@ -4,6 +4,8 @@
 
 以下命令除特别说明外均在仓库根目录执行。首次安装依赖、构建共享包与 Agent 包、安装 Chromium 的步骤见主文档。
 
+Electron 桌面版已停止维护。后续数据库迁移和部署验收以独立 API 与 Worker 为准。
+
 [构建部署](#构建和部署) · [CLI 与备份](#cli-采集备份与-shadow-验证) · [采集配置](#采集说明) · [Worker](#worker-与队列) · [通知](#通知发送配置) · [故障排查](#故障排查)
 
 ## 构建和部署
@@ -130,6 +132,26 @@ npm run verify:sp-api-shadow-package -- <evidence-package-directory> # 校验真
 `backup:db` 使用 SQLite 原生备份 API 从运行中的数据库生成快照，先执行完整性校验再落盘；目标文件已存在时会拒绝覆盖。默认写入数据库旁的 `backups/` 目录。`--verify-restore` 会把快照恢复到隔离临时库并重新打开校验，不触碰线上库；`--keep N` 才会按修改时间保留最新 N 个 `amazon-monitor-*.sqlite`，未显式指定时不会删除旧备份。也可以用 `verify:db-backup` 对已有快照单独执行恢复演练。
 
 `verify:db-backup-drill` 使用编译后的 API 备份模块创建隔离 WAL 数据库，验证快照完整性、标记数据保留、恢复重开和 WAL/SHM sidecar 清理；不会读取或修改真实业务数据库。
+
+### PostgreSQL 数据库和迁移
+
+独立 API、Worker 和采集 CLI 使用 PostgreSQL 16 或更新版本。它们读取同一套 `DATABASE_URL` 或 `PGHOST`、`PGPORT`、`PGDATABASE`、`PGUSER` 配置。通过 PostgreSQL 密码文件提供密码。默认 schema 是 `amazon_monitor`，可用 `DATABASE_SCHEMA` 指定。首次启动会在空 schema 创建业务表。
+
+Docker Compose 默认启动 `amazon-monitor`（API/Web）与 `amazon-monitor-worker`（独立队列 Worker）两个服务。生产模式 `/api/ready` 默认要求 Worker 心跳可用；只做只读 API 的部署可显式设置 `WORKER_REQUIRED=false`，不要让采集产品在没有 Worker 的情况下显示为就绪。
+
+空库生产环境首次初始化管理员前，在 API 进程环境设置一次性 `AMAZON_MONITOR_SETUP_TOKEN`（Compose 会映射为 `DESKTOP_SETUP_TOKEN`），然后打开登录页的“初始化账号”并提交该令牌。有效令牌允许通过 Docker/反向代理完成初始化；管理员创建或首次登录后，bootstrap 入口即关闭。已有环境可由管理员在侧栏账号区打开“成员与权限”，创建成员、调整角色、停用账号或重置密码；停用/重置会撤销该用户的现有会话。
+
+迁移现有库时，先停止写入 SQLite 的服务并备份源库。目标 schema 须为空缺，导入成功后再启动 API 和 Worker。使用 Docker Compose 时，可以先配置 `POSTGRES_PASSWORD`，再执行 `docker compose up -d postgres` 单独启动数据库。
+
+```powershell
+npm run migrate:db:postgres -- data/amazon-monitor.sqlite amazon_monitor
+```
+
+每次导入使用一个尚未存在的 schema。命令读取 SQLite 的一致性快照，按表通过 `COPY` 导入，创建索引和外键，恢复自增序列，并核对每张表的行数后提交。任一步失败都会回滚目标 schema。旧版本缺少的表和列按当前 schema 补齐，已知历史列随原数据保留。评论全文索引根据评论原文重建。
+
+迁移命令使用 `PATH` 中的 `psql`，读取 `PGDATABASE` 等 PostgreSQL 客户端环境变量。SQLite 备份命令用于迁移前的源库。PostgreSQL 日常备份使用与服务端版本兼容的 `pg_dump`，恢复演练可用 `pg_restore` 导入隔离数据库。
+
+连接隔离 PostgreSQL 数据库后，可运行 `npm run verify:db:postgres`。该命令独立创建临时 schema，验证 API 登录、仪表盘、队列锁、Worker 消费和评论检索。
 
 ## 采集说明
 
@@ -429,7 +451,7 @@ $env:AMAZON_BESTSELLER_STABLE_PASSES="4"
 
 ### 数据库位置
 
-源码运行默认使用仓库根目录的 `data/amazon-monitor.sqlite`，可通过 `DB_PATH` 修改；相对路径按启动进程的工作目录解析，多进程部署宜使用相同的绝对路径。桌面安装版使用独立 userData，升级时不要以源码目录覆盖安装版数据。
+源码运行连接 PostgreSQL。让 API、Worker 和 CLI 指向同一数据库和 schema，详见 [PostgreSQL 数据库和迁移](#postgresql-数据库和迁移)。
 
 备份运行中的数据库时使用 `npm run backup:db`，并通过 `verify:db-backup` 演练恢复，保留 SQLite WAL 模式下的一致性。
 

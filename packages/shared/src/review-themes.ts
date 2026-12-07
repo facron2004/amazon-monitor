@@ -25,48 +25,54 @@ export interface ReviewTheme {
 interface ThemeDefinition {
   key: string;
   label: string;
-  patterns: RegExp[];
+  pattern: RegExp;
 }
 
 const THEMES: ThemeDefinition[] = [
-  { key: "leak", label: "漏水", patterns: [/\bleak(s|ed|ing)?\b/i, /漏/] },
-  { key: "noise", label: "噪音", patterns: [/\bnois(e|es|y|ier|iest)?\b/i, /\bloud(er|est)?\b/i, /噪音/, /太吵/, /声音(?:很|也|太|比较|有点)?大/] },
+  { key: "leak", label: "漏水", pattern: /\bleak(?:s|ed|ing)?\b|漏/i },
+  {
+    key: "noise",
+    label: "噪音",
+    pattern: /\bnois(?:e|es|y|ier|iest)?\b|\bloud(?:er|est)?\b|噪音|太吵|声音(?:很|也|太|比较|有点)?大/i
+  },
   {
     key: "cooling",
     label: "制冷/结冰",
-    patterns: [/not cold/i, /doesn'?t (cool|freeze)/i, /stopped freezing/i, /不制冷/, /不结冰/, /融化/]
+    pattern: /not cold|doesn'?t (?:cool|freeze)|stopped freezing|不制冷|不结冰|融化/i
   },
   {
     key: "durability",
     label: "故障/耐用性",
-    patterns: [/stopped working/i, /\bbroke(n)?\b/i, /\bfail(ed|s|ure)?\b/i, /坏了/, /故障/, /用不久/]
+    pattern: /stopped working|\bbroke(?:n)?\b|\bfail(?:ed|s|ure)?\b|坏了|故障|用不久/i
   },
-  { key: "ice_quality", label: "出冰质量", patterns: [/mushy/i, /ice quality/i, /wet ice/i, /冰太/, /出冰/] },
-  { key: "size", label: "尺寸/容量", patterns: [/too (big|large|small|tall)/i, /\bsize\b/i, /容量/, /(?:有点|偏|太|很|比较)(?:大|小)/] },
-  { key: "clean", label: "清洁/卫生", patterns: [/mou?ld/i, /\bclean(s|ing)?\b/i, /霉/, /清洁/] },
+  { key: "ice_quality", label: "出冰质量", pattern: /mushy|ice quality|wet ice|冰太|出冰/i },
+  { key: "size", label: "尺寸/容量", pattern: /too (?:big|large|small|tall)|\bsize\b|容量|(?:有点|偏|太|很|比较)(?:大|小)/i },
+  { key: "clean", label: "清洁/卫生", pattern: /mou?ld|\bclean(?:s|ing)?\b|霉|清洁/i },
   {
     key: "shipping",
     label: "到货/包装",
-    patterns: [/arrived (broken|damaged|dented)/i, /\bshipping\b/i, /包装/, /破损/, /到货/]
+    pattern: /arrived (?:broken|damaged|dented)|\bshipping\b|包装|破损|到货/i
   },
   {
     key: "service",
     label: "客服/售后",
-    patterns: [/customer service/i, /warranty/i, /\bsupport\b/i, /客服/, /售后/]
+    pattern: /customer service|warranty|\bsupport\b|客服|售后/i
   }
 ];
+
+const THEMES_BY_KEY = new Map(THEMES.map((theme) => [theme.key, theme]));
 
 /** Theme keys mentioned by one review (empty when it mentions none). */
 export function reviewThemeKeysFor(sample: ReviewThemeSample): string[] {
   const text = `${sample.title ?? ""} ${sample.body ?? ""}`;
   if (!text.trim()) return [];
-  return THEMES.filter((theme) => theme.patterns.some((pattern) => pattern.test(text))).map((theme) => theme.key);
+  return THEMES.filter((theme) => theme.pattern.test(text)).map((theme) => theme.key);
 }
 
 /** Whether a review mentions the given theme (used by the drawer filter). */
 export function matchesReviewTheme(sample: ReviewThemeSample, themeKey: string | null): boolean {
   if (!themeKey) return true;
-  return reviewThemeKeysFor(sample).includes(themeKey);
+  return THEMES_BY_KEY.get(themeKey)?.pattern.test(`${sample.title ?? ""} ${sample.body ?? ""}`) ?? false;
 }
 
 export function buildReviewThemes(
@@ -81,7 +87,7 @@ export function buildReviewThemes(
     if (!text.trim()) continue;
     const negative = sample.rating <= 2;
     for (const theme of THEMES) {
-      if (!theme.patterns.some((pattern) => pattern.test(text))) continue;
+      if (!theme.pattern.test(text)) continue;
       const entry = counts.get(theme.key) ?? { count: 0, negativeCount: 0 };
       entry.count += 1;
       if (negative) entry.negativeCount += 1;
@@ -92,7 +98,7 @@ export function buildReviewThemes(
   return [...counts.entries()]
     .map(([key, value]) => ({
       key,
-      label: THEMES.find((theme) => theme.key === key)?.label ?? key,
+      label: THEMES_BY_KEY.get(key)?.label ?? key,
       count: value.count,
       negativeCount: value.negativeCount
     }))

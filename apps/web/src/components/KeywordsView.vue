@@ -22,6 +22,7 @@ interface Emits {
   (e: "update-keyword-priority", keyword: KeywordMonitor, priority: KeywordMonitor["priority"]): void;
   (e: "delete-keyword", keywordId: number): void;
   (e: "chart-ready", element: HTMLDivElement | null): void;
+  (e: "open-monitoring-setup"): void;
 }
 
 defineProps<Props>();
@@ -43,6 +44,7 @@ const emit = defineEmits<Emits>();
       @toggle-keyword="emit('toggle-keyword', $event)"
       @update-keyword-priority="(keyword, priority) => emit('update-keyword-priority', keyword, priority)"
       @delete-keyword="(keywordId) => emit('delete-keyword', keywordId)"
+      @open-monitoring-setup="emit('open-monitoring-setup')"
     />
 
     <KeywordDetailPanel

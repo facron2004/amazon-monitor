@@ -5,7 +5,7 @@ import type {
   InventoryReplenishmentSetting,
   UpsertInventoryReplenishmentSettingInput
 } from "@amazon-monitor/shared";
-import { request, setOptional } from "./api-base";
+import { clearRequestCache, request, setOptional } from "./api-base";
 
 export type InventorySettingPayload = Omit<UpsertInventoryReplenishmentSettingInput, "productId">;
 
@@ -22,16 +22,22 @@ export const inventoryApi = {
   getPlan: (productId: number, date?: string) =>
     request<InventoryReplenishmentPlan>(`/products/${productId}/inventory-plan${date ? `?date=${encodeURIComponent(date)}` : ""}`),
   createTask: (productId: number, date?: string) =>
-    request<InventoryPlanTaskResponse>(`/products/${productId}/inventory-plan/task`, {
-      method: "POST",
-      body: JSON.stringify({ date })
-    }),
+    write<InventoryPlanTaskResponse>(`/products/${productId}/inventory-plan/task`, { date }),
   upsertSetting: (productId: number, payload: InventorySettingPayload) =>
-    request<InventorySettingResponse>(`/products/${productId}/inventory-setting`, {
-      method: "POST",
-      body: JSON.stringify(payload)
-    })
+    write<InventorySettingResponse>(`/products/${productId}/inventory-setting`, payload)
 };
+
+/**
+ * A saved replenishment setting changes both the plan rows and the product
+ * detail, so both cached prefixes are dropped. Otherwise the store's post-save
+ * refetch is served from the 8 s GET cache and the list keeps the old lead time.
+ */
+async function write<T>(path: string, body: unknown): Promise<T> {
+  const result = await request<T>(path, { method: "POST", body: JSON.stringify(body) });
+  clearRequestCache("/inventory");
+  clearRequestCache("/products");
+  return result;
+}
 
 function buildQuery(query: InventoryPlanQuery): URLSearchParams {
   const params = new URLSearchParams();

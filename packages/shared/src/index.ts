@@ -63,9 +63,11 @@ export * from "./ads-pressure.js";
 export * from "./brand-concentration.js";
 export * from "./strategy-tags.js";
 export {
+  assertAmazonNavigationUrl,
   assertAmazonUrl,
   isAllowedAmazonHost,
   isAllowedAmazonMarketplace,
+  isAmazonOwnedHost,
   normalizeAmazonMarketplaceHost,
 } from "./amazon-url.js";
 export * from "./asin-dual-score.js";

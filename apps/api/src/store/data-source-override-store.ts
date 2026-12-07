@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import {
   dataSourceOverrideDomains,
   dataSourceOverrideFields,
@@ -51,7 +51,7 @@ const overrideAuditSelect = `
   JOIN users u ON u.id = a.overridden_by_id AND u.org_id = a.org_id
 `;
 
-export function createDataSourceOverrideStore(db: DatabaseSync): DataSourceOverrideStoreMethods {
+export function createDataSourceOverrideStore(db: StoreDatabase): DataSourceOverrideStoreMethods {
   return {
     createDataSourceOverrideAudit(input) {
       const reason = input.reason.trim();
@@ -104,7 +104,7 @@ export function createDataSourceOverrideStore(db: DatabaseSync): DataSourceOverr
   };
 }
 
-function assertOverrideContext(db: DatabaseSync, input: CreateDataSourceOverrideAuditInput): void {
+function assertOverrideContext(db: StoreDatabase, input: CreateDataSourceOverrideAuditInput): void {
   const row = db.prepare(`
     SELECT 1
     FROM data_source_configs source

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { CalendarDays, ExternalLink, Star, StarOff, X } from "@lucide/vue";
 import { ElOption, ElSelect, ElTag } from "element-plus";
 import type { AsinWatchLevel, AsinWatchState, CompetitorPoolItem, RatingDistribution } from "@amazon-monitor/shared";
@@ -26,6 +26,7 @@ import {
 } from "../utils/competitorWatchState";
 import { useCompetitorReviewSamples } from "../composables/useCompetitorReviewSamples";
 import { useWriteAccess } from "../composables/useWriteAccess";
+import { useDialogA11y } from "../composables/useDialogA11y";
 import { formatMoneyForMarketplace } from "../utils/marketplace-money";
 
 interface Props {
@@ -108,11 +109,27 @@ function updateWatchLevel(value: unknown): void {
   if (!props.selectedCompetitor || !canManageCompetitors.value) return;
   emit("set-watch-state", props.selectedCompetitor, normalizeCompetitorWatchLevel(value));
 }
+
+const drawerRef = ref<HTMLElement | null>(null);
+useDialogA11y({
+  open: () => props.selectedCompetitor !== null,
+  onClose: () => emit("close-competitor-drawer"),
+  containerRef: drawerRef
+});
 </script>
 
 <template>
   <div v-if="selectedCompetitor" class="drawer-backdrop" @click="emit('close-competitor-drawer')"></div>
-  <aside v-if="selectedCompetitor" class="competitor-drawer" @click.stop>
+  <aside
+    v-if="selectedCompetitor"
+    ref="drawerRef"
+    class="competitor-drawer"
+    role="dialog"
+    aria-modal="true"
+    aria-label="竞品详情"
+    tabindex="-1"
+    @click.stop
+  >
     <div class="drawer-head">
       <div class="drawer-product">
         <img :src="selectedCompetitor.imageUrl" :alt="selectedCompetitor.title" loading="lazy" decoding="async" @error="imgFallback" />
@@ -262,10 +279,13 @@ function updateWatchLevel(value: unknown): void {
       <p v-else><small>尚未采集到评论；运行 npm run collect:competitor-voc 后显示</small></p>
     </div>
 
-    <div v-if="assetsKnown" class="drawer-section">
+    <!-- Asset flags and the listing date both come from the same detail read, but
+         they are written by different collectors; show the section when either is
+         known so a listing date is never hidden behind missing asset flags. -->
+    <div v-if="assetsKnown || selectedCompetitor.dateFirstAvailable" class="drawer-section">
       <h3>Listing 资产</h3>
       <ListingAssetChips v-if="assetsPresent.length > 0" :flags="assetFlags" compact />
-      <p v-else><small>未发现 A+ 内容 / 视频 / 品牌故事</small></p>
+      <p v-else-if="assetsKnown"><small>未发现 A+ 内容 / 视频 / 品牌故事</small></p>
       <p v-if="selectedCompetitor.dateFirstAvailable">
         <small>上架时间：{{ listingAgeLabel(selectedCompetitor.dateFirstAvailable) ?? selectedCompetitor.dateFirstAvailable }}</small>
       </p>

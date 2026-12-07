@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type { DetailRetryState } from "@amazon-monitor/shared";
 import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, whereGte } from "./sql-utils.js";
 import type { Store } from "./types.js";
@@ -36,7 +36,7 @@ function mapState(row: DetailRetryRow): DetailRetryState {
   };
 }
 
-export function createDetailRetryStore(db: DatabaseSync): DetailRetryStoreMethods {
+export function createDetailRetryStore(db: StoreDatabase): DetailRetryStoreMethods {
   return {
     getDetailRetryState(orgId, marketplace, asin) {
       const row = db
@@ -51,18 +51,27 @@ export function createDetailRetryStore(db: DatabaseSync): DetailRetryStoreMethod
     recordDetailFailure(input) {
       const orgId = input.orgId ?? 1;
       const now = nowIso();
-      db.prepare(
+      const nextRetryAt = input.nextRetryAt ?? null;
+      const threshold = input.cooldownFailureThreshold ?? 1;
+      const row = db.prepare(
         `INSERT INTO amazon_detail_retry_state
          (org_id, marketplace, asin, consecutive_failures, last_failed_at, next_retry_at, last_error, updated_at)
          VALUES (?, ?, ?, 1, ?, ?, ?, ?)
          ON CONFLICT(org_id, marketplace, asin) DO UPDATE SET
           consecutive_failures = amazon_detail_retry_state.consecutive_failures + 1,
           last_failed_at = excluded.last_failed_at,
-          next_retry_at = COALESCE(excluded.next_retry_at, amazon_detail_retry_state.next_retry_at),
+          next_retry_at = COALESCE(
+            CASE WHEN amazon_detail_retry_state.consecutive_failures + 1 >= ? THEN CAST(? AS text) END,
+            amazon_detail_retry_state.next_retry_at
+          ),
           last_error = excluded.last_error,
-          updated_at = excluded.updated_at`
-      ).run(orgId, input.marketplace, input.asin, now, input.nextRetryAt ?? null, input.error ?? null, now);
-      return this.getDetailRetryState(orgId, input.marketplace, input.asin)!;
+          updated_at = excluded.updated_at
+         RETURNING *`
+      ).get(
+        orgId, input.marketplace, input.asin, now, threshold <= 1 ? nextRetryAt : null,
+        input.error ?? null, now, threshold, nextRetryAt
+      ) as unknown as DetailRetryRow;
+      return mapState(row);
     },
 
     clearDetailRetryState(orgId, marketplace, asin) {
@@ -72,6 +81,12 @@ export function createDetailRetryStore(db: DatabaseSync): DetailRetryStoreMethod
     },
 
     markDetailRetryRecovered(orgId, marketplace, asin) {
+      // SQLite takes the writer lock even when an UPDATE finds no row.
+      if (db.dialect !== "postgres" && !db.prepare(
+        "SELECT 1 FROM amazon_detail_retry_state WHERE org_id = ? AND marketplace = ? AND asin = ?"
+      ).get(orgId, marketplace, asin)) {
+        return false;
+      }
       const result = db
         .prepare(
           `UPDATE amazon_detail_retry_state
@@ -96,7 +111,7 @@ export function createDetailRetryStore(db: DatabaseSync): DetailRetryStoreMethod
       const offset = clampOffset(filter.offset);
       const pagination = limit > 0
         ? (offset > 0 ? `LIMIT ${limit} OFFSET ${offset}` : `LIMIT ${limit}`)
-        : (offset > 0 ? `LIMIT -1 OFFSET ${offset}` : "");
+        : (offset > 0 ? `LIMIT 9223372036854775807 OFFSET ${offset}` : "");
       const rows = db
         .prepare(
           `SELECT * FROM amazon_detail_retry_state ${where}

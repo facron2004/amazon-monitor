@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type {
   TaskPriority,
   TaskSourceType,
@@ -65,7 +65,7 @@ function inferTaskTypeFromEvent(eventType: string): string {
   return "other";
 }
 
-export function createTaskStore(db: DatabaseSync): TaskStoreMethods {
+export function createTaskStore(db: StoreDatabase): TaskStoreMethods {
   return {
     createTask(input) {
       const sourceType = isSourceType(input.sourceType) ? input.sourceType : "manual";
@@ -267,11 +267,16 @@ export function createTaskStore(db: DatabaseSync): TaskStoreMethods {
 
     linkEventToTask(eventId, taskId) {
       const now = nowIso();
-      db.prepare(
-        `INSERT OR IGNORE INTO insight_event_tasks (event_id, task_id, created_at) VALUES (?, ?, ?)`
-      ).run(eventId, taskId, now);
+      // Same contract as `queue-store.pushJob`: the `DO NOTHING ... RETURNING *`
+      // row is what this statement wrote, and the natural-key read covers the
+      // "already linked" case. Nothing here reads `lastInsertRowid`, which both
+      // engines would answer with the wrong value after a swallowed insert.
+      const inserted = db.prepare(
+        `INSERT INTO insight_event_tasks (event_id, task_id, created_at) VALUES (?, ?, ?)
+         ON CONFLICT DO NOTHING RETURNING *`
+      ).get(eventId, taskId, now) as unknown as EventTaskLinkRow | undefined;
       return mapEventTaskLink(
-        db.prepare("SELECT * FROM insight_event_tasks WHERE event_id = ? AND task_id = ?")
+        inserted ?? db.prepare("SELECT * FROM insight_event_tasks WHERE event_id = ? AND task_id = ?")
           .get(eventId, taskId) as unknown as EventTaskLinkRow
       );
     },

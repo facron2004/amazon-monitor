@@ -9,6 +9,7 @@ import {
   buildReportExcelDownloadUrl
 } from "./notifications/content.js";
 import { formatLocalDate, formatLocalTime } from "./notifications/schedule-time.js";
+import { redactNotificationTarget } from "./notifications/redact-target.js";
 import { RealNotificationSender, type NotificationSender } from "./notifications/senders.js";
 
 export { loadEnv } from "./notifications/env.js";
@@ -71,7 +72,9 @@ function logNotificationResult(
     scheduleId: schedule.id,
     scheduleName: schedule.name,
     channel: schedule.channel,
-    target: schedule.target,
+    // Redact before persisting: a webhook target is a credential and the send log is
+    // readable far more widely than the schedule row (P2-1, docs/code-review/security.md).
+    target: redactNotificationTarget(schedule.channel, schedule.target),
     reportDate: date,
     status,
     message,
@@ -93,8 +96,43 @@ export async function sendDueNotificationSchedules(
   });
 
   for (const schedule of schedules) {
-    logs.push(await sendNotificationSchedule(store, schedule, formatLocalDate(now, schedule.timezone), sender));
+    const reportDate = formatLocalDate(now, schedule.timezone);
+    if (!canAttemptNotificationNow(store, schedule, reportDate, now)) continue;
+    logs.push(await sendNotificationSchedule(store, schedule, reportDate, sender));
   }
 
   return logs;
+}
+
+// A report date is a successful-delivery quota, not an attempt quota. Failed sends
+// remain visible in the schedule/log history and get two bounded retries. Keeping the
+// retry decision in the existing send logs also preserves it across API restarts without
+// changing the public schedule shape or adding a second notification status enum.
+const NOTIFICATION_MAX_ATTEMPTS_PER_REPORT_DATE = 3;
+const NOTIFICATION_RETRY_BASE_DELAY_MS = 60_000;
+const NOTIFICATION_RETRY_MAX_DELAY_MS = 5 * 60_000;
+
+function canAttemptNotificationNow(
+  store: Store,
+  schedule: NotificationSchedule,
+  reportDate: string,
+  now: Date
+): boolean {
+  const attempts = store.listNotificationSendLogs(1000, 0, schedule.orgId)
+    .filter((log) => log.scheduleId === schedule.id && log.reportDate === reportDate)
+    .sort((left, right) => right.id - left.id);
+  if (attempts.some((log) => log.status === "success")) return false;
+
+  const failureCount = attempts.filter((log) => log.status === "failed").length;
+  if (failureCount >= NOTIFICATION_MAX_ATTEMPTS_PER_REPORT_DATE) return false;
+  if (failureCount === 0) return true;
+
+  const latestFailure = attempts[0];
+  const lastAttemptAt = Date.parse(latestFailure.sentAt);
+  if (!Number.isFinite(lastAttemptAt)) return false;
+  const retryDelayMs = Math.min(
+    NOTIFICATION_RETRY_BASE_DELAY_MS * 2 ** (failureCount - 1),
+    NOTIFICATION_RETRY_MAX_DELAY_MS
+  );
+  return now.getTime() >= lastAttemptAt + retryDelayMs;
 }

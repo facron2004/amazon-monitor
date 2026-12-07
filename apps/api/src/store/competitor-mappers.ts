@@ -1,4 +1,4 @@
-import { inferIceType, selectSpecificBestsellerRank } from "@amazon-monitor/shared";
+import { inferIceType, normalizeAmazonMarketplaceHost, selectSpecificBestsellerRank } from "@amazon-monitor/shared";
 import type {
   BsrSourceType,
   CompetitorActionInsight,
@@ -8,7 +8,7 @@ import type {
   ProductRanking,
   RatingDistribution
 } from "@amazon-monitor/shared";
-import { parseJsonArray, parseJsonObject } from "./json-utils.js";
+import { flagFromInt, parseJsonArray, parseJsonObject } from "./json-utils.js";
 
 export interface ActionInsightRow {
   id: number;
@@ -109,6 +109,10 @@ export interface CompetitorRow {
   seller_text?: string | null;
   availability_text?: string | null;
   rating_distribution_json?: string | null;
+  has_aplus_content?: number | null;
+  has_video?: number | null;
+  has_brand_story?: number | null;
+  date_first_available?: string | null;
   source_type: CompetitorPoolItem["sourceType"] | null;
   first_seen_source: string | null;
   latest_category_name: string | null;
@@ -142,7 +146,7 @@ export function mapCompetitor(row: CompetitorRow): CompetitorPoolItem {
     lowestPrice: row.lowest_price,
     latestPrice: row.latest_price,
     latestReviewCount: row.latest_review_count,
-    latestProductUrl: row.latest_product_url ?? `https://www.amazon.com/dp/${row.asin}`,
+    latestProductUrl: row.latest_product_url ?? amazonProductUrl(row.marketplace, row.asin),
     couponText: row.coupon_text,
     dealBadge: row.deal_badge,
     latestBsrRank: specificBsr?.rank ?? row.latest_bsr_rank,
@@ -154,6 +158,14 @@ export function mapCompetitor(row: CompetitorRow): CompetitorPoolItem {
     sellerText: row.seller_text ?? null,
     availabilityText: row.availability_text ?? null,
     ratingDistribution: parseJsonObject<RatingDistribution>(row.rating_distribution_json),
+    // Detail-page facts. The columns are tri-state in SQLite (0 / 1 / NULL), and
+    // NULL means "the detail page was never read" — dropping them here made the
+    // drawer's A+/video/brand-story chips permanently unknown and the pool's
+    // "新品 / 上架时间" column permanently empty.
+    hasAplusContent: flagFromInt(row.has_aplus_content),
+    hasVideo: flagFromInt(row.has_video),
+    hasBrandStory: flagFromInt(row.has_brand_story),
+    dateFirstAvailable: row.date_first_available ?? null,
     sourceType: normalizeCompetitorSourceType(row.source_type),
     firstSeenSource: row.first_seen_source,
     latestCategoryName: row.latest_category_name,
@@ -166,6 +178,36 @@ export function mapCompetitor(row: CompetitorRow): CompetitorPoolItem {
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
+}
+
+/**
+ * Canonical product page for a competitor-pool row.
+ *
+ * `marketplace` is the Amazon host the row was collected from (`amazon.com`,
+ * `www.amazon.de`, or a market code such as `DE`), so a hard-coded US fallback
+ * pointed every non-US competitor at the wrong storefront. The host goes
+ * through `normalizeAmazonMarketplaceHost`, which is the same normalisation the
+ * write paths use — including its `amazon.com -> www.amazon.com` rewrite, so
+ * US rows keep producing exactly the URL they produced before.
+ *
+ * Legacy / unrecognised `marketplace` values (an arbitrary host, an empty
+ * string) keep the historical `https://www.amazon.com/dp/<asin>` result instead
+ * of throwing inside a read path.
+ */
+export function amazonProductUrl(marketplace: string | null | undefined, asin: string): string {
+  return `https://${amazonStorefrontHost(marketplace)}/dp/${asin}`;
+}
+
+export function amazonStorefrontHost(marketplace: string | null | undefined): string {
+  const candidate = marketplace?.trim();
+  if (candidate) {
+    try {
+      return normalizeAmazonMarketplaceHost(candidate);
+    } catch {
+      // Fall through: read paths must not throw on legacy marketplace values.
+    }
+  }
+  return "www.amazon.com";
 }
 
 export function normalizeCompetitorSourceType(value: string | null): CompetitorPoolItem["sourceType"] {

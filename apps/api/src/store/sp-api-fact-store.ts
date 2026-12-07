@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase, StoreRow, StoreValue } from "./store-database.js";
 import type {
   SpApiFactPromotionResult,
   SpApiInventoryFactInput,
@@ -6,7 +6,7 @@ import type {
   SpApiSalesTrafficFactInput,
   SpApiSyncDomain
 } from "@amazon-monitor/shared";
-import { nowIso, withTransaction } from "./sql-utils.js";
+import { insertRowsInBatches, nowIso, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
 type SpApiFactStoreMethods = Pick<
@@ -29,7 +29,7 @@ interface SalesFactRow {
   synced_at: string;
 }
 
-export function createSpApiFactStore(db: DatabaseSync): SpApiFactStoreMethods {
+export function createSpApiFactStore(db: StoreDatabase): SpApiFactStoreMethods {
   return {
     getSpApiSalesTrafficFactForProductDate(orgId, productId, businessDate) {
       const row = db.prepare(`
@@ -48,101 +48,58 @@ export function createSpApiFactStore(db: DatabaseSync): SpApiFactStoreMethods {
       if (facts.length === 0) return emptyPromotionResult();
       assertFactsBelongToSource(db, facts.map(factContext), "sales_traffic");
       let createdRecords = 0;
-      let updatedRecords = 0;
       withTransaction(db, () => {
-        for (const fact of facts) {
-          options.ensureActive?.();
-          const normalized = normalizeSalesFact(fact);
-          const exists = db.prepare(
-            `SELECT id FROM sp_api_sales_traffic_daily
-             WHERE commerce_store_id = ? AND marketplace = ? AND seller_sku = ? AND business_date = ? AND scope = ?`
-          ).get(
-            normalized.commerceStoreId,
-            normalized.marketplace,
-            normalized.sellerSku,
-            normalized.businessDate,
-            normalized.scope
-          );
-          db.prepare(
-            `INSERT INTO sp_api_sales_traffic_daily
-             (org_id, data_source_id, sync_run_id, commerce_store_id, marketplace, business_date, seller_sku,
-              product_id, asin, scope, sessions, page_views, orders, units_sold, sales_amount, buy_box_percentage,
-              conversion_rate, currency, source_time, source_document_id, content_hash, synced_at, status)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'success')
-             ON CONFLICT(commerce_store_id, marketplace, seller_sku, business_date, scope) DO UPDATE SET
-               org_id = excluded.org_id,
-               data_source_id = excluded.data_source_id,
-               sync_run_id = excluded.sync_run_id,
-               product_id = excluded.product_id,
-               asin = excluded.asin,
-               sessions = excluded.sessions,
-               page_views = excluded.page_views,
-               orders = excluded.orders,
-               units_sold = excluded.units_sold,
-               sales_amount = excluded.sales_amount,
-               buy_box_percentage = excluded.buy_box_percentage,
-               conversion_rate = excluded.conversion_rate,
-               currency = excluded.currency,
-               source_time = excluded.source_time,
-               source_document_id = excluded.source_document_id,
-               content_hash = excluded.content_hash,
-               synced_at = excluded.synced_at,
-               status = excluded.status`
-          ).run(
-            normalized.orgId,
-            normalized.dataSourceId,
-            normalized.syncRunId,
-            normalized.commerceStoreId,
-            normalized.marketplace,
-            normalized.businessDate,
-            normalized.sellerSku,
-            normalized.productId,
-            normalized.sourceAsin,
-            normalized.scope,
-            normalized.sessions,
-            normalized.pageViews,
-            normalized.orders,
-            normalized.unitsSold,
-            normalized.salesAmount,
-            normalized.buyBoxPercentage,
-            normalized.conversionRate,
-            normalized.currency,
-            normalized.sourceTime,
-            normalized.sourceDocumentId,
-            normalized.contentHash,
-            nowIso()
-          );
-          if (exists) updatedRecords++;
-          else createdRecords++;
-        }
+        options.ensureActive?.();
+        createdRecords = promoteFacts(db, facts.map(normalizeSalesFact), salesInsertSql, salesValues, salesIdentity, options.ensureActive);
         options.ensureActive?.();
       });
-      return { importedRows: facts.length, createdRecords, updatedRecords };
+      return { importedRows: facts.length, createdRecords, updatedRecords: facts.length - createdRecords };
     },
 
     promoteSpApiInventoryFacts(facts, options = {}) {
       if (facts.length === 0) return emptyPromotionResult();
       assertFactsBelongToSource(db, facts.map(factContext), "fba_inventory");
       let createdRecords = 0;
-      let updatedRecords = 0;
       withTransaction(db, () => {
-        for (const fact of facts) {
-          options.ensureActive?.();
-          const normalized = normalizeInventoryFact(fact);
-          const latestExists = db.prepare(
-            `SELECT id FROM sp_api_inventory_latest
-             WHERE commerce_store_id = ? AND marketplace = ? AND seller_sku = ?`
-          ).get(normalized.commerceStoreId, normalized.marketplace, normalized.sellerSku);
-          upsertInventorySnapshot(db, normalized);
-          upsertInventoryLatest(db, normalized);
-          if (latestExists) updatedRecords++;
-          else createdRecords++;
-        }
+        options.ensureActive?.();
+        const normalized = facts.map(normalizeInventoryFact);
+        insertRowsInBatches(db, inventorySnapshotInsertSql, normalized, inventoryValues, inventorySnapshotConflict,
+          undefined, options.ensureActive);
+        createdRecords = promoteFacts(db, normalized, inventoryLatestInsertSql, inventoryValues, inventoryIdentity, options.ensureActive);
         options.ensureActive?.();
       });
-      return { importedRows: facts.length, createdRecords, updatedRecords };
+      return { importedRows: facts.length, createdRecords, updatedRecords: facts.length - createdRecords };
     }
   };
+}
+
+interface FactIdentity<T> {
+  columns: string;
+  key: (fact: T) => string;
+  rowKey: (row: StoreRow) => string;
+  updateSql: string;
+}
+
+function promoteFacts<T>(
+  db: StoreDatabase,
+  facts: readonly T[],
+  insertSql: string,
+  bind: (fact: T) => StoreValue[],
+  identity: FactIdentity<T>,
+  ensureActive?: () => void
+): number {
+  let createdRecords = 0;
+  const conflict = `ON CONFLICT(${identity.columns})`;
+  insertRowsInBatches(db, insertSql, facts, bind, { sql: `${conflict} DO NOTHING`, key: identity.key }, (batch, rows) => {
+    // The rows actually inserted determine the count, even if another writer inserted a key first.
+    createdRecords += rows.length;
+    if (rows.length === batch.length) return;
+    const insertedKeys = new Set(rows.map(identity.rowKey));
+    const updates = batch.filter((fact) => !insertedKeys.has(identity.key(fact)));
+    insertRowsInBatches(db, insertSql, updates, bind,
+      { sql: `${conflict} DO UPDATE SET ${identity.updateSql}`, key: identity.key }, undefined, ensureActive);
+  }, ensureActive);
+  return createdRecords;
 }
 
 function mapSalesFact(row: SalesFactRow): SpApiProductSalesEvidence {
@@ -177,7 +134,7 @@ function factContext(fact: SpApiSalesTrafficFactInput | SpApiInventoryFactInput)
 }
 
 function assertFactsBelongToSource(
-  db: DatabaseSync,
+  db: StoreDatabase,
   contexts: FactContext[],
   expectedDomain: SpApiSyncDomain
 ): void {
@@ -224,6 +181,31 @@ function normalizeSalesFact(fact: SpApiSalesTrafficFactInput) {
   };
 }
 
+const salesInsertSql = `INSERT INTO sp_api_sales_traffic_daily
+  (org_id, data_source_id, sync_run_id, commerce_store_id, marketplace, business_date, seller_sku,
+   product_id, asin, scope, sessions, page_views, orders, units_sold, sales_amount, buy_box_percentage,
+   conversion_rate, currency, source_time, source_document_id, content_hash, synced_at, status)`;
+
+const salesIdentity: FactIdentity<ReturnType<typeof normalizeSalesFact>> = {
+  columns: "commerce_store_id, marketplace, seller_sku, business_date, scope",
+  key: (fact) => JSON.stringify([fact.commerceStoreId, fact.marketplace, fact.sellerSku, fact.businessDate, fact.scope]),
+  rowKey: (row) => JSON.stringify([row.commerce_store_id, row.marketplace, row.seller_sku, row.business_date, row.scope]),
+  updateSql: `org_id = excluded.org_id, data_source_id = excluded.data_source_id, sync_run_id = excluded.sync_run_id,
+    product_id = excluded.product_id, asin = excluded.asin, sessions = excluded.sessions, page_views = excluded.page_views,
+    orders = excluded.orders, units_sold = excluded.units_sold, sales_amount = excluded.sales_amount,
+    buy_box_percentage = excluded.buy_box_percentage, conversion_rate = excluded.conversion_rate, currency = excluded.currency,
+    source_time = excluded.source_time, source_document_id = excluded.source_document_id, content_hash = excluded.content_hash,
+    synced_at = excluded.synced_at, status = excluded.status`
+};
+
+function salesValues(fact: ReturnType<typeof normalizeSalesFact>): StoreValue[] {
+  return [
+    fact.orgId, fact.dataSourceId, fact.syncRunId, fact.commerceStoreId, fact.marketplace, fact.businessDate, fact.sellerSku,
+    fact.productId, fact.sourceAsin, fact.scope, fact.sessions, fact.pageViews, fact.orders, fact.unitsSold, fact.salesAmount,
+    fact.buyBoxPercentage, fact.conversionRate, fact.currency, fact.sourceTime, fact.sourceDocumentId, fact.contentHash, nowIso(), "success"
+  ];
+}
+
 function normalizeInventoryFact(fact: SpApiInventoryFactInput) {
   const inboundWorkingQuantity = nonNegativeIntegerOrNull(fact.inboundWorkingQuantity, "inboundWorkingQuantity");
   const inboundShippedQuantity = nonNegativeIntegerOrNull(fact.inboundShippedQuantity, "inboundShippedQuantity");
@@ -252,56 +234,42 @@ function normalizeInventoryFact(fact: SpApiInventoryFactInput) {
   };
 }
 
-function upsertInventorySnapshot(db: DatabaseSync, fact: ReturnType<typeof normalizeInventoryFact>): void {
-  db.prepare(
-    `INSERT INTO sp_api_inventory_snapshots
-     (org_id, data_source_id, sync_run_id, commerce_store_id, marketplace, seller_sku, product_id, asin,
-      fulfillable_quantity, reserved_quantity, inbound_working_quantity, inbound_shipped_quantity,
-      inbound_receiving_quantity, inbound_quantity, unfulfillable_quantity, total_quantity, source_time,
-      source_document_id, content_hash, synced_at, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'success')
-     ON CONFLICT(sync_run_id, marketplace, seller_sku) DO UPDATE SET
-       product_id = excluded.product_id, asin = excluded.asin, fulfillable_quantity = excluded.fulfillable_quantity,
-       reserved_quantity = excluded.reserved_quantity, inbound_working_quantity = excluded.inbound_working_quantity,
-       inbound_shipped_quantity = excluded.inbound_shipped_quantity, inbound_receiving_quantity = excluded.inbound_receiving_quantity,
-       inbound_quantity = excluded.inbound_quantity, unfulfillable_quantity = excluded.unfulfillable_quantity,
-       total_quantity = excluded.total_quantity, source_time = excluded.source_time,
-       source_document_id = excluded.source_document_id, content_hash = excluded.content_hash,
-       synced_at = excluded.synced_at, status = excluded.status`
-  ).run(...inventoryValues(fact));
-}
+const inventoryColumnsSql = `(org_id, data_source_id, sync_run_id, commerce_store_id, marketplace, seller_sku, product_id, asin,
+  fulfillable_quantity, reserved_quantity, inbound_working_quantity, inbound_shipped_quantity,
+  inbound_receiving_quantity, inbound_quantity, unfulfillable_quantity, total_quantity, source_time,
+  source_document_id, content_hash, synced_at, status)`;
 
-function upsertInventoryLatest(db: DatabaseSync, fact: ReturnType<typeof normalizeInventoryFact>): void {
-  db.prepare(
-    `INSERT INTO sp_api_inventory_latest
-     (org_id, data_source_id, sync_run_id, commerce_store_id, marketplace, seller_sku, product_id, asin,
-      fulfillable_quantity, reserved_quantity, inbound_working_quantity, inbound_shipped_quantity,
-      inbound_receiving_quantity, inbound_quantity, unfulfillable_quantity, total_quantity, source_time,
-      source_document_id, content_hash, synced_at, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'success')
-     ON CONFLICT(commerce_store_id, marketplace, seller_sku) DO UPDATE SET
-       org_id = excluded.org_id, data_source_id = excluded.data_source_id, sync_run_id = excluded.sync_run_id,
-       product_id = excluded.product_id, asin = excluded.asin, fulfillable_quantity = excluded.fulfillable_quantity,
-       reserved_quantity = excluded.reserved_quantity, inbound_working_quantity = excluded.inbound_working_quantity,
-       inbound_shipped_quantity = excluded.inbound_shipped_quantity, inbound_receiving_quantity = excluded.inbound_receiving_quantity,
-       inbound_quantity = excluded.inbound_quantity, unfulfillable_quantity = excluded.unfulfillable_quantity,
-       total_quantity = excluded.total_quantity, source_time = excluded.source_time,
-       source_document_id = excluded.source_document_id, content_hash = excluded.content_hash,
-       synced_at = excluded.synced_at, status = excluded.status`
-  ).run(...inventoryValues(fact));
-}
+const inventoryMetricsUpdateSql = `product_id = excluded.product_id, asin = excluded.asin,
+  fulfillable_quantity = excluded.fulfillable_quantity, reserved_quantity = excluded.reserved_quantity,
+  inbound_working_quantity = excluded.inbound_working_quantity, inbound_shipped_quantity = excluded.inbound_shipped_quantity,
+  inbound_receiving_quantity = excluded.inbound_receiving_quantity, inbound_quantity = excluded.inbound_quantity,
+  unfulfillable_quantity = excluded.unfulfillable_quantity, total_quantity = excluded.total_quantity, source_time = excluded.source_time,
+  source_document_id = excluded.source_document_id, content_hash = excluded.content_hash,
+  synced_at = excluded.synced_at, status = excluded.status`;
 
-function inventoryValues(fact: ReturnType<typeof normalizeInventoryFact>): [
-  number, number, number, number, string, string, number | null, string | null,
-  number | null, number | null, number | null, number | null, number | null, number | null,
-  number | null, number | null, string | null, string | null, string | null, string
-] {
+const inventorySnapshotInsertSql = `INSERT INTO sp_api_inventory_snapshots ${inventoryColumnsSql}`;
+const inventoryLatestInsertSql = `INSERT INTO sp_api_inventory_latest ${inventoryColumnsSql}`;
+
+const inventorySnapshotConflict = {
+  sql: `ON CONFLICT(sync_run_id, marketplace, seller_sku) DO UPDATE SET ${inventoryMetricsUpdateSql}`,
+  key: (fact: ReturnType<typeof normalizeInventoryFact>) => JSON.stringify([fact.syncRunId, fact.marketplace, fact.sellerSku])
+};
+
+const inventoryIdentity: FactIdentity<ReturnType<typeof normalizeInventoryFact>> = {
+  columns: "commerce_store_id, marketplace, seller_sku",
+  key: (fact) => JSON.stringify([fact.commerceStoreId, fact.marketplace, fact.sellerSku]),
+  rowKey: (row) => JSON.stringify([row.commerce_store_id, row.marketplace, row.seller_sku]),
+  updateSql: `org_id = excluded.org_id, data_source_id = excluded.data_source_id, sync_run_id = excluded.sync_run_id,
+    ${inventoryMetricsUpdateSql}`
+};
+
+function inventoryValues(fact: ReturnType<typeof normalizeInventoryFact>): StoreValue[] {
   return [
     fact.orgId, fact.dataSourceId, fact.syncRunId, fact.commerceStoreId, fact.marketplace, fact.sellerSku,
     fact.productId, fact.sourceAsin, fact.fulfillableQuantity, fact.reservedQuantity,
     fact.inboundWorkingQuantity, fact.inboundShippedQuantity, fact.inboundReceivingQuantity,
     fact.inboundQuantity, fact.unfulfillableQuantity, fact.totalQuantity, fact.sourceTime,
-    fact.sourceDocumentId, fact.contentHash, nowIso()
+    fact.sourceDocumentId, fact.contentHash, nowIso(), "success"
   ];
 }
 

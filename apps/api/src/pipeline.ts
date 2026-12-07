@@ -201,9 +201,7 @@ export async function runCollectionForKeyword(
     console.log(`[${ts()}] [Pipeline] Analysis done in ${formatDuration(t2 - t1)} — ${snapshots.length} snapshots, storing...`);
     ensureCollectionActive(options);
     store.runInTransaction(() => {
-      store.deleteSnapshotsForKeywordDate(keyword.id, date);
-      store.insertSnapshots(snapshots);
-      store.replaceKeywordSerpSummaries(keyword.id, date, serpSummaries);
+      store.replaceKeywordSerpForDate(keyword.id, date, snapshots, serpSummaries);
       store.replaceBsrRankHistoryForDate({
         sourceType: "keyword_detail",
         sourceId: keyword.id,
@@ -221,8 +219,7 @@ export async function runCollectionForKeyword(
       });
       store.deleteDailyChangesForKeywordDate(keyword.keyword, date, keyword.orgId);
       store.insertDailyChanges(analysis.changes, keyword.orgId);
-      store.deleteAlertsForKeywordDate(keyword.keyword, date, keyword.orgId);
-      store.insertAlerts(analysis.alerts, keyword.orgId);
+      store.replaceAlertsForKeywordDate(keyword.keyword, date, analysis.alerts, keyword.orgId);
       store.upsertCompetitorsFromSnapshots(snapshots, keyword.orgId);
       generateKeywordSnapshotDiffEvents(store, keyword, date, snapshots, previous, competition);
       const vocSection = buildDailyReportVocSection(store, {

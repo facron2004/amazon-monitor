@@ -6,6 +6,7 @@ import { isoDateOffset, type CategorySnapshotDiffItem, type CategorySnapshotDiff
 import { useCategoryStore } from "../../stores/category";
 import { formatCount, imgFallback } from "../../utils/formatters";
 import { formatMoneyForMarketplace, formatSignedMoneyForMarketplace } from "../../utils/marketplace-money";
+import { activateRowOnKey } from "../../utils/interactive-row";
 
 type DiffPeriod = "1" | "7" | "30" | "custom";
 type DiffFilter = "all" | CategorySnapshotDiffType | "promotion";
@@ -148,7 +149,17 @@ function changeLabel(type: CategorySnapshotDiffType): string {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="item in filteredItems" :key="`${item.marketplace}:${item.asin}`" class="diff-row" @click="emit('selectAsin', item.asin)">
+          <!-- Focusable table row: Enter/Space open the ASIN drawer. The row
+               keeps its implicit `row` role — overriding it on a <tr> breaks
+               the table semantics screen readers navigate by. -->
+          <tr
+            v-for="item in filteredItems"
+            :key="`${item.marketplace}:${item.asin}`"
+            class="diff-row"
+            tabindex="0"
+            @click="emit('selectAsin', item.asin)"
+            @keydown="activateRowOnKey($event, () => emit('selectAsin', item.asin))"
+          >
             <td class="diff-types" :title="item.changeTypes.map(changeLabel).join('，')">
               <!-- 密度预算：行高上限 52px（带图行）。黑五等促销密集期一行
                    可达 5 个变化类型，全量渲染会撑破单元格；这里只展示

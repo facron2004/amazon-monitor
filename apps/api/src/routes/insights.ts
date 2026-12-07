@@ -1,7 +1,7 @@
-import type { Express, Request } from "express";
-import type { SessionContext } from "@amazon-monitor/shared";
+import type { Express } from "express";
 import type { Store } from "../store.js";
 import { getDate, optionalBoolean, optionalNumber, optionalString } from "./http-utils.js";
+import { requireSessionOrganizationId } from "./session-scope.js";
 import { validateQuery } from "./validation.js";
 import { z } from "zod";
 
@@ -47,13 +47,13 @@ const bsrNewRisersQuerySchema = z.object({
 
 export function registerInsightRoutes(app: Express, store: Store): void {
   app.get("/api/bsr/categories", (request, response) => {
-    response.json(store.listCategoryMonitors({ orgId: sessionOrganizationId(request) }));
+    response.json(store.listCategoryMonitors({ orgId: requireSessionOrganizationId(request) }));
   });
 
   app.get("/api/bsr/snapshots", (request, response) => {
     const query = validateQuery(bsrSnapshotQuerySchema, request.query);
     response.json(store.listCategorySnapshots({
-      orgId: sessionOrganizationId(request),
+      orgId: requireSessionOrganizationId(request),
       date: query.date,
       categoryId: query.categoryId,
       asin: query.asin,
@@ -64,7 +64,7 @@ export function registerInsightRoutes(app: Express, store: Store): void {
   });
 
   app.get("/api/bsr/diff", (request, response) => {
-    const orgId = sessionOrganizationId(request);
+    const orgId = requireSessionOrganizationId(request);
     const query = validateQuery(bsrDiffQuerySchema, request.query);
     const date = query.date ?? getDate(request);
     if (!store.getCategoryMonitor(query.categoryId, orgId)) {
@@ -81,7 +81,7 @@ export function registerInsightRoutes(app: Express, store: Store): void {
   app.get("/api/bsr/brand-matrix", (request, response) => {
     const query = validateQuery(bsrBrandMatrixQuerySchema, request.query);
     response.json(store.listBrandMatrix({
-      orgId: sessionOrganizationId(request),
+      orgId: requireSessionOrganizationId(request),
       date: query.date,
       categoryId: query.categoryId,
       brand: query.brand,
@@ -94,7 +94,7 @@ export function registerInsightRoutes(app: Express, store: Store): void {
     const offset = query.offset ?? 0;
     const limit = query.limit ?? 100;
     const events = store.listCategoryActivityEvents({
-      orgId: sessionOrganizationId(request),
+      orgId: requireSessionOrganizationId(request),
       date: query.date,
       categoryId: query.categoryId,
       limit: 1000
@@ -107,7 +107,7 @@ export function registerInsightRoutes(app: Express, store: Store): void {
   });
 
   app.get("/api/product-price-history", (request, response) => {
-    const orgId = sessionOrganizationId(request);
+    const orgId = requireSessionOrganizationId(request);
     const query = validateQuery(productPriceHistoryQuerySchema, request.query);
     response.json(
       store.listProductPriceHistory({
@@ -123,7 +123,7 @@ export function registerInsightRoutes(app: Express, store: Store): void {
   });
 
   app.get("/api/activity-events", (request, response) => {
-    const orgId = sessionOrganizationId(request);
+    const orgId = requireSessionOrganizationId(request);
     response.json(
       store.listCategoryActivityEvents({
         orgId,
@@ -139,7 +139,7 @@ export function registerInsightRoutes(app: Express, store: Store): void {
   });
 
   app.get("/api/bsr/history", (request, response) => {
-    const orgId = sessionOrganizationId(request);
+    const orgId = requireSessionOrganizationId(request);
     response.json(
       store.listBsrRankHistory({
         orgId,
@@ -155,7 +155,7 @@ export function registerInsightRoutes(app: Express, store: Store): void {
   });
 
   app.get("/api/bsr/quality", (request, response) => {
-    const orgId = sessionOrganizationId(request);
+    const orgId = requireSessionOrganizationId(request);
     response.json(
       store.listBsrSnapshotQuality({
         orgId,
@@ -171,7 +171,7 @@ export function registerInsightRoutes(app: Express, store: Store): void {
   });
 
   app.get("/api/bsr/changes", (request, response) => {
-    const orgId = sessionOrganizationId(request);
+    const orgId = requireSessionOrganizationId(request);
     response.json(
       store.listBsrRankChanges({
         orgId,
@@ -187,7 +187,7 @@ export function registerInsightRoutes(app: Express, store: Store): void {
   });
 
   app.get("/api/action-insights", (request, response) => {
-    const orgId = sessionOrganizationId(request);
+    const orgId = requireSessionOrganizationId(request);
     response.json(
       store.listCompetitorActionInsights({
         orgId,
@@ -204,11 +204,6 @@ export function registerInsightRoutes(app: Express, store: Store): void {
       })
     );
   });
-}
-
-function sessionOrganizationId(request: Request): number {
-  const context = (request as Request & { sessionContext?: SessionContext }).sessionContext;
-  return context?.organization.id ?? 1;
 }
 
 function parseBsrSourceType(value: unknown): "category_bestseller" | "keyword_detail" | undefined {

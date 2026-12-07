@@ -1,4 +1,4 @@
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { StoreDatabase, StoreValue } from "./store-database.js";
 import {
   mapActivityEvent,
   mapBrandMatrix,
@@ -9,7 +9,7 @@ import {
 } from "./snapshot-mappers.js";
 import { shouldExposeActivityEvent } from "./review-guards.js";
 import { ensureBrandMatrixQualityColumns } from "./brand-matrix-quality-migration.js";
-import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, whereGte, whereLte, withTransaction } from "./sql-utils.js";
+import { buildWhere, clampLimit, clampOffset, insertRowsInBatches, nowIso, whereEq, whereGte, whereLte, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
 type CategoryInsightStoreMethods = Pick<
@@ -25,22 +25,20 @@ type CategoryInsightStoreMethods = Pick<
   | "getCategoryProductLink"
 >;
 
-export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightStoreMethods {
-  ensureBrandMatrixQualityColumns(db);
+export function createCategoryInsightStore(db: StoreDatabase): CategoryInsightStoreMethods {
+  if (db.dialect !== "postgres") ensureBrandMatrixQualityColumns(db);
   return {
     replaceBrandMatrix(categoryId, date, items) {
-      const stmt = db.prepare(
-        `INSERT INTO amazon_brand_matrix_snapshot
-         (category_id, category_name, marketplace, snapshot_date, brand, product_count_top100, product_count_top50,
-          product_count_top20, best_rank, average_rank, new_entry_count, dropped_count, rank_up_count,
-          rank_down_count, price_down_count, coupon_count, deal_count, badge_count, bought_in_past_month_total,
-          five_star_share_avg, avg_price, avg_rating, avg_review_count, top_asins_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      );
       withTransaction(db, () => {
         db.prepare("DELETE FROM amazon_brand_matrix_snapshot WHERE category_id = ? AND snapshot_date = ?").run(categoryId, date);
-        for (const item of items) {
-          stmt.run(
+        insertRowsInBatches(db,
+          `INSERT INTO amazon_brand_matrix_snapshot
+           (category_id, category_name, marketplace, snapshot_date, brand, product_count_top100, product_count_top50,
+            product_count_top20, best_rank, average_rank, new_entry_count, dropped_count, rank_up_count,
+            rank_down_count, price_down_count, coupon_count, deal_count, badge_count, bought_in_past_month_total,
+            five_star_share_avg, avg_price, avg_rating, avg_review_count, top_asins_json)`,
+          items,
+          (item) => [
             item.categoryId,
             item.categoryName,
             item.marketplace,
@@ -65,8 +63,8 @@ export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightSto
             item.avgRating ?? null,
             item.avgReviewCount ?? null,
             JSON.stringify(item.topAsins)
-          );
-        }
+          ]
+        );
       });
     },
 
@@ -96,17 +94,16 @@ export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightSto
     },
 
     replaceCategorySignals(categoryId, date, items) {
-      const stmt = db.prepare(
-        `INSERT INTO amazon_competitor_signal_log
-         (signal_date, source_type, category_id, category_name, marketplace, signal_type, alert_level, asin, brand,
-          title, rank_no, previous_rank, price, previous_price, content)
-         VALUES (?, 'category', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      );
       withTransaction(db, () => {
         db.prepare("DELETE FROM amazon_competitor_signal_log WHERE source_type = 'category' AND category_id = ? AND signal_date = ?").run(categoryId, date);
-        for (const item of items) {
-          stmt.run(
+        insertRowsInBatches(db,
+          `INSERT INTO amazon_competitor_signal_log
+           (signal_date, source_type, category_id, category_name, marketplace, signal_type, alert_level, asin, brand,
+            title, rank_no, previous_rank, price, previous_price, content)`,
+          items,
+          (item) => [
             item.signalDate,
+            "category",
             item.categoryId,
             item.categoryName,
             item.marketplace,
@@ -120,8 +117,8 @@ export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightSto
             item.price,
             item.previousPrice,
             item.content
-          );
-        }
+          ]
+        );
       });
     },
 
@@ -136,7 +133,7 @@ export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightSto
       const offset = clampOffset(filter.offset);
       const pagination = clamped > 0
         ? (offset > 0 ? `LIMIT ${clamped} OFFSET ${offset}` : `LIMIT ${clamped}`)
-        : (offset > 0 ? `LIMIT -1 OFFSET ${offset}` : "");
+        : (offset > 0 ? `LIMIT 9223372036854775807 OFFSET ${offset}` : "");
       return (
         db
           .prepare(
@@ -154,15 +151,13 @@ export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightSto
     },
 
     replaceCategoryActivityEvents(categoryId, date, items) {
-      const stmt = db.prepare(
-        `INSERT INTO amazon_competitor_activity_event
+      const insertSql = `INSERT INTO amazon_competitor_activity_event
          (event_key, event_date, event_type, event_level, category_id, category_name, marketplace, asin, brand,
           title, price_before, price_after, price_change_rate, review_count_before, review_count_after, review_count_change,
           coupon_before, coupon_after, deal_type,
           rank_before, rank_after, rank_change, keyword_rank_before, keyword_rank_after, event_summary,
-          possible_strategy, suggested_action)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(event_date, category_id, event_key) DO UPDATE SET
+          possible_strategy, suggested_action)`;
+      const conflictSql = `ON CONFLICT(event_date, category_id, event_key) DO UPDATE SET
           event_type = excluded.event_type,
           event_level = excluded.event_level,
           category_name = excluded.category_name,
@@ -186,12 +181,13 @@ export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightSto
           keyword_rank_after = excluded.keyword_rank_after,
           event_summary = excluded.event_summary,
           possible_strategy = excluded.possible_strategy,
-          suggested_action = excluded.suggested_action`
-      );
+          suggested_action = excluded.suggested_action`;
       withTransaction(db, () => {
         db.prepare("DELETE FROM amazon_competitor_activity_event WHERE category_id = ? AND event_date = ?").run(categoryId, date);
-        for (const item of items) {
-          stmt.run(
+        insertRowsInBatches(db,
+          insertSql,
+          items,
+          (item) => [
             item.eventKey,
             item.eventDate,
             item.eventType,
@@ -219,8 +215,9 @@ export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightSto
             item.eventSummary,
             item.possibleStrategy,
             item.suggestedAction
-          );
-        }
+          ],
+          { sql: conflictSql, key: (item) => JSON.stringify([item.eventDate, item.categoryId, item.eventKey]) }
+        );
       });
     },
 
@@ -239,7 +236,7 @@ export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightSto
       const offset = clampOffset(filter.offset);
       const pagination = clamped > 0
         ? (offset > 0 ? `LIMIT ${clamped} OFFSET ${offset}` : `LIMIT ${clamped}`)
-        : (offset > 0 ? `LIMIT -1 OFFSET ${offset}` : "");
+        : (offset > 0 ? `LIMIT 9223372036854775807 OFFSET ${offset}` : "");
       return (
         db
           .prepare(
@@ -270,20 +267,20 @@ export function createCategoryInsightStore(db: DatabaseSync): CategoryInsightSto
         const row = db
           .prepare(`SELECT r.markdown FROM amazon_category_daily_report r
             INNER JOIN amazon_bestseller_category_monitor m ON m.id = r.category_id
-            WHERE r.report_date = ? AND r.category_id = ? AND (? IS NULL OR m.org_id = ?)`)
+            WHERE r.report_date = ? AND r.category_id = ? AND (CAST(? AS TEXT) IS NULL OR m.org_id = ?)`)
           .get(date, categoryId, orgId ?? null, orgId ?? null) as { markdown: string } | undefined;
         return row?.markdown ?? "";
       }
       const rows = db.prepare(`SELECT r.markdown FROM amazon_category_daily_report r
         INNER JOIN amazon_bestseller_category_monitor m ON m.id = r.category_id
-        WHERE r.report_date = ? AND (? IS NULL OR m.org_id = ?) ORDER BY r.category_id`).all(date, orgId ?? null, orgId ?? null) as {
+        WHERE r.report_date = ? AND (CAST(? AS TEXT) IS NULL OR m.org_id = ?) ORDER BY r.category_id`).all(date, orgId ?? null, orgId ?? null) as {
         markdown: string;
       }[];
       return rows.map((row) => row.markdown).join("\n\n---\n\n");
     },
 
     getCategoryProductLink(asin, categoryId, orgId) {
-      const params: SQLInputValue[] = [asin];
+      const params: StoreValue[] = [asin];
       const categoryClause = categoryId ? "AND s.category_id = ?" : "";
       if (categoryId) {
         params.push(categoryId);

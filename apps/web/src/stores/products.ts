@@ -7,8 +7,11 @@ import type {
   OwnedProductStatus,
 } from "@amazon-monitor/shared";
 import { productApi, type CreateProductPayload, type UpsertProductMetricPayload } from "../api-products";
+import { createResponseSequence } from "../utils/latest-response";
 
 export const useProductStore = defineStore("products", () => {
+  const listSequence = createResponseSequence();
+  const detailSequence = createResponseSequence();
   const products = ref<OwnedProductListItem[]>([]);
   const selectedProduct = ref<OwnedProductDetail | null>(null);
   const selectedOperations = ref<OwnedProductOperationsDetail | null>(null);
@@ -21,16 +24,21 @@ export const useProductStore = defineStore("products", () => {
   const storeId = ref<number | null>(null);
 
   async function fetchProducts(date?: string): Promise<void> {
+    const token = listSequence.begin();
     loading.value = true;
     error.value = null;
     try {
-      products.value = await productApi.listProducts({
+      const rows = await productApi.listProducts({
         q: query.value || undefined,
         status: status.value,
         storeId: storeId.value ?? undefined,
         date,
         limit: 200
       });
+      // A newer date/filter change already superseded this response; committing
+      // it would render another date's rows under the current selection.
+      if (!listSequence.isCurrent(token)) return;
+      products.value = rows;
       if (selectedProduct.value) {
         const current = products.value.find((item) => item.id === selectedProduct.value?.id);
         if (!current) {
@@ -39,23 +47,27 @@ export const useProductStore = defineStore("products", () => {
         }
       }
     } catch (err) {
+      if (!listSequence.isCurrent(token)) return;
       error.value = (err as Error).message;
     } finally {
-      loading.value = false;
+      if (listSequence.isCurrent(token)) loading.value = false;
     }
   }
 
   async function selectProduct(id: number, date?: string): Promise<void> {
+    const token = detailSequence.begin();
     detailLoading.value = true;
     error.value = null;
     try {
       const detail = await productApi.fetchProductOperations(id, date);
+      if (!detailSequence.isCurrent(token)) return;
       selectedOperations.value = detail;
       selectedProduct.value = detail.product;
     } catch (err) {
+      if (!detailSequence.isCurrent(token)) return;
       error.value = (err as Error).message;
     } finally {
-      detailLoading.value = false;
+      if (detailSequence.isCurrent(token)) detailLoading.value = false;
     }
   }
 

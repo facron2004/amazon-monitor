@@ -3,7 +3,7 @@ import type {
   ProductListingSnapshot,
   UpsertProductListingSnapshotInput
 } from "@amazon-monitor/shared";
-import { request, setOptional } from "./api-base";
+import { clearRequestCache, request, setOptional } from "./api-base";
 
 export interface ListingHealthQuery {
   date?: string;
@@ -23,11 +23,20 @@ export const listingHealthApi = {
   list: (query: ListingHealthQuery = {}) =>
     request<ProductListingHealthItem[]>(`/listing-health?${buildQuery(query).toString()}`),
   upsertSnapshot: (productId: number, payload: ListingSnapshotPayload) =>
-    request<ListingSnapshotResponse>(`/products/${productId}/listing-snapshots`, {
-      method: "POST",
-      body: JSON.stringify(payload)
-    })
+    writeSnapshot<ListingSnapshotResponse>(`/products/${productId}/listing-snapshots`, payload)
 };
+
+/**
+ * A saved listing snapshot changes the health rows (and the product detail), so
+ * both cached prefixes are dropped — otherwise the store's post-save refetch is
+ * replayed from the 8 s GET cache and the new snapshot is invisible.
+ */
+async function writeSnapshot<T>(path: string, body: unknown): Promise<T> {
+  const result = await request<T>(path, { method: "POST", body: JSON.stringify(body) });
+  clearRequestCache("/listing-health");
+  clearRequestCache("/products");
+  return result;
+}
 
 function buildQuery(query: ListingHealthQuery): URLSearchParams {
   const params = new URLSearchParams();

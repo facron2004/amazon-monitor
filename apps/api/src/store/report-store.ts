@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type {
   DailyReportArchive,
   DailyReportCoverage,
@@ -71,7 +71,7 @@ const periodReportSelect = `
   LEFT JOIN users ON users.id = reports.generated_by
 `;
 
-export function createReportStore(db: DatabaseSync): ReportStoreMethods {
+export function createReportStore(db: StoreDatabase): ReportStoreMethods {
   return {
     saveDailyReportArchive(input) {
       const timestamp = nowIso();
@@ -203,7 +203,7 @@ export function createReportStore(db: DatabaseSync): ReportStoreMethods {
   };
 }
 
-function getReport(db: DatabaseSync, orgId: number, reportDate: string): DailyReportArchive {
+function getReport(db: StoreDatabase, orgId: number, reportDate: string): DailyReportArchive {
   const report = getOptionalReport(db, orgId, reportDate);
   if (!report) {
     throw new Error("Daily report archive was not saved");
@@ -211,7 +211,7 @@ function getReport(db: DatabaseSync, orgId: number, reportDate: string): DailyRe
   return report;
 }
 
-function getOptionalReport(db: DatabaseSync, orgId: number, reportDate: string): DailyReportArchive | null {
+function getOptionalReport(db: StoreDatabase, orgId: number, reportDate: string): DailyReportArchive | null {
   const row = db.prepare(
     `${reportSelect} WHERE reports.org_id = ? AND reports.report_date = ?`
   ).get(orgId, reportDate) as DailyReportArchiveRow | undefined;
@@ -219,7 +219,7 @@ function getOptionalReport(db: DatabaseSync, orgId: number, reportDate: string):
 }
 
 function getPeriodReport(
-  db: DatabaseSync,
+  db: StoreDatabase,
   orgId: number,
   period: WorkflowReportPeriod,
   endDate: string
@@ -232,7 +232,7 @@ function getPeriodReport(
 }
 
 function getOptionalPeriodReport(
-  db: DatabaseSync,
+  db: StoreDatabase,
   orgId: number,
   period: WorkflowReportPeriod,
   endDate: string

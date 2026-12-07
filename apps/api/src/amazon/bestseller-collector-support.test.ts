@@ -16,7 +16,8 @@ vi.mock("./context.js", async () => {
 
 import { createAmazonContext } from "./context.js";
 import { launchAmazonBrowser } from "./browser.js";
-import { DETAIL_PAGE_BUDGET_MS } from "./deadline.js";
+import { DETAIL_PAGE_BUDGET_MS, SCROLL_PASS_BUDGET_MS } from "./deadline.js";
+import type { BestSellerCardCounts } from "./parsers/bestseller-card-parser.js";
 import { DetailFailureBreaker } from "./detail-failure-breaker.js";
 import { assertCategoryNotBlocked } from "./page-guards.js";
 import { createBestSellerContext, extractBestSellerCardsWithScroll, recoverMissingCriticalMetricsInFreshContext, shouldRecoverCriticalMetrics } from "./bestseller-collector-support.js";
@@ -39,9 +40,8 @@ describe("bestseller collector support", () => {
   });
 
   it("scrolls and retries extraction when the current page is still short", async () => {
-    const shortProducts = [createBestSellerProduct({ rank: 1, asin: "B0SHORT001" })];
     const fullProducts = [createBestSellerProduct({ rank: 1, asin: "B0SHORT001" }), createBestSellerProduct({ rank: 2, asin: "B0SHORT002" })];
-    const page = createMockBestSellerPage([shortProducts, fullProducts]);
+    const page = createMockBestSellerPage([{ inRange: 1, unseen: 1 }, fullProducts]);
 
     const result = await extractBestSellerCardsWithScroll(page as unknown as Page, createCategoryMonitor(), 1, "2026-06-14", 2, new Set());
 
@@ -55,10 +55,9 @@ describe("bestseller collector support", () => {
     const duplicate = createBestSellerProduct({ rank: 2, asin: "B0SHORT002" });
     const newProduct = createBestSellerProduct({ rank: 3, asin: "B0SHORT003" });
     const lazyProduct = createBestSellerProduct({ rank: 4, asin: "B0SHORT004" });
-    const laterRank = createBestSellerProduct({ rank: 5, asin: "B0SHORT005" });
     const page = createMockBestSellerPage([
-      [duplicate, newProduct, laterRank],
-      [duplicate, newProduct, lazyProduct, laterRank]
+      { inRange: 2, unseen: 1 },
+      [newProduct, lazyProduct]
     ]);
     const category = { ...createCategoryMonitor(), crawlTopN: 4 };
 
@@ -66,17 +65,40 @@ describe("bestseller collector support", () => {
 
     expect(result).toEqual([newProduct, lazyProduct]);
     expect(page.mouse.wheel).toHaveBeenCalledOnce();
+    expect(page.evaluate).toHaveBeenNthCalledWith(1, expect.any(Function), expect.objectContaining({
+      probe: expect.objectContaining({ topN: 4, seenAsins: [duplicate.asin], expectedOnPage: 2 })
+    }));
   });
 
   it("returns the available new ranks when a short page settles with duplicates", async () => {
     const duplicate = createBestSellerProduct({ rank: 2, asin: "B0SHORT002" });
     const newProduct = createBestSellerProduct({ rank: 3, asin: "B0SHORT003" });
-    const page = createMockBestSellerPage([[duplicate, newProduct]]);
+    const page = createMockBestSellerPage([{ inRange: 2, unseen: 1 }, [newProduct]]);
 
     const result = await extractBestSellerCardsWithScroll(page as unknown as Page, createCategoryMonitor(), 2, "2026-06-14", 2, new Set([duplicate.asin]));
 
     expect(result).toEqual([newProduct]);
     expect(page.mouse.wheel).toHaveBeenCalledOnce();
+  });
+
+  it("reads the current cards when the remaining budget prevents another scroll", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const deadlineAt = Date.now() + SCROLL_PASS_BUDGET_MS + 100;
+      const products = [createBestSellerProduct(), createBestSellerProduct({ rank: 2, asin: "B0TESTBEST2" })];
+      const page = createMockBestSellerPage([{ inRange: 1, unseen: 1 }, products]);
+      page.waitForTimeout.mockImplementationOnce(async () => vi.setSystemTime(deadlineAt - SCROLL_PASS_BUDGET_MS));
+
+      const result = await extractBestSellerCardsWithScroll(page as unknown as Page, createCategoryMonitor(), 1, "2026-06-14", 3, new Set(), { deadlineAt });
+
+      expect(result).toEqual(products);
+      expect(page.mouse.wheel).toHaveBeenCalledOnce();
+      expect(page.evaluate).toHaveBeenLastCalledWith(expect.any(Function), expect.objectContaining({
+        probe: expect.objectContaining({ finalPass: true })
+      }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("only marks products with a URL and missing critical metrics for recovery", () => {
@@ -133,7 +155,7 @@ describe("bestseller collector support", () => {
   });
 });
 
-function createMockBestSellerPage(sequences: BestSellerProductInput[][]) {
+function createMockBestSellerPage(sequences: Array<BestSellerCardCounts | BestSellerProductInput[]>) {
   let sequenceIndex = 0;
   return {
     evaluate: vi.fn(async (_fn: unknown, arg?: Record<string, unknown>) => {

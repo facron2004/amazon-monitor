@@ -1,5 +1,5 @@
-import type { DatabaseSync } from "node:sqlite";
-import { withTransaction } from "../store/sql-utils.js";
+import type { StoreDatabase } from "../store/store-database.js";
+import { usesPostgresSchema, withTransaction } from "../store/sql-utils.js";
 
 export const intelligenceSchemaSql = `
 CREATE TABLE IF NOT EXISTS agent_os_intelligence_opportunities (
@@ -103,6 +103,8 @@ CREATE INDEX IF NOT EXISTS idx_agent_os_intel_experiment_org_source
   ON agent_os_intelligence_experiments(organization_id, source_decision_id, created_at DESC, id DESC);
 `;
 
-export function initializeIntelligenceSchema(db: DatabaseSync): void {
+export function initializeIntelligenceSchema(db: StoreDatabase): void {
+  // SQLite-only DDL (`INTEGER PRIMARY KEY AUTOINCREMENT`).
+  if (usesPostgresSchema(db)) return;
   withTransaction(db, () => db.exec(intelligenceSchemaSql));
 }

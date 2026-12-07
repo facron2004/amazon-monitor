@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type { CollectionCoverage, DataCoverageCounts, DataCoverageGroup, DataCoverageSnapshot, QueueCoverage } from "@amazon-monitor/shared";
 import type { Store } from "./types.js";
 import { buildWhere, whereEq, whereGte, whereLte, whereMarketplace, clampLimit, clampOffset, withTransaction } from "./sql-utils.js";
@@ -9,30 +9,33 @@ const recordsSql = `WITH records AS (
     s.asin, NULL AS categoryId, m.category_tag AS categoryName, s.keyword_id AS keywordId,
     s.data_source AS dataSource, NULL AS sourceType, s.snapshot_date AS businessDate,
     s.created_at AS importedAt, s.snapshot_date AS dedupKey, 0 AS authorizationMissing,
-    s.current_price IS NOT NULL AS hasPrice, s.bsr_rank IS NOT NULL AS hasBsr, s.review_count IS NOT NULL AS hasReviewCount
+    CAST(s.current_price IS NOT NULL AS integer) AS hasPrice,
+    CAST(s.bsr_rank IS NOT NULL AS integer) AS hasBsr,
+    CAST(s.review_count IS NOT NULL AS integer) AS hasReviewCount
   FROM amazon_keyword_serp_snapshot s JOIN amazon_keyword_monitor m ON m.id = s.keyword_id
   UNION ALL
   SELECT m.org_id, 'category_snapshot', LOWER(REPLACE(s.marketplace, 'www.', '')), s.asin,
     s.category_id, s.category_name, NULL, s.data_source, NULL, s.snapshot_date, s.created_at, s.snapshot_date,
-    0, s.current_price IS NOT NULL, s.bsr_rank IS NOT NULL, s.review_count IS NOT NULL
+    0, CAST(s.current_price IS NOT NULL AS integer), CAST(s.bsr_rank IS NOT NULL AS integer),
+    CAST(s.review_count IS NOT NULL AS integer)
   FROM amazon_bestseller_rank_snapshot s JOIN amazon_bestseller_category_monitor m ON m.id = s.category_id
   UNION ALL
   SELECT org_id, document_type, LOWER(REPLACE(marketplace, 'www.', '')), asin, NULL, NULL, NULL,
     source_reference, source_type, reviewed_at, imported_at, content_hash,
-    source_type = 'authorized_import' AND NULLIF(TRIM(authorization_reference), '') IS NULL, 0, 0, 0
+    CAST(source_type = 'authorized_import' AND NULLIF(TRIM(authorization_reference), '') IS NULL AS integer), 0, 0, 0
   FROM competitor_review_documents
-), scoped AS (SELECT *, businessDate BETWEEN ? AND ? AS inWindow FROM records `;
-const countsSql = `COUNT(*) AS totalRecordCount, SUM(inWindow) AS recordCount,
-  SUM(inWindow) - COUNT(DISTINCT CASE WHEN inWindow THEN dedupKey END) AS duplicateCount,
+), scoped AS (SELECT *, CAST(businessDate BETWEEN ? AND ? AS integer) AS inWindow FROM records `;
+const countsSql = (importedAtSql: string) => `COUNT(*) AS totalRecordCount, SUM(inWindow) AS recordCount,
+  SUM(inWindow) - COUNT(DISTINCT CASE WHEN inWindow = 1 THEN dedupKey END) AS duplicateCount,
   SUM(inWindow * hasPrice) AS priceRecordCount, SUM(inWindow * hasBsr) AS bsrRecordCount,
   SUM(inWindow * hasReviewCount) AS reviewCountRecordCount,
   SUM(inWindow * authorizationMissing) AS authorizationMissingCount,
   MIN(businessDate) AS firstBusinessDate, MAX(businessDate) AS lastBusinessDate,
-  MAX(strftime('%Y-%m-%dT%H:%M:%fZ', importedAt)) AS latestImportedAt`;
-const groupSql = `SELECT dataset, marketplace, asin, categoryId, categoryName, keywordId, dataSource, sourceType,
-  ${countsSql}, COUNT(DISTINCT CASE WHEN inWindow THEN businessDate END) AS daysWithRecords,
-  MIN(CASE WHEN inWindow THEN businessDate END) AS firstWindowDate,
-  MAX(CASE WHEN inWindow THEN businessDate END) AS lastWindowDate
+  MAX(${importedAtSql}) AS latestImportedAt`;
+const groupSql = (importedAtSql: string) => `SELECT dataset, marketplace, asin, categoryId, categoryName, keywordId, dataSource, sourceType,
+  ${countsSql(importedAtSql)}, COUNT(DISTINCT CASE WHEN inWindow = 1 THEN businessDate END) AS daysWithRecords,
+  MIN(CASE WHEN inWindow = 1 THEN businessDate END) AS firstWindowDate,
+  MAX(CASE WHEN inWindow = 1 THEN businessDate END) AS lastWindowDate
   FROM scoped GROUP BY dataset, marketplace, asin, categoryId, categoryName, keywordId, dataSource, sourceType`;
 const failureReasonSql = `CASE WHEN NULLIF(TRIM(error_message), '') IS NULL THEN NULL
   WHEN lower(error_message) LIKE '%captcha%' THEN 'captcha'
@@ -41,7 +44,7 @@ const failureReasonSql = `CASE WHEN NULLIF(TRIM(error_message), '') IS NULL THEN
   WHEN lower(error_message) LIKE '%empty%' OR error_message LIKE '%为空%' THEN 'empty_result'
   ELSE 'other' END`;
 
-export function createDataCoverageStore(db: DatabaseSync): Pick<Store, "getDataCoverageSnapshot"> {
+export function createDataCoverageStore(db: StoreDatabase): Pick<Store, "getDataCoverageSnapshot"> {
   return {
     getDataCoverageSnapshot(filter) {
       const criteria = buildWhere(
@@ -51,7 +54,10 @@ export function createDataCoverageStore(db: DatabaseSync): Pick<Store, "getDataC
           ? { clause: `asin IN (${filter.asins.map(() => "?").join(",")})`, params: filter.asins.map((asin) => asin.toUpperCase()) }
           : { clause: "0 = 1" } : null,
       );
-      const cte = `${recordsSql}${criteria.sql}), groups AS (${groupSql})`;
+      const importedAtSql = db.dialect === "postgres"
+        ? `to_char(CAST(NULLIF(importedAt, '') AS timestamptz) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
+        : "strftime('%Y-%m-%dT%H:%M:%fZ', importedAt)";
+      const cte = `${recordsSql}${criteria.sql}), groups AS (${groupSql(importedAtSql)})`;
       const params = [filter.from, filter.to, ...criteria.params];
       // Run-time summaries deliberately use org/site scope, since a collector attempt can contain many ASINs.
       const runCriteria = buildWhere(whereEq("org_id", filter.orgId), whereMarketplace("marketplace", filter.marketplace),

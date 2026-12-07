@@ -1,4 +1,4 @@
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { StoreDatabase, StoreValue } from "../store/store-database.js";
 import {
   buildWhere,
   clampLimit,
@@ -23,7 +23,7 @@ type WorkflowStore = Pick<
   "createWorkflowRun" | "getWorkflowRun" | "listWorkflowRuns" | "updateWorkflowRun"
 >;
 
-export function createWorkflowStore(db: DatabaseSync): WorkflowStore {
+export function createWorkflowStore(db: StoreDatabase): WorkflowStore {
   function getRow(id: number, organizationId: number): WorkflowRunRow | undefined {
     return db.prepare(
       "SELECT * FROM agent_os_workflow_runs WHERE id = ? AND organization_id = ?",
@@ -112,7 +112,7 @@ export function createWorkflowStore(db: DatabaseSync): WorkflowStore {
       let run: WorkflowRun | null = null;
       withTransaction(db, () => {
         const sets: string[] = [];
-        const params: SQLInputValue[] = [];
+        const params: StoreValue[] = [];
         if (input.workflowId !== undefined) {
           sets.push("workflow_id = ?");
           params.push(input.workflowId);

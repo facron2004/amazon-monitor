@@ -44,6 +44,7 @@ import type {
   CommerceStore,
   CommerceStoreListFilter,
   CollectJob,
+  CollectorJobPage,
   CollectDurationTrendPoint,
   ReviewCriticalPassStat,
   CollectFailureSummary,
@@ -103,6 +104,7 @@ import type {
   InsightEventListParams,
   InsightEventNote,
   InsightEventTaskLink,
+  InsightEventTrendPoint,
   InsightReviewResult,
   TopInsightFilterOptions,
   TopInsightFilters,
@@ -211,6 +213,9 @@ export interface MonitorStore {
 export interface CategorySnapshotStore {
   deleteCategorySnapshotsForDate(categoryId: number, date: string): void;
   insertCategorySnapshots(items: BestsellerRankSnapshot[]): void;
+
+  /** Delete category BSR snapshots older than the cutoff date; returns rows removed. */
+  pruneCategorySnapshotsBefore(cutoffDate: string, orgId?: number): number;
   listCategorySnapshots(filter?: {
     orgId?: number;
     date?: string;
@@ -228,6 +233,11 @@ export interface CategorySnapshotStore {
     beforeDate: string,
     orgId?: number,
   ): BestsellerRankSnapshot[];
+  getCategoryCollectionSnapshots(
+    categoryId: number,
+    date: string,
+    orgId: number,
+  ): { snapshots: BestsellerRankSnapshot[]; previousSnapshots: BestsellerRankSnapshot[] };
   getCategoryThreeDayRisingAsins(categoryId: number, date: string, orgId: number): Set<string>;
   upsertProductMasterFromCategorySnapshots(
     items: BestsellerRankSnapshot[],
@@ -381,12 +391,19 @@ export interface BsrStore {
   }): CompetitorActionInsight[];
 }
 
+export interface InsightReviewUpdate {
+  result: InsightReviewResult;
+  note: string | null;
+  nextReviewDueDate: string | null;
+}
+
 export interface InsightEventStore {
   listInsightEvents(params?: InsightEventListParams): InsightEvent[];
   findSnapshotDiffEventCandidates(
     orgId: number,
     date: string,
     asins: readonly string[],
+    eventTypes?: readonly InsightEvent["eventType"][],
   ): Pick<InsightEvent, "id" | "eventDate" | "asin" | "eventType" | "categoryId">[];
   listTopInsights(
     date: string,
@@ -401,6 +418,7 @@ export interface InsightEventStore {
   getInsightEvent(id: string, orgId?: number): InsightEvent | null;
   listInsightEventNotes(eventId: string, orgId?: number): InsightEventNote[];
   upsertInsightEvent(event: InsightEventInput): InsightEvent;
+  upsertInsightEvents(events: InsightEventInput[]): InsightEvent[];
   updateInsightEventStatus(
     id: string,
     status: InsightEvent["status"],
@@ -421,6 +439,22 @@ export interface InsightEventStore {
     date: string,
     params?: Omit<InsightEventListParams, "date">,
   ): InsightEvent[];
+  /**
+   * Counts the dashboard trend buckets in SQL instead of materialising every
+   * event row for every day of the window. Accepts only the filters that map
+   * 1:1 onto a WHERE clause — the derived filters (evidenceMovement /
+   * reviewCadence / actionStage / scoreDriver) and `reviewedOnDate` are not
+   * expressible here, so callers must fall back to the row path when they are
+   * present. Output is field-identical to summarising
+   * `listInsightEvents({ date, limit: 0 })` + `listReviewDueEvents(date, { limit: 0 })`.
+   */
+  summarizeInsightEventTrend(
+    dates: readonly string[],
+    params?: Omit<
+      InsightEventListParams,
+      "date" | "limit" | "offset" | "reviewedOnDate" | "evidenceMovement" | "reviewCadence" | "actionStage" | "scoreDriver"
+    >,
+  ): InsightEventTrendPoint[];
   claimReviewDueEvents(
     date: string,
     claimId: string,
@@ -434,6 +468,7 @@ export interface InsightEventStore {
     nextReviewDueDate?: string | null,
     orgId?: number,
   ): InsightEvent | null;
+  markInsightEventsReviewed(reviews: ReadonlyMap<string, InsightReviewUpdate>, orgId?: number): InsightEvent[];
   listAsinWatchStates(orgId?: number, asins?: readonly string[]): AsinWatchState[];
   upsertAsinWatchState(state: AsinWatchStateInput): AsinWatchState;
 }
@@ -441,6 +476,10 @@ export interface InsightEventStore {
 export interface KeywordSnapshotStore {
   deleteSnapshotsForKeywordDate(keywordId: number, date: string): void;
   insertSnapshots(items: SerpSnapshot[]): void;
+  replaceKeywordSerpForDate(keywordId: number, date: string, snapshots: SerpSnapshot[], summaries: KeywordSerpSummary[]): void;
+
+  /** Delete SERP snapshots older than the cutoff date; returns rows removed. */
+  pruneSnapshotsBefore(cutoffDate: string, orgId?: number): number;
   listSnapshots(filter?: {
     orgId?: number;
     date?: string;
@@ -573,6 +612,14 @@ export interface NotificationStore {
   ): NotificationSendLog[];
 }
 
+interface CompetitorReviewSnapshotInput {
+  orgId?: number;
+  marketplace: string;
+  asin: string;
+  snapshotDate: string;
+  samples: Array<Omit<UpsertCompetitorReviewSampleInput, "marketplace" | "asin" | "snapshotDate">>;
+}
+
 export interface OperationalStore {
   deleteDailyChangesForKeywordDate(
     keyword: string,
@@ -590,15 +637,34 @@ export interface OperationalStore {
     date: string,
     orgId?: number,
   ): void;
+  /** Replace one keyword/day's alerts while retaining triage for the same alert type + ASIN. */
+  replaceAlertsForKeywordDate(
+    keyword: string,
+    date: string,
+    items: AlertLog[],
+    orgId?: number,
+  ): void;
   insertAlerts(items: AlertLog[], orgId?: number): void;
   listAlerts(filter?: {
     orgId?: number;
     date?: string;
     status?: string;
+    level?: string;
+    alertType?: string;
     keyword?: string;
+    asin?: string;
     limit?: number;
     offset?: number;
   }): AlertLog[];
+  countAlerts(filter?: {
+    orgId?: number;
+    date?: string;
+    status?: string;
+    level?: string;
+    alertType?: string;
+    keyword?: string;
+    asin?: string;
+  }): number;
   updateAlertStatus(
     id: number,
     status: AlertLog["status"],
@@ -607,13 +673,8 @@ export interface OperationalStore {
   insertTaskLog(
     input: Omit<CollectTaskLog, "id" | "createdAt">,
   ): CollectTaskLog;
-  replaceCompetitorReviewSamples(input: {
-    orgId?: number;
-    marketplace: string;
-    asin: string;
-    snapshotDate: string;
-    samples: Array<Omit<UpsertCompetitorReviewSampleInput, "marketplace" | "asin" | "snapshotDate">>;
-  }): CompetitorReviewSample[];
+  writeCompetitorReviewSamples(input: CompetitorReviewSnapshotInput): void;
+  replaceCompetitorReviewSamples(input: CompetitorReviewSnapshotInput): CompetitorReviewSample[];
   listCompetitorReviewSamples(filter?: {
     orgId?: number;
     asin?: string;
@@ -625,6 +686,9 @@ export interface OperationalStore {
     limit?: number;
     offset?: number;
   }): CompetitorReviewSample[];
+  listCompetitorReviewThemeSamples(
+    orgId: number, asins: readonly string[], startDate: string, limit: number,
+  ): Array<Pick<CompetitorReviewSample, "asin" | "title" | "body" | "rating">>;
   getCompetitorReviewSyncState(
     orgId: number,
     marketplace: string,
@@ -691,6 +755,8 @@ export interface OperationalStore {
     asin: string;
     error: string | null;
     nextRetryAt?: string | null;
+    /** Apply nextRetryAt once the new failure count reaches this threshold. */
+    cooldownFailureThreshold?: number;
   }): DetailRetryState;
   clearDetailRetryState(
     orgId: number,
@@ -749,8 +815,19 @@ export interface QueueStore {
     orgId?: number,
     options?: { forceRefresh?: boolean },
   ): CollectJob;
+  pushJobs(
+    taskType: CollectJob["taskType"],
+    targets: readonly { id: number; orgId: number }[],
+    date: string,
+    options?: { forceRefresh?: boolean },
+  ): CollectJob[];
   claimNextJob(workerId: string, leaseDurationMs: number): ClaimedCollectJob | null;
   renewJobLease(id: number, leaseOwner: string, leaseToken: string, leaseDurationMs: number): boolean;
+  renewJobLeases(
+    workerId: string,
+    leases: readonly Pick<ClaimedCollectJob, "id" | "leaseToken">[],
+    leaseDurationMs: number,
+  ): Map<number, string>;
   isJobLeaseActive(id: number, leaseOwner: string, leaseToken: string): boolean;
   completeJob(id: number, leaseOwner: string, leaseToken: string): boolean;
   failJob(
@@ -762,12 +839,23 @@ export interface QueueStore {
     retryAfterMs?: number,
   ): boolean;
   listJobs(limit?: number, offset?: number, orgId?: number): CollectJob[];
+  listJobsPage(input: {
+    orgId: number;
+    limit?: number;
+    offset?: number;
+    status?: CollectJob["status"];
+    taskType?: CollectJob["taskType"];
+    query?: string;
+    sort?: "newest" | "oldest" | "failures";
+    includeTargets?: boolean;
+  }): CollectorJobPage;
+  cancelJob(id: number, orgId: number): CollectJob | null;
+  retryJob(id: number, orgId: number): CollectJob | null;
   getJobStatus(id: number, orgId?: number): CollectJob | null;
   getCollectionFreshness(orgId?: number): CollectionFreshness[];
   getQueueStats(orgId?: number): QueueStats;
   recoverStuckJobs(reason: string): number[];
   recoverExpiredJobLeases(maxRetries: number): number[];
-  resetQueue(): void;
 }
 
 export interface ClaimedCollectJob extends CollectJob {
@@ -819,6 +907,16 @@ export interface ProductStore {
     marketplace: string,
     sku: string,
   ): OwnedProduct | null;
+  getProductsBySkus(
+    orgId: number,
+    marketplace: string,
+    skus: readonly string[],
+  ): Map<string, Pick<OwnedProduct, "id" | "storeId" | "asin">>;
+  getStoreProductAsinMappings(
+    orgId: number,
+    storeId: number,
+    marketplace: string,
+  ): Array<Pick<OwnedProduct, "id" | "sku" | "asin">>;
   getProductDetail(id: number, date?: string): OwnedProductDetail | null;
   listProducts(filter?: {
     orgId?: number;
@@ -1135,7 +1233,11 @@ export interface AdsStore {
 
 export interface ReviewVocStore {
   upsertProductReview(input: UpsertProductReviewInput): ProductReview;
+  upsertProductReviews(inputs: readonly UpsertProductReviewInput[]): void;
   listProductReviews(filter?: ReviewVocListFilter): ProductReview[];
+  listProductReviewThemeSamples(
+    orgId: number, startDate: string, limit: number,
+  ): Array<Pick<ProductReview, "title" | "body" | "rating">>;
   /** Number of stored reviews for one product (SQL COUNT, no paging). */
   countProductReviews(productId: number): number;
   getReviewVocSummary(
@@ -1196,6 +1298,10 @@ export interface DataSourceStore {
   createDataSourceSyncRun(
     input: CreateDataSourceSyncRunInput,
   ): DataSourceSyncRun;
+  createScheduledDataSourceSyncRuns(
+    inputs: readonly (CreateDataSourceSyncRunInput & { idempotencyKey: string })[],
+  ): number[];
+  markDataSourcesPending(sourceIds: readonly number[]): void;
   getDataSourceSyncRun(id: number, orgId: number): DataSourceSyncRun | null;
   setDataSourceSyncRunExternalRequest(
     id: number,
@@ -1222,6 +1328,10 @@ export interface DataSourceStore {
     orgId: number,
   ): DataSourceDomainHealth[];
   upsertDataSourceMappingIssue(input: UpsertDataSourceMappingIssueInput): DataSourceMappingIssue;
+  upsertDataSourceMappingIssues(
+    inputs: readonly UpsertDataSourceMappingIssueInput[],
+    ensureActive?: () => void,
+  ): void;
   getDataSourceMappingIssue(
     id: number,
     orgId: number,
@@ -1238,6 +1348,11 @@ export interface DataSourceStore {
   createDataSourceOverrideAudit(input: CreateDataSourceOverrideAuditInput): DataSourceOverrideAudit;
   listDataSourceOverrideAudits(filter: DataSourceOverrideAuditListFilter): DataSourceOverrideAudit[];
   getSpApiConnection(dataSourceId: number, orgId: number): SpApiConnectionConfig | null;
+  getSpApiSchedulingConnections(sourceIds: readonly number[]): Map<number, {
+    orgId: number;
+    credentialVersion: number;
+    marketplaces: string[];
+  }>;
   getSpApiConnectionCredentials(
     dataSourceId: number,
     orgId: number,
@@ -1415,6 +1530,13 @@ export interface IdentityStore {
     displayName?: string | null;
     email?: string | null;
   }): User;
+  updateUser(id: number, input: {
+    role?: UserRole;
+    displayName?: string | null;
+    email?: string | null;
+    status?: User["status"];
+    password?: string;
+  }): User | null;
   listUsers(): User[];
   getUser(id: number): User | null;
   getUserByUsername(username: string): User | null;

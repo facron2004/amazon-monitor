@@ -16,39 +16,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+（暂无）
+
+## [1.24.0] - 2026-12-07
+
 ### Added
 
-- **总览补充 SERP 覆盖聚合**：`/api/collectors/overview` 增加 `serpCoverage`（低覆盖关键词-天数与反复低渲染关键词数），桌面端/Agent 一次请求即可判断页薄规模。
+- **采集队列可控闭环**：新增 `POST /collectors/jobs/:id/cancel`、`POST /collectors/jobs/:id/retry` 与 `GET /collectors/jobs/page`。取消会清空执行租约，使迟到的完成/续租请求失败；重试保留原审计行并新建任务；列表返回服务端筛选、排序与真实 `total`。采集中心行内可直接取消/重试，处理中取消需二次确认，失败计数改用队列聚合，不再被当前页窗口扭曲。
+- **预警收件箱**：新增 `GET /alerts/page`（状态/级别/类型/关键词/ASIN 过滤 + 真实分页 + 总数）。预警页增加筛选条、分页与「案卷」跳转行动中心，状态更新按行禁用防重复提交。
+- **成员与权限管理**：新增 `PATCH /users/:id` 与侧栏「成员与权限」弹窗，支持创建成员、调整角色、停用/启用、重置密码；停用与重置立即撤销该成员现有会话，禁止停用/降级自己与移除最后一名启用中的管理员。
+- **首启与部署可复现**：新增 `GET /auth/bootstrap-status`；生产空库可用一次性 `AMAZON_MONITOR_SETUP_TOKEN` 完成管理员初始化，初始化页提交令牌且接口永不回显；Docker Compose 增加独立 `amazon-monitor-worker`；生产 `/api/ready` 默认要求 Worker 心跳（`WORKER_REQUIRED=false` 可显式放宽）。
+- **监控上线向导**：总览与关键词页入口，依次检查 Worker、批量校验并添加关键词（逐行错误、去重、单次上限 100）、首轮采集入队。
+- **Agent OS Goal 创建**：新增 Goal 对话框，调用真实 `POST /api/agent-os/goals`，空状态不再要求通过 API 创建。
+- **报告阅读增强**：报告正文改为安全 Markdown 渲染（HTML 转义、标题目录、表格、仅允许 http(s)/锚点链接），保留源码视图；报告工作台核心正文与归档/图表/就绪度独立降级。
+- **可分享导航**：`?view=` 与 `?date=` 双向同步，视图切换 `pushState`、日期切换 `replaceState`，浏览器前进/后退可回到工作现场。
+- **会话三态**：`checking / authenticated / anonymous / unavailable`，只有 401 视为未登录，网络或 5xx 显示服务不可用并可重试。
+- **优先级驱动采集顺序**：手动全量、仅关键词与每日调度按 S→A→B→C 入队，队列拥塞时核心成交词先刷新。
 
 ### Fixed
 
-- **修复运营行动中心「复盘队列」标签对比度**：图表摘要区的次级文字色选择器命中了标签内部 span，11px 灰字落在橙色底上只有 ~4.0:1；选择器改为排除 `.el-tag__content`，视觉审计恢复 `contrast=0`（此前因数据出现到期复核标签才暴露）。
+- **历史/未来日期采集**：新增统一采集日期契约——历史日期未确认返回 409、未来或非法日期返回 400，四条采集入口与调度共用；顶栏日期增加 `max=today`，确认文案明确「访问当前实时页面，不还原历史榜单」。
+- **同日重采丢失告警处置**：关键词重采改为按 `alert_type + ASIN` 继承已有告警 `status`，不再把「已跟进」重置为待处理。
+- **类目「全量采集」语义**：全量按钮改调 `collectAllCategories()`，与单类目采集拆成独立 action，不再静默只采当前选中类目。
+- **Worker 重启**：`RUN_WORKER=true` 时改走进程内重启，不再按心跳 PID 杀进程（同进程模式会误杀 API）；响应返回 `interruptedJobIds`，前端二次确认并说明会中断在途任务。
+- **通知失败占配额**：失败不再写入 `last_sent_date`，按当日最多 3 次、60s/120s 有界退避重试。
+- **导入大小限制**：仅数据源导入路由放宽到 8 MiB，其他 JSON 端点保持 1 MiB，修复超过 1 MiB 的合法 CSV/XLSX 被 413 拒绝。
+- **队列等待口径**：`oldestPendingAgeMs` 只统计已到执行时间的 pending，未来重试单列 `retryBackoffCount`/`nextRetryAt` 并在顶栏显示「重试等待 N」。
+- **采集轮询**：单任务/队列/Worker 轮询使用唯一查询键并绕过 GET 缓存，等待超时改为「任务仍在后台执行」，不再误报失败。
+- **健康状态未知化**：Worker/队列/新鲜度请求失败显示「未知/读取失败」与最后成功时间，不再沿用旧值冒充健康；新鲜度聚合只统计已配置的数据源。
+- **多站点外链**：类目异动与竞品洞察的 Amazon 链接按实际 marketplace 或安全快照 URL 生成，非法 ASIN/非 Amazon 域名返回空而不跳转。
+- **可访问性**：类目管理与关键词删除确认具备 `aria-modal`、Escape 与焦点陷阱；SKU 列表、规则目录、表格行支持 Enter/Space；关键词/类目表单改为稳定 label，关键词表空态区分「尚未配置」。
+- **复盘队列标签对比度**：图表摘要区改为显式标签文字色，并修正视觉审计把透明进度条当文字载体的取样误判。
+- **事件转任务上下文**：保留 `relatedKeyword`、截止日（默认取事件复盘窗口）与事件已有指标基线；执行弹窗提示已带入基线，复盘弹窗表格直出前后指标。
 
+### Changed
 
-### Added
+- **权限一致性**：侧栏与全局搜索共用 `useVisibleTabs()`；关键词/类目配置、告警处置、通知计划、采集操作按后端能力矩阵禁用并说明原因，只读角色不再进入可填写却 403 的流程。
+- **采集中心列表**：改为服务端分页与筛选，列表与失败计数不再被 200 行窗口截断。
+- **入口包体**：新增对话框改为按需加载，入口 305,890 B JS / 126,749 B CSS（预算 307,200 / 163,840）。
+- **浏览器用例串行执行**：避免多实例 Chromium 争用导致的超时抖动。
+- **视觉审计**：改用独立 SQLite 入口绕过生产 PostgreSQL 引导，全部视图打不开时直接失败而不再输出 `0 findings`；新增 `AUDIT_INJECT_CONTRAST_PROBE=1` 负向对照。
+- **package-lock.json**：修复 5 个被污染的第三方版本字段（`@electron/fuses`、`@lucide/vue`、`@noble/hashes`、`mime`、`shell-quote`），其版本号与 resolved 包不一致。
 
+### Docs
+
+- 新增 [docs/PRODUCT_UX_FIX_CHECKLIST.md](docs/PRODUCT_UX_FIX_CHECKLIST.md)；`docs/CURRENT_STATE.md` 增加本轮记录；`docs/operations-guide.md` 补充 Worker、初始化令牌与成员管理；README 快速开始与版本徽章更新；AGENTS/CLAUDE 测试规模刷新（365 文件 / 2737 用例；浏览器 5 文件 / 43 用例）。
+
+### 同时发布（原 Unreleased）
+
+- **总览补充 SERP 覆盖聚合**：`/api/collectors/overview` 增加 `serpCoverage`（低覆盖关键词-天数与反复低渲染关键词数），桌面端/Agent 一次请求即可判断页薄规模。
 - **反复低渲染告警**：告警接口新增 `keyword_render_gap`（warning）——某关键词近 7 天至少 2 天 SERP 覆盖率 <75% 时提示「N 个关键词反复低渲染」并列出前 3 个及天数，给出检查折叠/懒加载/翻页时机的方向；用例通过两日薄页面数据触发。
-
-
-### Added
-
 - **低渲染关键词提示**：关键词覆盖卡片悬停新增「低渲染：<词> 50%（日期）…」，数据来自 SERP 覆盖率接口（最多列 3 条，超出显示总数）；partial 率之外还能看到"哪些词被截断渲染"。
-
-
-### Added
-
 - **关键词 SERP 渲染覆盖率**：新增 `GET /api/collectors/keyword-serp-coverage?days=7`（OpenAPI 已登记，路由基线 294/299）——按关键词/天统计实际抓到的卡片数与 `页数×16` 基线的覆盖率，并返回 `<75%` 的低覆盖清单；用于识别"页面只渲染了一半"的软失败（此前只有任务级 Partial collection 标记，看不到具体哪个词薄了）。带短缓存，用例覆盖 50%/100% 两种情形。
-
-
-### Added
-
 - **五星补采触发率告警**：告警接口新增 `top_star_frequent`（近 30 天五星补采触发率 ≥25% 且评论采集 ≥5 次，info 级），提示"近期样本差评集中、建议查看差评主题"；运维手册告警规则表同步，用例覆盖 2/5 触发场景。
-
-
-### Added
-
 - **五星补采计数落库**：`amazon_collect_task_log` 新增 `top_star_page_count / top_star_review_count`（建表 + `ensureColumn` 旧库升级），Review 管线写入、任务日志 mapper 读回；`/api/collectors/review-critical-stats` 增加 `topStarJobCount / topStarReviewCount`，面板「补采构成」在有五星补采时显示「五星 N 次」——此前只能从运行日志看到是否触发。
-
 
 ## [1.23.0] - 2026-12-03
 

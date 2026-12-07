@@ -1,3 +1,12 @@
+export const categoryMonitoringLowPriceIndexSql = `CREATE INDEX IF NOT EXISTS idx_bestseller_monitoring_low_price
+  ON amazon_bestseller_rank_snapshot(category_id, marketplace, asin, current_price, snapshot_date)
+  WHERE current_price IS NOT NULL;`;
+
+// Keep the legacy window for same-date rows on its existing access paths.
+export const categoryReviewHistoryIndexSql = `CREATE INDEX IF NOT EXISTS idx_bestseller_review_history
+  ON amazon_bestseller_rank_snapshot(category_id, asin, snapshot_date, review_count)
+  WHERE snapshot_date IS NOT NULL AND review_count IS NOT NULL;`;
+
 export const categorySchemaSql = `
 CREATE TABLE IF NOT EXISTS amazon_bestseller_rank_snapshot (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -48,6 +57,8 @@ CREATE INDEX IF NOT EXISTS idx_bestseller_category_date_rank ON amazon_bestselle
 CREATE INDEX IF NOT EXISTS idx_bestseller_promo_lookup ON amazon_bestseller_rank_snapshot(asin, marketplace, snapshot_date);
 CREATE INDEX IF NOT EXISTS idx_bestseller_asin_date_rank ON amazon_bestseller_rank_snapshot(asin, snapshot_date DESC, rank_no);
 CREATE INDEX IF NOT EXISTS idx_bestseller_price_low_lookup ON amazon_bestseller_rank_snapshot(category_id, marketplace, asin, snapshot_date, current_price);
+${categoryMonitoringLowPriceIndexSql}
+${categoryReviewHistoryIndexSql}
 CREATE INDEX IF NOT EXISTS idx_bestseller_snapshot_date ON amazon_bestseller_rank_snapshot(snapshot_date);
 CREATE INDEX IF NOT EXISTS idx_bestseller_brand_date ON amazon_bestseller_rank_snapshot(brand, snapshot_date);
 CREATE INDEX IF NOT EXISTS idx_bestseller_category_asin_date ON amazon_bestseller_rank_snapshot(category_id, asin, marketplace, snapshot_date DESC);

@@ -23,12 +23,6 @@ export function detailRetrySkipReason(state: DetailRetryState | null, now = Date
   return `detail page cooling down until ${state.nextRetryAt} after ${state.consecutiveFailures} failure(s)`;
 }
 
-/** Next retry timestamp once the failure streak reaches the threshold. */
-export function nextDetailRetryAt(failures: number, now = Date.now()): string | null {
-  if (failures < detailRetryFailureThreshold()) return null;
-  return new Date(now + detailRetryCooldownHours() * 3_600_000).toISOString();
-}
-
 /**
  * Store-backed hooks. Every store call is guarded: the retry memory is an
  * optimisation and must never break the actual collection.
@@ -50,20 +44,18 @@ export function createDetailRetryHooks(
     },
     recordFailure(asin, marketplace, error) {
       try {
-        const previous = store.getDetailRetryState(orgId, marketplace, asin);
-        const failures = (previous?.consecutiveFailures ?? 0) + 1;
-        store.recordDetailFailure({ orgId, marketplace, asin, error, nextRetryAt: nextDetailRetryAt(failures) });
+        store.recordDetailFailure({
+          orgId, marketplace, asin, error,
+          nextRetryAt: new Date(Date.now() + detailRetryCooldownHours() * 3_600_000).toISOString(),
+          cooldownFailureThreshold: detailRetryFailureThreshold()
+        });
       } catch {
         // Ignore: retry memory is best-effort.
       }
     },
     recordSuccess(asin, marketplace) {
       try {
-        // Keep the row (and its recovery counter) when the page had failed before;
-        // only a first-time success has nothing to update.
-        if (store.getDetailRetryState(orgId, marketplace, asin)) {
-          store.markDetailRetryRecovered(orgId, marketplace, asin);
-        }
+        store.markDetailRetryRecovered(orgId, marketplace, asin);
       } catch {
         // Ignore.
       }

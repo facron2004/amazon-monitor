@@ -1,5 +1,6 @@
 import { kill } from "node:process";
-import type { DatabaseSync } from "node:sqlite";
+import { hostname } from "node:os";
+import type { StoreDatabase } from "./store-database.js";
 import type { WorkerStatus } from "@amazon-monitor/shared";
 import { nowIso } from "./sql-utils.js";
 import type { Store } from "./types.js";
@@ -21,7 +22,7 @@ type WorkerStoreMethods = Pick<
 const LIVE_THRESHOLD_MS = 15_000;
 const STALE_THRESHOLD_MS = 60_000;
 
-export function createWorkerStore(db: DatabaseSync): WorkerStoreMethods {
+export function createWorkerStore(db: StoreDatabase): WorkerStoreMethods {
   const upsertStmt = db.prepare(`
     INSERT INTO amazon_worker_heartbeat
       (worker_id, pid, host, started_at, last_beat_at, version, last_job_id, last_status)
@@ -61,22 +62,21 @@ export function createWorkerStore(db: DatabaseSync): WorkerStoreMethods {
      * assume the system is healthy before the first beat.
      */
     getWorkerStatus(): WorkerStatus {
-      const row = db
-        .prepare(`SELECT * FROM amazon_worker_heartbeat ORDER BY last_beat_at DESC LIMIT 1`)
-        .get() as
-        | {
-            worker_id: string;
-            pid: number;
-            host: string;
-            started_at: string;
-            last_beat_at: string;
-            version: string;
-            last_job_id: number | null;
-            last_status: string | null;
-          }
-        | undefined;
+      const rows = db
+        .prepare(`SELECT * FROM amazon_worker_heartbeat ORDER BY last_beat_at DESC`)
+        .all() as Array<{
+          worker_id: string;
+          pid: number;
+          host: string;
+          started_at: string;
+          last_beat_at: string;
+          version: string;
+          last_job_id: number | null;
+          last_status: string | null;
+        }>;
+      const firstRow = rows[0];
 
-      if (!row) {
+      if (!firstRow) {
         return {
           alive: false,
           stale: false,
@@ -93,11 +93,21 @@ export function createWorkerStore(db: DatabaseSync): WorkerStoreMethods {
         };
       }
 
-      const ageMs = Math.max(0, Date.now() - new Date(row.last_beat_at).getTime());
-      const pidAlive = isPidAlive(row.pid);
-      const alive = pidAlive && ageMs <= LIVE_THRESHOLD_MS;
-      const stale = pidAlive && !alive && ageMs <= STALE_THRESHOLD_MS;
-      const offline = !pidAlive || (!alive && !stale);
+      const localHost = hostname();
+      const candidates = rows.map((candidate) => {
+        const ageMs = Math.max(0, Date.now() - new Date(candidate.last_beat_at).getTime());
+        // A PID is only meaningful on the API's own host. For a remote Worker,
+        // freshness of its persisted heartbeat is the portable health signal.
+        const pidAlive = candidate.host !== localHost || isPidAlive(candidate.pid);
+        const alive = pidAlive && ageMs <= LIVE_THRESHOLD_MS;
+        const stale = pidAlive && !alive && ageMs <= STALE_THRESHOLD_MS;
+        return { candidate, ageMs, alive, stale, offline: !alive && !stale };
+      });
+      const selected = candidates.find((candidate) => candidate.alive)
+        ?? candidates.find((candidate) => candidate.stale)
+        ?? candidates[0];
+      const row = selected.candidate;
+      const { ageMs, alive, stale, offline } = selected;
 
       return {
         alive,

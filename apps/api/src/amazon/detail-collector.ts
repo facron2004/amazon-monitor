@@ -2,6 +2,7 @@ import type { BrowserContext, Page } from "playwright";
 import type { BestSellerProductInput, CategoryMonitor, KeywordMonitor, SerpProductInput } from "@amazon-monitor/shared";
 import { abortableWait, type AbortableCollectOptions, throwIfAborted } from "./abort.js";
 import { bestSellerDetailTopN, detailCacheMaxItems, maxDetailProducts } from "./config.js";
+import { deliveryZipTarget, hasVerifiedDeliveryZip } from "./context.js";
 import { DETAIL_PAGE_BUDGET_MS, hasCollectionBudget } from "./deadline.js";
 import { recordDetailCacheHit, recordDetailCacheMiss } from "./detail-cache-stats.js";
 import { DetailFailureBreaker } from "./detail-failure-breaker.js";
@@ -11,7 +12,7 @@ import {
   applyCachedBestSellerDetails,
   applySearchDetailRanks,
   detailCacheKey,
-  needsSearchStoreBrand,
+  needsDetailStoreBrand,
   rememberBestSellerDetail,
   pickBestSellerDetail,
   prioritizeDetailCollection,
@@ -51,8 +52,9 @@ export interface DetailCollectOptions extends AbortableCollectOptions {
   detailCacheVariant?: string;
 }
 
-type PendingSearchDetails = Map<string, Promise<DetailRankCacheValue>>;
-const pendingSearchDetails = new WeakMap<Map<string, DetailRankCacheValue>, PendingSearchDetails>();
+type PendingDetails = Map<string, Promise<DetailRankCacheValue>>;
+const pendingSearchDetails = new WeakMap<Map<string, DetailRankCacheValue>, PendingDetails>();
+const pendingBestSellerDetails = new WeakMap<Map<string, BestSellerDetailCacheValue>, PendingDetails>();
 
 export async function collectMissingBestSellerDetails(
   context: BrowserContext,
@@ -106,6 +108,15 @@ export function collectBestSellerDetailBatch(
   detailCache?: Map<string, BestSellerDetailCacheValue>
 ): Promise<BestSellerProductInput[]> {
   const detailBreaker = options.detailBreaker ?? new DetailFailureBreaker();
+  const deliveryTarget = deliveryZipTarget(category.marketplace);
+  let inFlight: PendingDetails | undefined;
+  if (detailCache && !options.forceRefresh && detailCacheMaxItems() > 0 && hasVerifiedDeliveryZip(context, deliveryTarget)) {
+    inFlight = pendingBestSellerDetails.get(detailCache);
+    if (!inFlight) {
+      inFlight = new Map();
+      pendingBestSellerDetails.set(detailCache, inFlight);
+    }
+  }
   return runDetailPageWorkers(context, items, options.signal, async ({ product, pageNo }, readPage) => {
     if (detailBreaker.isTripped) {
       // Amazon is throttling detail pages; keep the list-page data and stop probing.
@@ -121,9 +132,24 @@ export function collectBestSellerDetailBatch(
       if (!hasCollectionBudget(options.deadlineAt, DETAIL_PAGE_BUDGET_MS)) {
         return product;
       }
-      const enrichedProduct = await readPage(product.productUrl, (page) =>
-        collectBestSellerProductDetails(page, category, product, pageNo, date, options)
-      );
+      const key = inFlight ? JSON.stringify([category.orgId, date, deliveryTarget, options.detailCacheVariant, product.asin, product.productUrl]) : "";
+      const pending = inFlight?.get(key);
+      if (pending) {
+        const shared = await abortableWait(pending, bestSellerDetailWaitSignal(options)).catch(() => undefined);
+        throwIfAborted(options.signal);
+        if (shared && (shared.storeBrand || !needsDetailStoreBrand(product, shared))) {
+          recordDetailCacheHit("category");
+          return applyBestSellerDetail(product, shared);
+        }
+        if (detailBreaker.isTripped || !hasCollectionBudget(options.deadlineAt, DETAIL_PAGE_BUDGET_MS)) return product;
+      }
+
+      const request = readPage(product.productUrl, (page) => readBestSellerDetail(page, category, product, pageNo, date, options));
+      inFlight?.set(key, request);
+      const detail = await request.finally(() => {
+        if (inFlight?.get(key) === request) inFlight.delete(key);
+      });
+      const enrichedProduct = applyBestSellerDetail(product, detail);
       detailBreaker.recordSuccess();
       options.detailRetry?.recordSuccess(product.asin, category.marketplace);
       recordDetailCacheMiss("category");
@@ -149,14 +175,21 @@ export function collectBestSellerDetailBatch(
   });
 }
 
-async function collectBestSellerProductDetails(
+function bestSellerDetailWaitSignal({ signal, deadlineAt }: DetailCollectOptions): AbortSignal | undefined {
+  if (deadlineAt === undefined) return signal;
+  const remaining = Math.max(0, Math.min(Math.ceil(deadlineAt - Date.now()), 2_147_483_647));
+  const deadline = AbortSignal.timeout(remaining);
+  return signal ? AbortSignal.any([signal, deadline]) : deadline;
+}
+
+async function readBestSellerDetail(
   page: Page,
   category: CategoryMonitor,
   product: BestSellerProductInput,
   pageNo: number,
   date: string,
   options: AbortableCollectOptions = {}
-): Promise<BestSellerProductInput> {
+): Promise<DetailRankCacheValue> {
   throwIfAborted(options.signal);
   await openDetailPage(page, product.productUrl);
   await assertCategoryNotBlocked(page, category, pageNo, date);
@@ -166,13 +199,19 @@ async function collectBestSellerProductDetails(
     assertPageReady: () => assertCategoryNotBlocked(page, category, pageNo, date)
   });
   throwIfAborted(options.signal);
-  const detailTitle = detail.title ?? product.title;
-  const brand = await resolveBrandFromStorePage(page, detail.storeUrl, detail.brand ?? product.brand, detailTitle);
+  const storeBrand = needsDetailStoreBrand(product, detail)
+    ? await resolveBrandFromStorePage(page, detail.storeUrl, null, detail.title ?? product.title)
+    : undefined;
+  return { ...detail, storeBrand, detailCollectedAt: new Date().toISOString() };
+}
+
+function applyBestSellerDetail(product: BestSellerProductInput, detail: DetailRankCacheValue): BestSellerProductInput {
   const currentPrice = preferCurrentPrice(product.currentPrice, detail.currentPrice);
+  const brand = detail.brand ?? product.brand;
   return {
     ...product,
-    title: detailTitle,
-    brand,
+    title: detail.title ?? product.title,
+    brand: needsDetailStoreBrand(product, detail) ? detail.storeBrand ?? brand : brand,
     couponText: detail.couponText,
     dealBadge: detail.dealBadge,
     rating: detail.rating ?? product.rating,
@@ -192,7 +231,7 @@ async function collectBestSellerProductDetails(
     dateFirstAvailable: detail.dateFirstAvailable,
     // Provenance for the badge/monthly-purchase fields: a null badge only means
     // "no badge" when this timestamp exists.
-    detailCollectedAt: new Date().toISOString()
+    detailCollectedAt: detail.detailCollectedAt
   };
 }
 
@@ -307,7 +346,7 @@ export async function collectPageProductDetailRanks(
 }
 
 function canReuseSearchDetail(product: SerpProductInput, detail: DetailRankCacheValue): boolean {
-  return detail.storeBrand !== undefined || !needsSearchStoreBrand(product, detail);
+  return detail.storeBrand !== undefined || !needsDetailStoreBrand(product, detail);
 }
 
 /** One-line error text for collector logs (Playwright errors carry multi-line call logs). */
@@ -335,7 +374,7 @@ async function collectProductDetailRanks(
   });
   throwIfAborted(options.signal);
   const detailCollectedAt = new Date().toISOString();
-  const storeBrand = needsSearchStoreBrand(product, detail)
+  const storeBrand = needsDetailStoreBrand(product, detail)
     ? await resolveBrandFromStorePage(page, detail.storeUrl, null, detail.title ?? product.title)
     : undefined;
   throwIfAborted(options.signal);

@@ -9,6 +9,7 @@ import { openCategoryProductByAsin } from "../utils/open-category-product";
 import { formatCompactCount, formatCount, iceTypeLabel, imgFallback, promoText } from "../utils/formatters";
 import { snapshotProvenanceLabel, snapshotSyncedAtLabel } from "../utils/snapshotProvenance";
 import { formatMoneyForMarketplace } from "../utils/marketplace-money";
+import { activateRowOnKey } from "../utils/interactive-row";
 
 const emit = defineEmits<{
   selectAsin: [asin: string];
@@ -199,7 +200,16 @@ async function handleAddToCompetitorPool(asin: string): Promise<void> {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="item in paged.rows" :key="item.asin" style="cursor: pointer" @click="handleSelectRow(item)">
+          <!-- Focusable row: Enter/Space behave like the click. No role
+               override — a <tr> must stay a row for table navigation. -->
+          <tr
+            v-for="item in paged.rows"
+            :key="item.asin"
+            style="cursor: pointer"
+            tabindex="0"
+            @click="handleSelectRow(item)"
+            @keydown="activateRowOnKey($event, () => handleSelectRow(item))"
+          >
             <td>
               <div class="rank-cell">
                 <strong>#{{ item.rank }}</strong>

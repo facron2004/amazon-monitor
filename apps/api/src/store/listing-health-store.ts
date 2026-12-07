@@ -1,4 +1,4 @@
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { StoreDatabase, StoreValue } from "./store-database.js";
 import type {
   ListingHealthListFilter,
   ProductDataFreshness,
@@ -61,7 +61,7 @@ interface ListingHealthRow {
   sync_error: string | null;
 }
 
-export function createListingHealthStore(db: DatabaseSync): ListingHealthStoreMethods {
+export function createListingHealthStore(db: StoreDatabase): ListingHealthStoreMethods {
   return {
     upsertProductListingSnapshot(input) {
       const now = nowIso();
@@ -120,7 +120,7 @@ export function createListingHealthStore(db: DatabaseSync): ListingHealthStoreMe
       const limit = clampLimit(filter.limit ?? 100);
       const offset = clampOffset(filter.offset);
       const snapshotDateCondition = filter.date ? "AND s2.snapshot_date <= ?" : "";
-      const snapshotDateParams: SQLInputValue[] = filter.date ? [filter.date] : [];
+      const snapshotDateParams: StoreValue[] = filter.date ? [filter.date] : [];
       const rows = db
         .prepare(
           `SELECT

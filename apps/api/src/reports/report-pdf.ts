@@ -12,34 +12,155 @@ export interface ReportPdfInput {
 
 export type ReportPdfRenderer = (input: ReportPdfInput) => Promise<Buffer>;
 
-export const renderReportPdf: ReportPdfRenderer = async (input) => {
-  const browser = await chromium.launch({ headless: true });
-  try {
-    const page = await browser.newPage();
-    await page.setContent(buildReportPrintHtml(input), { waitUntil: "load" });
-    await page.emulateMedia({ media: "print" });
-    return await page.pdf({
-      format: "A4",
-      printBackground: true,
-      preferCSSPageSize: true,
-      displayHeaderFooter: true,
-      headerTemplate: "<span></span>",
-      footerTemplate: `
+/** The subset of `page.pdf()` options this renderer uses. */
+interface ReportPdfOptions {
+  format: "A4";
+  printBackground: boolean;
+  preferCSSPageSize: boolean;
+  displayHeaderFooter: boolean;
+  headerTemplate: string;
+  footerTemplate: string;
+  margin: { top: string; right: string; bottom: string; left: string };
+}
+
+const PDF_OPTIONS: ReportPdfOptions = {
+  format: "A4",
+  printBackground: true,
+  preferCSSPageSize: true,
+  displayHeaderFooter: true,
+  headerTemplate: "<span></span>",
+  footerTemplate: `
         <div style="box-sizing:border-box;color:#98a2b3;font-family:Arial,sans-serif;font-size:8px;padding:0 14mm;text-align:center;width:100%;">
           <span class="pageNumber"></span> / <span class="totalPages"></span>
         </div>
       `,
-      margin: {
-        top: "14mm",
-        right: "14mm",
-        bottom: "16mm",
-        left: "14mm"
-      }
-    });
-  } finally {
-    await browser.close();
+  margin: {
+    top: "14mm",
+    right: "14mm",
+    bottom: "16mm",
+    left: "14mm"
   }
 };
+
+/**
+ * Structural view of the Playwright objects used here. Keeping the surface this small
+ * lets the tests inject a fake launcher without importing (or launching) Chromium.
+ */
+export interface ReportPdfPage {
+  setContent(html: string, options?: { waitUntil?: "load" }): Promise<void>;
+  emulateMedia(options?: { media?: "print" | "screen" }): Promise<void>;
+  pdf(options: ReportPdfOptions): Promise<Buffer>;
+}
+
+export interface ReportPdfBrowser {
+  newPage(): Promise<ReportPdfPage>;
+  close(): Promise<void>;
+}
+
+export interface ReportPdfLauncher {
+  launch(options?: { headless?: boolean }): Promise<ReportPdfBrowser>;
+}
+
+export interface ReportPdfRendererHandle {
+  render: ReportPdfRenderer;
+  close(): Promise<void>;
+}
+
+const playwrightChromiumLauncher: ReportPdfLauncher = {
+  launch: (options) => chromium.launch(options)
+};
+
+/**
+ * Build a PDF renderer that keeps ONE headless browser (and one reusable page) for the
+ * whole process lifetime instead of launching Chromium per request (~1-2 s + a fresh
+ * browser process each time).
+ *
+ * - Rendering is serialised through a promise chain: a single page cannot serve two
+ *   `setContent`/`pdf` calls concurrently, and PDF generation is a batch action.
+ * - A failed launch or a failed page creation resets the cached handle, so the next call
+ *   retries instead of reusing a poisoned promise.
+ * - The browser is deliberately NOT shared with the Amazon collector pool
+ *   (`amazon/browser.ts` owns that one): the collector browser navigates hostile pages and
+ *   is subject to CAPTCHA/proxy policy, this renderer only loads our own generated HTML.
+ */
+export function createReportPdfRenderer(launcher: ReportPdfLauncher = playwrightChromiumLauncher): ReportPdfRendererHandle {
+  let browserPromise: Promise<ReportPdfBrowser> | null = null;
+  let pagePromise: Promise<ReportPdfPage> | null = null;
+  let chain: Promise<void> = Promise.resolve();
+
+  function browser(): Promise<ReportPdfBrowser> {
+    if (!browserPromise) {
+      browserPromise = launcher.launch({ headless: true }).catch((error: unknown) => {
+        browserPromise = null;
+        pagePromise = null;
+        throw error;
+      });
+    }
+    return browserPromise;
+  }
+
+  function page(): Promise<ReportPdfPage> {
+    if (!pagePromise) {
+      pagePromise = browser()
+        .then((instance) => instance.newPage())
+        .catch((error: unknown) => {
+          pagePromise = null;
+          throw error;
+        });
+    }
+    return pagePromise;
+  }
+
+  const render: ReportPdfRenderer = (input) => {
+    const run = chain.then(async () => {
+      const target = await page();
+      try {
+        await target.setContent(buildReportPrintHtml(input), { waitUntil: "load" });
+        await target.emulateMedia({ media: "print" });
+        return await target.pdf(PDF_OPTIONS);
+      } catch (error) {
+        // The browser survived, the page may not have: drop the page so the next call
+        // starts from a clean one (the browser/launch is still reused).
+        pagePromise = null;
+        throw error;
+      }
+    });
+    chain = run.then(() => undefined, () => undefined);
+    return run;
+  };
+
+  async function close(): Promise<void> {
+    const pendingBrowser = browserPromise;
+    browserPromise = null;
+    pagePromise = null;
+    if (!pendingBrowser) return;
+    try {
+      const instance = await pendingBrowser;
+      await instance.close();
+    } catch {
+      // Closing on shutdown must never throw.
+    }
+  }
+
+  return { render, close };
+}
+
+const defaultRenderer = createReportPdfRenderer();
+
+/** The renderer registered on `GET /api/reports/{daily,period}.pdf`. */
+export const renderReportPdf: ReportPdfRenderer = (input) => defaultRenderer.render(input);
+
+/** Close the process-wide PDF browser (shutdown hooks / tests). */
+export function closeSharedReportBrowser(): Promise<void> {
+  return defaultRenderer.close();
+}
+
+// The PDF browser is a process-level singleton, so release it on exit. `exit` handlers are
+// synchronous; `Browser.close()` only needs to be *started* (Playwright also kills the
+// child process when the parent dies), which is why the promise is not awaited here.
+process.once("exit", () => {
+  void defaultRenderer.close();
+});
 
 export function buildReportPrintHtml(input: ReportPdfInput): string {
   const coverageLabel = coverageStatusLabel(input.coverageStatus);
@@ -200,12 +321,38 @@ function renderTable(lines: string[]): string {
     + `<tbody>${body.map((row) => `<tr>${row.map((cell) => `<td>${inlineMarkdown(cell)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
 }
 
+/**
+ * Split a Markdown table row on cell separators, honouring backslash-escaped pipes.
+ * `reports/markdown-text.ts` escapes collected values (`|` → `\|`), so an unescaped split
+ * would still shear a product title across two cells.
+ */
 function splitTableRow(line: string): string[] {
-  return line.trim().slice(1, -1).split("|").map((cell) => cell.trim());
+  const body = line.trim().slice(1, -1);
+  const cells: string[] = [];
+  let cell = "";
+  for (let index = 0; index < body.length; index += 1) {
+    const char = body[index] ?? "";
+    if (char === "\\" && body[index + 1] === "|") {
+      cell += "|";
+      index += 1;
+      continue;
+    }
+    if (char === "|") {
+      cells.push(cell.trim());
+      cell = "";
+      continue;
+    }
+    cell += char;
+  }
+  cells.push(cell.trim());
+  return cells;
 }
 
 function inlineMarkdown(value: string): string {
-  return escapeHtml(value)
+  // Undo the Markdown escaping applied to collected data first, so a title such as
+  // `ACME \*Pro\*` renders as `ACME *Pro*` instead of showing literal backslashes.
+  const unescaped = value.replace(/\\([\\`*_|])/g, "$1");
+  return escapeHtml(unescaped)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
 }

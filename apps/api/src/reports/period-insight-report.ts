@@ -8,6 +8,7 @@ import {
 } from "@amazon-monitor/shared";
 import { isoDateOffset } from "../store/date-utils.js";
 import type { Store } from "../store.js";
+import { escapeMarkdownText } from "./markdown-text.js";
 
 export type InsightReportPeriod = "weekly" | "monthly";
 
@@ -298,18 +299,25 @@ function buildCategoryStructureRows(events: InsightEvent[]): CategoryStructureRo
     .slice(0, 6);
 }
 
+/** Sanitises collected values only; internal labels/enums stay readable in the source. */
+type ReportTextSanitizer = (value: string) => string;
+
+const rawText: ReportTextSanitizer = (value) => value;
+
 function formatEventBullets(events: InsightEvent[], emptyText: string): string[] {
   if (events.length === 0) {
     return [`- ${emptyText}`];
   }
-  return events.map((event, index) => `${index + 1}. ${formatEventLine(event)}`);
+  return events.map((event, index) => `${index + 1}. ${formatEventLine(event, escapeMarkdownText)}`);
 }
 
 function formatReviewDueBullets(events: InsightEvent[], emptyText: string): string[] {
   if (events.length === 0) {
     return [`- ${emptyText}`];
   }
-  return events.map((event, index) => `${index + 1}. Due ${event.reviewDueDate ?? "-"}: ${formatEventLine(event)}`);
+  return events.map((event, index) => (
+    `${index + 1}. Due ${event.reviewDueDate ?? "-"}: ${formatEventLine(event, escapeMarkdownText)}`
+  ));
 }
 
 function formatBrandBullets(brands: PeriodInsightReportBrand[], emptyText: string): string[] {
@@ -318,7 +326,7 @@ function formatBrandBullets(brands: PeriodInsightReportBrand[], emptyText: strin
   }
   return brands.map((brand, index) => {
     const tags = brand.strategyTags.map((tag) => strategyTagLabels[tag]).join(", ") || "No strategy tags";
-    return `${index + 1}. ${brand.brand}: ${brand.eventCount} events, top score ${brand.topScore}, tags ${tags}. ${brand.suggestedAction}`;
+    return `${index + 1}. ${escapeMarkdownText(brand.brand)}: ${brand.eventCount} events, top score ${brand.topScore}, tags ${tags}. ${escapeMarkdownText(brand.suggestedAction)}`;
   });
 }
 
@@ -329,7 +337,8 @@ function formatBrandTacticBullets(brands: PeriodInsightReportBrand[], emptyText:
   return brands.slice(0, 6).map((brand, index) => {
     const tags = brand.strategyTags.map((tag) => strategyTagLabels[tag]).join(", ") || "No strategy tags";
     const coreText = brand.coreRiskCount > 0 ? `, core risks ${brand.coreRiskCount}` : "";
-    return `${index + 1}. ${brand.brand}: ${brand.eventCount} events${coreText}, tactic tags ${tags}. Representative: ${brand.representativeEventTitle || "No representative event"}.`;
+    const representative = escapeMarkdownText(brand.representativeEventTitle || "No representative event");
+    return `${index + 1}. ${escapeMarkdownText(brand.brand)}: ${brand.eventCount} events${coreText}, tactic tags ${tags}. Representative: ${representative}.`;
   });
 }
 
@@ -338,7 +347,8 @@ function formatCategoryStructureBullets(rows: CategoryStructureRow[], emptyText:
     return [`- ${emptyText}`];
   }
   return rows.map((row, index) => (
-    `${index + 1}. ${row.categoryName}: ${row.eventCount} events, ${row.brandCount} active brands, top brand ${row.topBrand} (${row.topBrandEventCount} events), top score ${row.topScore}.`
+    `${index + 1}. ${escapeMarkdownText(row.categoryName)}: ${row.eventCount} events, ${row.brandCount} active brands, `
+    + `top brand ${escapeMarkdownText(row.topBrand)} (${row.topBrandEventCount} events), top score ${row.topScore}.`
   ));
 }
 
@@ -355,13 +365,13 @@ function formatReviewedBullets(events: InsightEvent[]): string[] {
   }
   return events.map((event, index) => {
     const result = event.reviewResult ? insightReviewResultLabels[event.reviewResult] : "No review result";
-    return `${index + 1}. ${formatTarget(event)} ${event.eventType}: ${result}${formatAssignee(event)}. ${event.userNote ?? "No review note."}`;
+    return `${index + 1}. ${formatTarget(event, escapeMarkdownText)} ${event.eventType}: ${result}${formatAssignee(event)}. ${escapeMarkdownText(event.userNote ?? "No review note.")}`;
   });
 }
 
-function formatEventLine(event: InsightEvent): string {
+function formatEventLine(event: InsightEvent, sanitize: ReportTextSanitizer = rawText): string {
   const tags = formatAttributionTags(event.attributionTags, " + ");
-  return `${formatTarget(event)} ${event.eventType}: score ${event.scoreTotal}, status ${insightEventStatusLabels[event.status]}${formatAssignee(event)}, attribution ${tags}. ${event.suggestedAction}`;
+  return `${formatTarget(event, sanitize)} ${event.eventType}: score ${event.scoreTotal}, status ${insightEventStatusLabels[event.status]}${formatAssignee(event)}, attribution ${tags}. ${sanitize(event.suggestedAction)}`;
 }
 
 function formatAttributionTags(tags: InsightEvent["attributionTags"], separator: string): string {
@@ -369,8 +379,8 @@ function formatAttributionTags(tags: InsightEvent["attributionTags"], separator:
   return displayTags.map((tag) => attributionTagLabels[tag]).join(separator);
 }
 
-function formatTarget(event: InsightEvent): string {
-  return [event.brand, event.asin].filter(Boolean).join(" ") || event.brand || event.asin || "Brand-level event";
+function formatTarget(event: InsightEvent, sanitize: ReportTextSanitizer = rawText): string {
+  return sanitize([event.brand, event.asin].filter(Boolean).join(" ") || event.brand || event.asin || "Brand-level event");
 }
 
 function uniqueById(events: InsightEvent[]): InsightEvent[] {

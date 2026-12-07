@@ -1,4 +1,4 @@
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { StoreDatabase, StoreValue } from "../store/store-database.js";
 import {
   buildWhere,
   clampLimit,
@@ -33,8 +33,8 @@ interface ActionExecutionRow {
   version: number;
 }
 
-export function createActionExecutionStore(db: DatabaseSync): ActionExecutionPersistenceAdapter {
-  initializeActionExecutionSchema(db);
+export function createActionExecutionStore(db: StoreDatabase): ActionExecutionPersistenceAdapter {
+  if (db.dialect !== "postgres") initializeActionExecutionSchema(db);
   const getRow = (id: number, organizationId: number): ActionExecutionRow | undefined => db.prepare(
     "SELECT * FROM agent_os_action_executions WHERE id = ? AND organization_id = ?",
   ).get(id, organizationId) as ActionExecutionRow | undefined;
@@ -104,7 +104,7 @@ export function createActionExecutionStore(db: DatabaseSync): ActionExecutionPer
           throw Object.assign(new Error(`Invalid execution status transition ${current.status} -> ${input.status}`), { statusCode: 409 });
         }
         const sets: string[] = [];
-        const params: SQLInputValue[] = [];
+        const params: StoreValue[] = [];
         if (input.status !== undefined) sets.push("status = ?"), params.push(input.status);
         if (input.result !== undefined) sets.push("result_json = ?"), params.push(serializeJson(input.result));
         if (input.errorMessage !== undefined) sets.push("error_message = ?"), params.push(input.errorMessage);

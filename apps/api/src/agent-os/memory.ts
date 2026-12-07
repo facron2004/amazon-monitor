@@ -1,4 +1,4 @@
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { StoreDatabase, StoreValue } from "../store/store-database.js";
 import {
   buildWhere,
   clampLimit,
@@ -34,7 +34,7 @@ type MemoryStore = Pick<
   "createMemoryEntry" | "getMemoryEntry" | "listMemoryEntries" | "updateMemoryEntry"
 >;
 
-export function createMemoryStore(db: DatabaseSync): MemoryStore {
+export function createMemoryStore(db: StoreDatabase): MemoryStore {
   function getRow(id: number, organizationId: number): MemoryEntryRow | undefined {
     return db.prepare(
       "SELECT * FROM agent_os_memory_entries WHERE id = ? AND organization_id = ?",
@@ -123,7 +123,7 @@ export function createMemoryStore(db: DatabaseSync): MemoryStore {
       let entry: MemoryEntry | null = null;
       withTransaction(db, () => {
         const sets: string[] = [];
-        const params: SQLInputValue[] = [];
+        const params: StoreValue[] = [];
         if (input.memoryType !== undefined) {
           sets.push("memory_type = ?");
           params.push(input.memoryType);

@@ -99,7 +99,10 @@ function createMetricRow(label = "", unit = ""): MetricRow {
       <div class="execution-context">
         <span>{{ task?.taskType }}</span>
         <span>{{ task?.relatedAsin || task?.relatedBrand || task?.relatedKeyword || '未关联对象' }}</span>
+        <span v-if="task?.relatedKeyword">关键词：{{ task.relatedKeyword }}</span>
+        <span v-if="task?.dueDate">跟进期限：{{ task.dueDate }}</span>
       </div>
+      <p v-if="parseTaskMetricEntries(task?.resultBeforeJson).length" class="execution-baseline" role="status">已带入 {{ parseTaskMetricEntries(task?.resultBeforeJson).length }} 项事件基线；执行后请补充同口径指标。</p>
 
       <label class="execution-field">
         <span>人工执行记录</span>
@@ -140,11 +143,12 @@ function createMetricRow(label = "", unit = ""): MetricRow {
 
 <style scoped>
 .execution-dialog { display: grid; gap: 18px; }
-.execution-context { color: var(--apple-label-secondary); display: flex; font-size: 12px; gap: 8px; }
+.execution-context { color: var(--apple-label-secondary); display: flex; flex-wrap: wrap; font-size: 12px; gap: 8px; }
 .execution-context span + span { border-left: 1px solid var(--apple-separator-opaque); padding-left: 8px; }
 .execution-field { display: grid; gap: 7px; }
 .execution-field > span, .metric-section header span { color: var(--apple-label-secondary); font-size: 12px; }
 .execution-field > span { color: var(--apple-label); font-weight: 700; }
+.execution-baseline { color: var(--apple-label-secondary); font-size: 12px; margin: 0; }
 .metric-section { border-top: 1px solid var(--apple-separator); display: grid; gap: 8px; padding-top: 14px; }
 .metric-section header { align-items: center; display: flex; justify-content: space-between; }
 .metric-section header > div { display: grid; gap: 3px; }

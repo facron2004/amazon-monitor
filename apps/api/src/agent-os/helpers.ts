@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "../store/store-database.js";
 
 export const DEFAULT_PAGE_SIZE = 50;
 export const MAX_PAGE_SIZE = 1000;
@@ -22,7 +22,7 @@ type OrganizationReferenceTable =
   | "agent_os_action_proposals";
 
 export function assertOrganizationReference(
-  db: DatabaseSync,
+  db: StoreDatabase,
   table: OrganizationReferenceTable,
   id: number | null | undefined,
   organizationId: number,

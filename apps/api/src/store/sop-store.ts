@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type { CreateSopInput, Sop } from "@amazon-monitor/shared";
 import {
   buildWhere,
@@ -50,7 +50,7 @@ function buildSopFilter(filter?: SopFilter): {
   const query = filter?.q?.trim();
   const search: WhereBuilder | null = query
     ? {
-        clause: "(title LIKE ? OR body_md LIKE ? OR tags_json LIKE ?)",
+        clause: "(LOWER(title) LIKE LOWER(?) OR LOWER(body_md) LIKE LOWER(?) OR LOWER(tags_json) LIKE LOWER(?))",
         params: [`%${query}%`, `%${query}%`, `%${query}%`],
       }
     : null;
@@ -66,7 +66,7 @@ function buildSopFilter(filter?: SopFilter): {
   };
 }
 
-export function createSopStore(db: DatabaseSync): SopStoreMethods {
+export function createSopStore(db: StoreDatabase): SopStoreMethods {
   return {
     createSop(input: CreateSopInput) {
       const category: Sop["category"] = isCategory(input.category) ? input.category : "general";

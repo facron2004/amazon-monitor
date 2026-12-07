@@ -6,8 +6,8 @@
 
 - **名称**：Amazon 关键词竞品价格与排名监控系统
 - **Monorepo**：npm workspaces — `packages/shared`、`apps/api`、`apps/web`、`apps/agent`、`apps/desktop`
-- **技术栈**：Node 22.12+ / Vue 3 + Vite + Pinia / Express 4 / Playwright / node:sqlite / Electron 43
-- **测试**：Vitest 4.x — 五个工作区 301 个文件、1927 个用例（`npm run test:unit` 串行执行）；另 3 个 Playwright 浏览器用例由 `npm run test:browser` 覆盖
+- **技术栈**：Node 22.12+ / Vue 3 + Vite + Pinia / Express 4 / Playwright / PostgreSQL 16+（服务端）+ node:sqlite（Electron 桌面版，已停止维护）/ Electron 43
+- **测试**：Vitest 4.x — 五个工作区 365 个文件、2742 个用例（`npm run test:unit` 串行执行）；另 5 个 Playwright 浏览器文件、43 个用例由 `npm run test:browser` 覆盖（串行，避免多实例 Chromium 争用导致超时）
 - **类型检查**：`npx tsc --noEmit`（api）、`npx vue-tsc --noEmit`（web）
 
 ## 编码标准
@@ -26,6 +26,9 @@
 - **分页**：`clampLimit(limit, max=1000)` + `clampOffset(offset)` — 所有 list 函数必须使用
 - **事务**：使用 `withTransaction(db, work)` — 内部用 SAVEPOINT 实现嵌套安全
 - **嵌套事务限制**：node:sqlite 不支持嵌套 BEGIN/COMMIT，必须用 SAVEPOINT
+- **双引擎 Store**：`StoreDatabase` 抽象（`store/store-database.ts`）同时跑 SQLite 与 PostgreSQL。共享代码里**不允许出现 SQLite 专有语法**（`PRAGMA`、`INSERT OR REPLACE`、`sqlite_master`、`AUTOINCREMENT`、`rowid`、`json_each()`、`GROUP_CONCAT`…）；必须分叉时用 `db.dialect === "postgres"` 或 `usesPostgresSchema(db)`，SQLite 专有的 DDL 初始化函数一律在入口 `if (usesPostgresSchema(db)) return;`
+- **禁止逐行 SQL**：PostgreSQL 走 `postgres-database.ts` 的同步 shim，**每条语句都是一次 worker 往返（实测 INSERT 0.39ms / SELECT 0.22ms）**。写库必须用 `insertRowsInBatches(db, insertSql, items, bindRow, conflict)` 批量写；读路径禁止「循环里 prepare」。SQLite 上几乎免费的这种写法在 PG 上会把一次导入拖成秒级
+- **SQL 闸门**：`npm run verify:db:postgres-sql` 静态扫描全部 SQL 字面量，拦截「PostgreSQL 可达路径上的 SQLite 语法」并列出非 sargable / 逐行往返热点；`npm run verify:db:postgres-schema` 比对 `postgres-schema.sql` 与代码期望的表列（缺列会让桌面库迁移后写入失败）
 - **路由顺序**：固定路径注册在参数路径之前（如 `/collect/run` 在 `/:id` 前）
 - **Worker 队列**：claim/retry/fail 状态机在 `queue-store.ts`
 
@@ -58,7 +61,7 @@ packages/shared  ←  apps/web
 ### 数据流
 
 ```
-Amazon 页面 → Playwright 采集 → Parser 解析 → Pipeline 处理 → Store 写入 SQLite
+Amazon 页面 → Playwright 采集 → Parser 解析 → Pipeline 处理 → Store 写入 PostgreSQL（桌面版为 SQLite）
                                                                               ↓
                                                               API Routes → 前端 Pinia Store
 ```
@@ -120,8 +123,10 @@ npm run test:unit                      # 全量测试（按 workspace 依次运�
 ## 已知限制
 
 - Express 4.x — 不要升级到 5（静态文件兼容性问题）
-- node:sqlite 实验性 API — 需要 `--no-warnings` 抑制警告
-- SQLite OFFSET 需要 LIMIT — 使用 `LIMIT -1 OFFSET n` 处理无 limit 场景
+- node:sqlite 实验性 API — 需要 `--no-warnings` 抑制警告（仅桌面版路径使用）
+- SQLite OFFSET 需要 LIMIT — 使用 `LIMIT -1 OFFSET n` 处理无 limit 场景（PostgreSQL 不接受负 LIMIT）
+- PostgreSQL 同步 shim 的单语句成本约 0.2–0.4 ms（worker 往返），所以「循环里写一行」在 PG 上是 O(N) 次往返；这正是 `verify:db:postgres-sql` 的 round-trip 段要盯的东西
+- PostgreSQL 的 schema 来自静态文件 `store/postgres-schema.sql`，不走 `initSchema`；新增表/列必须同步该文件，否则 `verify:db:postgres-schema` 会拦下
 - Playwright 和 node-cron 仅在 `apps/api/package.json` 声明（已从 root 去重）
 - API 集成测试的超时由 `apps/api/vitest.config.ts` 统一设为 15 秒（vitest 默认 5 秒）：整套并行跑时单个用例常需 5 秒以上，超时的用例还会把 `process.env` 留在脏状态、让同文件后续用例以无关的 401 失败。调低这个值前先单跑对应文件确认耗时。
 

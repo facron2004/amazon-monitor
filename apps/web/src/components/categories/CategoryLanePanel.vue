@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { ExternalLink } from "@lucide/vue";
 import type { LaneEvent } from "../../composables/useCategoryDailyBriefing";
+import { openAmazonProduct } from "../../utils/amazon-product-link";
 
 interface MiniRow {
   label: string;
@@ -43,9 +44,9 @@ function rankDeltaTone(delta: number | null): "up" | "down" | "flat" | "neutral"
   return "flat";
 }
 
-function openAmazon(asin: string | null): void {
-  if (!asin) return;
-  window.open(`https://www.amazon.com/dp/${asin}`, "_blank", "noopener,noreferrer");
+function openAmazon(lane: LaneEvent): void {
+  if (!lane.asin) return;
+  openAmazonProduct({ asin: lane.asin, marketplace: lane.event.marketplace });
 }
 
 function selectCard(eventKey: string): void {
@@ -83,9 +84,9 @@ function selectCard(eventKey: string): void {
           role="button"
           tabindex="0"
           aria-label="在 Amazon 打开"
-          @click.stop="openAmazon(lane.asin)"
-          @keydown.enter.stop="openAmazon(lane.asin)"
-          @keydown.space.prevent.stop="openAmazon(lane.asin)"
+          @click.stop="openAmazon(lane)"
+          @keydown.enter.stop="openAmazon(lane)"
+          @keydown.space.prevent.stop="openAmazon(lane)"
         >
           <ExternalLink :size="13" />
         </span>

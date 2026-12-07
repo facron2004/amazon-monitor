@@ -1,4 +1,4 @@
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { StoreDatabase, StoreValue } from "../store/store-database.js";
 import { isAllowedActionStatusTransition } from "./action-gateway-policy.js";
 import {
   buildWhere,
@@ -34,7 +34,7 @@ type ActionStore = Pick<
   "createActionProposal" | "getActionProposal" | "listActionProposals" | "updateActionProposal"
 >;
 
-export function createActionStore(db: DatabaseSync): ActionStore {
+export function createActionStore(db: StoreDatabase): ActionStore {
   function getRow(id: number, organizationId: number): ActionProposalRow | undefined {
     return db.prepare(
       "SELECT * FROM agent_os_action_proposals WHERE id = ? AND organization_id = ?",
@@ -128,7 +128,7 @@ export function createActionStore(db: DatabaseSync): ActionStore {
       let proposal: ActionProposal | null = null;
       withTransaction(db, () => {
         const sets: string[] = [];
-        const params: SQLInputValue[] = [];
+        const params: StoreValue[] = [];
         if (input.workflowRunId !== undefined) {
           assertOrganizationReference(db, "agent_os_workflow_runs", input.workflowRunId, organizationId, "workflowRunId");
           sets.push("workflow_run_id = ?");

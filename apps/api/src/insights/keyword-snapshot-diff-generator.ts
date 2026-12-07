@@ -6,18 +6,13 @@ import { loadInsightProductLookups, type InsightBuildContext } from "./insight-b
 import { buildInsightEvent, priceRate, rankDelta } from "./insight-event-builder.js";
 import {
   buildSnapshotDiffEvents,
-  findExistingSnapshotDiffEvents,
   snapshotDiffEventKey,
   type SnapshotDiffProduct
 } from "./snapshot-diff-events.js";
 
-/** Detail-page merchandising events (also generated category-side from signals). */
-const MERCHANDISING_EVENT_TYPES = new Set<InsightEventInput["eventType"]>([
-  "BADGE_CHANGED",
-  "RATING_STRUCTURE_SHIFT",
-  "PURCHASE_SURGE",
-  "LISTING_ASSET_UPGRADE"
-]);
+function keywordSnapshotDiffMatchKey(asin: string | null, eventType: InsightEvent["eventType"]): string {
+  return `${asin}|${eventType}`;
+}
 
 export function generateKeywordSnapshotDiffEvents(
   store: Store,
@@ -55,41 +50,40 @@ export function generateKeywordSnapshotDiffEvents(
     ];
   });
   const changedAsins = new Set(inputs.flatMap((input) => input.asin ? [input.asin] : []));
-  const matches = findExistingSnapshotDiffEvents(store, keyword.orgId, date, [...changedAsins]);
+  const eventTypes = [...new Set(inputs.map((input) => input.eventType))];
+  const matches = new Map<string, Pick<InsightEvent, "id" | "categoryId">>();
+  for (const candidate of store.findSnapshotDiffEventCandidates(keyword.orgId, date, [...changedAsins], eventTypes)) {
+    const matchKey = keywordSnapshotDiffMatchKey(candidate.asin, candidate.eventType);
+    if (!matches.has(matchKey)) matches.set(matchKey, candidate);
+  }
   const generated = new Map<string, InsightEvent>();
+  const writtenKeys = new Set<string>();
+  const pending: { key: string; event: InsightEventInput }[] = [];
+
+  function flushPending(): void {
+    if (pending.length === 0) return;
+    const written = store.upsertInsightEvents(pending.map(({ event }) => event));
+    for (const [index, event] of written.entries()) {
+      generated.set(pending[index].key, event);
+    }
+    pending.length = 0;
+  }
 
   for (const input of inputs) {
     if (!input.asin) continue;
-    const key = snapshotDiffEventKey(input);
-    if (!key) {
-      if (!MERCHANDISING_EVENT_TYPES.has(input.eventType)) continue;
-      // Merchandising events reuse the same id across reruns; never shadow a
-      // category-scoped event that already covers this ASIN and date.
-      const existing = store.listInsightEvents({
-        orgId: keyword.orgId,
-        date,
-        asin: input.asin,
-        eventType: input.eventType,
-        limit: 1
-      })[0];
-      if (existing?.categoryId !== null && existing?.categoryId !== undefined) continue;
-      generated.set(input.id, store.upsertInsightEvent({
-        ...input,
-        id: existing?.id ?? input.id,
-        orgId: keyword.orgId
-      }));
-      continue;
+    const matchKey = keywordSnapshotDiffMatchKey(input.asin, input.eventType);
+    let existing = matches.get(matchKey);
+    if (writtenKeys.has(matchKey)) {
+      // A repeated product can change the priority order after its previous write.
+      flushPending();
+      existing = store.findSnapshotDiffEventCandidates(keyword.orgId, date, [input.asin], [input.eventType])[0];
     }
-    // A duplicate input must see a prior write from this run before choosing an existing event.
-    const existing = generated.has(key)
-      ? findExistingSnapshotDiffEvents(store, keyword.orgId, date, [input.asin]).get(key)
-      : matches.get(key);
     if (existing?.categoryId !== null && existing?.categoryId !== undefined) continue;
-    generated.set(key, store.upsertInsightEvent({
-      ...input,
-      id: existing?.id ?? input.id,
-      orgId: keyword.orgId
-    }));
+    pending.push({
+      key: snapshotDiffEventKey(input) ?? input.id,
+      event: { ...input, id: existing?.id ?? input.id, orgId: keyword.orgId }
+    });
+    writtenKeys.add(matchKey);
   }
 
   // Keyword-level ads pressure: paid placements crowding out the organic list is a
@@ -138,12 +132,13 @@ export function generateKeywordSnapshotDiffEvents(
       // A three-day climb is stronger evidence than a single-day jump.
       pressureEvent.eventLevel = "P1";
     }
-    generated.set(
-      pressureEvent.id,
-      store.upsertInsightEvent({ ...pressureEvent, id: existingPressure?.id ?? pressureEvent.id, orgId: keyword.orgId })
-    );
+    pending.push({
+      key: pressureEvent.id,
+      event: { ...pressureEvent, id: existingPressure?.id ?? pressureEvent.id, orgId: keyword.orgId }
+    });
   }
 
+  flushPending();
   return [...generated.values()];
 }
 

@@ -33,7 +33,28 @@ export {
   findReviewText
 };
 
-export function extractBestSellerCards(input: { categoryName: string; categoryUrl: string }): BestSellerProductInput[] {
+interface BestSellerCardInput {
+  categoryName: string;
+  categoryUrl: string;
+}
+
+export interface BestSellerCardCounts {
+  inRange: number;
+  unseen: number;
+}
+
+interface BestSellerCardProbe {
+  topN: number;
+  seenAsins: string[];
+  expectedOnPage: number;
+  previousCounts?: BestSellerCardCounts;
+  stopOnStable: boolean;
+  finalPass: boolean;
+}
+
+export function extractBestSellerCards(input: BestSellerCardInput & { probe: BestSellerCardProbe }): BestSellerCardCounts | BestSellerProductInput[];
+export function extractBestSellerCards(input: BestSellerCardInput): BestSellerProductInput[];
+export function extractBestSellerCards(input: BestSellerCardInput & { probe?: BestSellerCardProbe }): BestSellerCardCounts | BestSellerProductInput[] {
   // Inlined from parser-utils.ts for page.evaluate serialization
   // ── DOM helpers inlined here so Playwright's page.evaluate() serialization includes them ──
   const h = {
@@ -104,22 +125,22 @@ export function extractBestSellerCards(input: { categoryName: string; categoryUr
       ]);
     },
     findPromoText(root: HTMLElement, patterns: RegExp[], selectors: string[]): string | null {
-      const candidates: string[] = [];
-      for (const element of Array.from(root.querySelectorAll<HTMLElement>(selectors.join(", ")))) {
-        candidates.push(
+      let previous = "";
+      for (const element of root.querySelectorAll<HTMLElement>(selectors.join(", "))) {
+        for (const raw of [
           element.getAttribute("aria-label") ?? "",
           element.getAttribute("title") ?? "",
           element.innerText ?? "",
           element.textContent ?? ""
-        );
-      }
-      const compactCandidates = candidates.map((candidate) => candidate.trim()).filter(Boolean);
-      const promoCandidates = compactCandidates.flatMap((candidate, index) =>
-        compactCandidates[index + 1] ? [candidate, `${candidate}\n${compactCandidates[index + 1]}`] : [candidate]
-      );
-      for (const candidate of promoCandidates) {
-        const value = h.promoMatch(candidate, patterns);
-        if (value) return value;
+        ]) {
+          const candidate = raw.trim();
+          if (!candidate) continue;
+          // Adjacent fragments can form a coupon and take priority over the next fragment alone.
+          const combined = previous ? h.promoMatch(`${previous}\n${candidate}`, patterns) : null;
+          const value = combined ?? h.promoMatch(candidate, patterns);
+          if (value) return value;
+          previous = candidate;
+        }
       }
       return null;
     },
@@ -239,28 +260,22 @@ export function extractBestSellerCards(input: { categoryName: string; categoryUr
       return match ? Number(match[1]) : null;
     },
     findReviewText(root: HTMLElement): string {
-      const candidates: string[] = [];
-      const reviewElements = h.uniqueElements(
-        Array.from(
-          root.querySelectorAll<HTMLElement>(
-            'a[href*="customerReviews"], a[href*="product-reviews"], a[href*="#customerReviews"], a[href*="cm_cr"], [aria-label*="rating" i], [aria-label*="review" i], [title*="rating" i], [title*="review" i]'
-          )
-        )
+      const reviewElements = root.querySelectorAll<HTMLElement>(
+        'a[href*="customerReviews"], a[href*="product-reviews"], a[href*="#customerReviews"], a[href*="cm_cr"], [aria-label*="rating" i], [aria-label*="review" i], [title*="rating" i], [title*="review" i]'
       );
 
       for (const element of reviewElements) {
-        const ariaLabel = element.getAttribute("aria-label") ?? "";
-        const title = element.getAttribute("title") ?? "";
-        const text = `${ariaLabel} ${title} ${element.innerText ?? ""} ${element.textContent ?? ""}`;
-        if (!/\b(?:ratings?|reviews?)\b/i.test(text)) {
-          continue;
+        const candidates = [
+          element.getAttribute("aria-label") ?? "",
+          element.getAttribute("title") ?? "",
+          element.innerText ?? "",
+          element.textContent ?? ""
+        ];
+        if (!/\b(?:ratings?|reviews?)\b/i.test(candidates.join(" "))) continue;
+        for (const candidate of candidates) {
+          const value = h.reviewCandidate(candidate);
+          if (value) return value;
         }
-        candidates.push(ariaLabel, title, element.innerText ?? "", element.textContent ?? "");
-      }
-
-      for (const candidate of candidates) {
-        const value = h.reviewCandidate(candidate);
-        if (value) return value;
       }
 
       const lines = root.innerText.split("\n").map((line) => line.trim()).filter(Boolean);
@@ -302,8 +317,9 @@ export function extractBestSellerCards(input: { categoryName: string; categoryUr
     '[data-asin]:not([data-asin=""])'
   ];
   const cards = h.uniqueElements(selectors.flatMap((selector) => Array.from(document.querySelectorAll<HTMLElement>(selector))));
-  const products: BestSellerProductInput[] = [];
+  const rankedCards: Array<{ card: HTMLElement; link: string; asin: string; rank: number }> = [];
   const seen = new Set<string>();
+  const probe = input.probe;
 
   cards.forEach((card, index) => {
     const link = h.firstHref(card, ['a[href*="/dp/"]', 'a[href*="/gp/product/"]', "a.a-link-normal"]);
@@ -315,6 +331,23 @@ export function extractBestSellerCards(input: { categoryName: string; categoryUr
 
     const rankText = h.textOf(card, [".zg-bdg-text", '[class*="zg-bdg-text"]', ".zg-badge-text"]) || h.findRankLine(card);
     const rank = h.parseInteger(rankText) ?? index + 1;
+    if (!probe || rank <= probe.topN) rankedCards.push({ card, link, asin, rank });
+  });
+
+  let selected = rankedCards;
+  if (probe) {
+    const seenAsins = new Set(probe.seenAsins);
+    selected = rankedCards.filter(({ asin }) => !seenAsins.has(asin));
+    const counts = { inRange: rankedCards.length, unseen: selected.length };
+    const settled = counts.inRange === probe.previousCounts?.inRange && counts.unseen === probe.previousCounts.unseen;
+    const reachedTarget = counts.unseen >= probe.expectedOnPage;
+    // A full page with overlapping ranks gets one settled observation before stopping.
+    if (!probe.finalPass && !reachedTarget && !(settled && (counts.inRange >= probe.expectedOnPage || probe.stopOnStable))) {
+      return counts;
+    }
+  }
+
+  return selected.map<BestSellerProductInput>(({ card, link, asin, rank }) => {
     const image = card.querySelector<HTMLImageElement>("img");
     const title =
       h.textOf(card, [
@@ -338,7 +371,7 @@ export function extractBestSellerCards(input: { categoryName: string; categoryUr
     const ratingText = h.textOf(card, ["i.a-icon-star-small span.a-icon-alt", "i.a-icon-star span.a-icon-alt", '[aria-label*="out of 5 stars"]']);
     const reviewText = h.findReviewText(card);
 
-    products.push({
+    return {
       rank,
       asin,
       title,
@@ -355,8 +388,8 @@ export function extractBestSellerCards(input: { categoryName: string; categoryUr
       dealBadge,
       bsrRank: rank,
       bsrCategory: input.categoryName
-    });
-  });
-
-  return products.sort((a, b) => a.rank - b.rank);
+    };
+  }).sort((a, b) => a.rank - b.rank);
 }
+
+export const probeBestSellerCards: (input: BestSellerCardInput & { probe: BestSellerCardProbe }) => BestSellerCardCounts | BestSellerProductInput[] = extractBestSellerCards;

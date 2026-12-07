@@ -1,10 +1,19 @@
 import { timingSafeEqual } from "node:crypto";
 import type { Express, NextFunction, Request, RequestHandler, Response } from "express";
+import { z } from "zod";
 import type { SessionContext, UserRole } from "@amazon-monitor/shared";
 import { login, logout, resolveContext, isRole } from "../services/auth-service.js";
 import type { Store } from "../store.js";
 import { asyncHandler } from "./http-utils.js";
-import { bootstrapRegistrationSchema, createUserSchema, loginSchema, validateBody } from "./validation.js";
+import { bootstrapRegistrationSchema, createUserSchema, loginSchema, validateBody, validateIdParam } from "./validation.js";
+
+const updateUserSchema = createUserSchema
+  .omit({ orgId: true, username: true })
+  .extend({ status: z.enum(["active", "disabled"]) })
+  .partial()
+  .refine((value) => Object.values(value).some((entry) => entry !== undefined), {
+    message: "At least one user field must be provided"
+  });
 
 function getBootstrapAdmin(store: Store) {
   const users = store.listUsers();
@@ -111,6 +120,15 @@ export function registerAuthRoutes(app: Express, store: Store, options: AuthRout
     bootstrapLimiter,
   } = options;
   const setupToken = options.setupToken?.trim() || null;
+
+  app.get("/api/auth/bootstrap-status", (request, response) => {
+    const bootstrapAdmin = getBootstrapAdmin(store);
+    response.json({
+      available: bootstrapAdmin !== null,
+      setupTokenRequired: process.env.NODE_ENV === "production",
+      setupTokenConfigured: setupToken !== null
+    });
+  });
 
   app.post("/api/auth/register-first-user", ...(bootstrapLimiter ? [bootstrapLimiter] : []), asyncHandler(async (request, response) => {
     const data = validateBody(bootstrapRegistrationSchema, request.body);
@@ -231,17 +249,52 @@ export function registerAuthRoutes(app: Express, store: Store, options: AuthRout
     });
     response.status(201).json(user);
   }));
+
+  app.patch("/api/users/:id", requireRole("admin"), asyncHandler(async (request, response) => {
+    const id = validateIdParam(request.params.id);
+    const data = validateBody(updateUserSchema, request.body);
+    const ctx = (request as Request & { sessionContext: SessionContext }).sessionContext;
+    const target = store.getUser(id);
+    if (!target || target.orgId !== ctx.organization.id) {
+      response.status(404).json({ message: "User not found" });
+      return;
+    }
+    const removesAdmin = target.role === "admin"
+      && ((data.role !== undefined && data.role !== "admin") || data.status === "disabled");
+    if (id === ctx.user.id && removesAdmin) {
+      response.status(409).json({ message: "不能停用或降级当前登录的管理员账号" });
+      return;
+    }
+    if (removesAdmin) {
+      const activeAdmins = store.listUsers().filter((user) =>
+        user.orgId === ctx.organization.id && user.role === "admin" && user.status === "active"
+      );
+      if (activeAdmins.length <= 1) {
+        response.status(409).json({ message: "组织至少需要保留一名启用中的管理员" });
+        return;
+      }
+    }
+    const user = store.updateUser(id, data);
+    if (!user) {
+      response.status(404).json({ message: "User not found" });
+      return;
+    }
+    response.json(user);
+  }));
 }
 
 function canBootstrap(request: Request, expectedToken: string | null): boolean {
-  if (!isLoopbackRequest(request)) return false;
-  if (!expectedToken) return process.env.NODE_ENV !== "production";
-  const provided = extractCookie(request, SETUP_COOKIE)
-    ?? request.header("x-amazon-monitor-setup-token")
-    ?? "";
-  const expected = Buffer.from(expectedToken);
-  const actual = Buffer.from(provided);
-  return expected.length === actual.length && timingSafeEqual(expected, actual);
+  // A valid one-time token is strong enough to authorize a non-loopback
+  // Docker/reverse-proxy request; without one, keep loopback development-only.
+  if (expectedToken) {
+    const provided = extractCookie(request, SETUP_COOKIE)
+      ?? request.header("x-amazon-monitor-setup-token")
+      ?? "";
+    const expected = Buffer.from(expectedToken);
+    const actual = Buffer.from(provided);
+    return expected.length === actual.length && timingSafeEqual(expected, actual);
+  }
+  return isLoopbackRequest(request) && process.env.NODE_ENV !== "production";
 }
 
 function isLoopbackRequest(request: Request): boolean {

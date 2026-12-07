@@ -45,9 +45,9 @@ export function resolveContext(store: Store, token: string): SessionContext | nu
   const session = store.findSessionByToken(token);
   if (!session) return null;
   const user = store.getUser(session.userId);
-  if (!user) return null;
+  if (!user || user.status !== "active") return null;
   const org = store.getOrganization(user.orgId);
-  if (!org) return null;
+  if (!org || org.status !== "active") return null;
   return { user, organization: org, expiresAt: session.expiresAt };
 }
 

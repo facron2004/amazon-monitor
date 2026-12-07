@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, watch } from "vue";
-import { Database, LogOut, X } from "@lucide/vue";
+import { computed, defineAsyncComponent, nextTick, onUnmounted, ref, watch } from "vue";
+import { Database, LogOut, Users, X } from "@lucide/vue";
 import type { TabKey } from "../constants/tabs";
-import { tabs } from "../constants/tabs";
 import { APP_VERSION, VERSION_RELEASE_DATE } from "../constants/version";
 import { useWriteAccess } from "../composables/useWriteAccess";
+import { useVisibleTabs } from "../composables/useVisibleTabs";
 import { useSessionStore } from "../stores/session";
+// Loaded on demand: a static import would pull Element Plus into the entry chunk.
+const MemberManagementDialog = defineAsyncComponent(() => import("./MemberManagementDialog.vue"));
 
-const { canWrite: canViewProfit } = useWriteAccess("view_profit");
-const { canWrite: canViewAds } = useWriteAccess("view_ads");
+const { canWrite: canManageUsers } = useWriteAccess("manage_users");
+const { visibleTabs } = useVisibleTabs();
+const memberManagementOpen = ref(false);
 
 const sessionStore = useSessionStore();
 const session = computed(() => sessionStore.user);
@@ -106,7 +109,7 @@ watch(() => props.isOpen, async (open) => {
 });
 
 const monitorTabs = computed(() =>
-  tabs.filter((tab) =>
+  visibleTabs.value.filter((tab) =>
     [
       "overview",
       "categories",
@@ -119,16 +122,14 @@ const monitorTabs = computed(() =>
       "ads",
       "review-voc"
     ].includes(tab.key)
-      && (tab.key !== "profit" || canViewProfit.value)
-      && (tab.key !== "ads" || canViewAds.value)
   )
 );
 
 const followUpTabs = computed(() =>
-  tabs.filter((tab) => ["action-center", "agent-os", "ai-agents", "tasks", "promotions", "sops"].includes(tab.key))
+  visibleTabs.value.filter((tab) => ["action-center", "agent-os", "ai-agents", "tasks", "promotions", "sops"].includes(tab.key))
 );
 
-const systemTabs = computed(() => tabs.filter((tab) => ["rules", "data-sources", "alerts", "notifications", "reports", "logs"].includes(tab.key)));
+const systemTabs = computed(() => visibleTabs.value.filter((tab) => ["rules", "data-sources", "alerts", "notifications", "reports", "logs"].includes(tab.key)));
 
 </script>
 
@@ -202,6 +203,16 @@ const systemTabs = computed(() => tabs.filter((tab) => ["rules", "data-sources",
         <span>{{ accountLabel.role }}</span>
       </div>
       <button
+        v-if="canManageUsers"
+        class="icon-button"
+        type="button"
+        aria-label="成员与权限"
+        title="成员与权限"
+        @click="memberManagementOpen = true"
+      >
+        <Users :size="16" />
+      </button>
+      <button
         class="icon-button sidebar-account__logout"
         type="button"
         aria-label="退出登录"
@@ -217,5 +228,6 @@ const systemTabs = computed(() => tabs.filter((tab) => ["rules", "data-sources",
       <span class="sidebar-version-tag">v{{ APP_VERSION }}</span>
       <span class="sidebar-version-date">发布于 {{ VERSION_RELEASE_DATE }}</span>
     </a>
+    <MemberManagementDialog v-model:visible="memberManagementOpen" />
   </aside>
 </template>

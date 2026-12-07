@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStore, initSchema } from "../store.js";
 import type { Store } from "../store/types.js";
 import { promoteInventoryFixture, promoteSalesTrafficFixture } from "./sp-api-fixture-sync.js";
@@ -65,6 +65,24 @@ describe("SP-API fixture promotion", () => {
     ]);
   });
 
+  it("finds ambiguous sales mappings without loading per-product metrics", () => {
+    const context = createContext("sp_api_sales_traffic_daily_sync", "sales_traffic");
+    const candidates = ["FIRST", "SECOND"].map((sku) => store.createProduct({
+      orgId: 1, storeId: context.commerceStoreId, marketplace: "US", sku, asin: "B0FIXTURE01", title: sku
+    }));
+    const listProducts = vi.spyOn(store, "listProducts");
+
+    const result = promoteSalesTrafficFixture(store, {
+      ...context, marketplace: "US", document: readFixture("sp-api-sales-traffic.single-day.json"), documentId: "sales-ambiguous"
+    });
+
+    expect(listProducts).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ importedRows: 1, unmappedRows: 1 });
+    expect(store.listDataSourceMappingIssues({ orgId: 1, dataSourceId: context.dataSourceId })).toEqual([
+      expect.objectContaining({ issueType: "ambiguous_asin", candidateProductIds: candidates.map((product) => product.id) })
+    ]);
+  });
+
   it("promotes inventory raw evidence while flagging an unknown seller SKU", () => {
     const context = createContext("sp_api_fba_inventory_incremental_sync", "fba_inventory");
 
@@ -82,6 +100,48 @@ describe("SP-API fixture promotion", () => {
     expect(store.listDataSourceMappingIssues({ orgId: 1, dataSourceId: context.dataSourceId })).toEqual([
       expect.objectContaining({ issueType: "unknown_sku", sellerSku: "FIXTURE-SKU-1" })
     ]);
+  });
+
+  it("keeps cross-store and ASIN diagnostics distinct and preserves resolved issues on replay", () => {
+    const context = createContext("sp_api_fba_inventory_incremental_sync", "fba_inventory");
+    const otherStore = store.createCommerceStore({ orgId: 1, name: "Other store", marketplace: "amazon.com", sellerId: "OTHER" });
+    const otherOrg = store.createOrganization({ name: "Other inventory organization" });
+    const crossStore = store.createProduct({ orgId: 1, storeId: otherStore.id, marketplace: "US", sku: "CROSS", asin: "B0CROSS001", title: "Other store" });
+    const conflict = store.createProduct({ orgId: 1, storeId: context.commerceStoreId, marketplace: "US", sku: "CONFLICT", asin: "B0OWN00001", title: "Conflict" });
+    store.createProduct({ orgId: otherOrg.id, marketplace: "US", sku: "MISSING", asin: "B0OWN00002", title: "Other organization" });
+    const getBySku = vi.spyOn(store, "getProductBySku");
+    const input = {
+      ...context, marketplace: "US", documentId: "inventory-diagnostics",
+      document: { inventorySummaries: [
+        { sellerSku: "CROSS", asin: "B0CROSS001" }, { sellerSku: "CONFLICT", asin: "B0DIFF0001" },
+        { sellerSku: "MISSING", asin: "B0OWN00002" }, { sellerSku: " CROSS ", asin: "B0CROSS001" }
+      ] }
+    };
+
+    expect(promoteInventoryFixture(store, input)).toMatchObject({ importedRows: 4, unmappedRows: 4 });
+    expect(getBySku).not.toHaveBeenCalled();
+    const listIssues = () => store.listDataSourceMappingIssues({ orgId: 1, dataSourceId: context.dataSourceId });
+    expect(listIssues()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ sellerSku: "CROSS", issueType: "unknown_sku", candidateProductIds: [crossStore.id], occurrenceCount: 2 }),
+      expect.objectContaining({ sellerSku: "CONFLICT", issueType: "asin_conflict", candidateProductIds: [conflict.id] }),
+      expect.objectContaining({ sellerSku: "MISSING", issueType: "unknown_sku", candidateProductIds: [] })
+    ]));
+    const issue = listIssues().find((item) => item.sellerSku === "CROSS")!;
+    store.updateDataSourceMappingIssue(issue.id, 1, context.dataSourceId, { status: "resolved", resolutionNote: "Reviewed" });
+    promoteInventoryFixture(store, input);
+    expect(listIssues().find((item) => item.id === issue.id)).toMatchObject({ status: "resolved", resolutionNote: "Reviewed", occurrenceCount: 4 });
+  });
+
+  it("rolls back mapping diagnostics if the lease is lost after a batch is written", () => {
+    const context = createContext("sp_api_fba_inventory_incremental_sync", "fba_inventory");
+    const count = db.prepare("SELECT COUNT(*) AS count FROM data_source_mapping_issues");
+    expect(() => promoteInventoryFixture(store, {
+      ...context, marketplace: "US", documentId: "inventory-abort",
+      document: { inventorySummaries: Array.from({ length: 25 }, (_, index) => ({ sellerSku: `UNKNOWN-${index}` })) },
+      ensureActive: () => { if (Number(count.get()?.count) > 0) throw new DOMException("lost lease", "AbortError"); }
+    })).toThrow("lost lease");
+    expect(count.get()).toEqual({ count: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS count FROM sp_api_inventory_latest").get()).toEqual({ count: 0 });
   });
 });
 

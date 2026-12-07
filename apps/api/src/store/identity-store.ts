@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import { hashPassword, PASSWORD_ALGO, verifyPassword } from "./password.js";
-import { nowIso } from "./sql-utils.js";
+import { nowIso, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
 import {
   insertOrganization,
@@ -21,6 +21,7 @@ type IdentityStoreMethods = Pick<
   | "getOrganization"
   | "createUser"
   | "replaceBootstrapAdmin"
+  | "updateUser"
   | "listUsers"
   | "getUser"
   | "getUserByUsername"
@@ -43,7 +44,7 @@ function generateOpaqueToken(): { token: string; id: string; tokenHash: string }
   return { id, token, tokenHash: hashToken(token) };
 }
 
-export function createIdentityStore(db: DatabaseSync): IdentityStoreMethods {
+export function createIdentityStore(db: StoreDatabase): IdentityStoreMethods {
   return {
     createOrganization(input) {
       const row = insertOrganization(db, { name: input.name, plan: input.plan });
@@ -98,6 +99,39 @@ export function createIdentityStore(db: DatabaseSync): IdentityStoreMethods {
       if (!row) {
         throw new Error(`Bootstrap admin not found: ${input.userId}`);
       }
+      return mapUser(row);
+    },
+
+    updateUser(id, input) {
+      const existing = db.prepare("SELECT * FROM users WHERE id = ?").get(id) as unknown as UserRow | undefined;
+      if (!existing) return null;
+      const password = input.password === undefined
+        ? { hash: existing.password_hash, algo: existing.password_algo }
+        : { hash: hashPassword(input.password).hash, algo: PASSWORD_ALGO };
+      const now = nowIso();
+      const nextStatus = input.status ?? existing.status;
+      withTransaction(db, () => {
+        db.prepare(
+          `UPDATE users
+           SET role = ?, display_name = ?, email = ?, status = ?,
+               password_hash = ?, password_algo = ?, updated_at = ?
+           WHERE id = ?`
+        ).run(
+          input.role ?? existing.role,
+          input.displayName === undefined ? existing.display_name : input.displayName,
+          input.email === undefined ? existing.email : input.email,
+          nextStatus,
+          password.hash,
+          password.algo,
+          now,
+          id
+        );
+        // Disabled accounts and password resets must not leave existing sessions usable.
+        if (nextStatus === "disabled" || input.password !== undefined) {
+          db.prepare("UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL").run(now, id);
+        }
+      });
+      const row = db.prepare("SELECT * FROM users WHERE id = ?").get(id) as unknown as UserRow;
       return mapUser(row);
     },
 

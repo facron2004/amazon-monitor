@@ -25,6 +25,10 @@ export function useDashboardData(date: Ref<string>) {
     return alertStore.loadAlerts(date.value);
   }
 
+  function loadAlertsPage() {
+    return alertStore.loadAlertsPage(date.value);
+  }
+
   function loadSummary() {
     return dashboardStore.loadSummary(date.value);
   }
@@ -41,6 +45,7 @@ export function useDashboardData(date: Ref<string>) {
     loadOverview,
     loadSummary,
     loadAlerts,
+    loadAlertsPage,
     updateAlert
   };
 }

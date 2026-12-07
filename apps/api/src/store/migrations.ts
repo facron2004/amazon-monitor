@@ -61,8 +61,7 @@ export { migrateSnapshotProvenance } from "./snapshot-provenance-migrations.js";
 export {
   backfillBsrRankHistory,
   listBsrRankHistoryRows,
-  listUsableBsrRankHistoryRows,
-  batchListUsableBsrRankHistoryByDates
+  listUsableBsrRankHistoryRows
 } from "./bsr-history-migrations.js";
 export {
   backfillBsrSnapshotQuality,

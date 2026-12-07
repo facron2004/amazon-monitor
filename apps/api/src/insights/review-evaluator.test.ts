@@ -16,6 +16,35 @@ class ControlledBestSellerCollector implements AmazonBestSellerCollector {
 }
 
 describe("evaluateDueInsightEventReviews", () => {
+  it("releases claims and rolls back all review writes when a later note batch fails", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      initSchema(db);
+      const store = createStore(db);
+      const date = "2026-06-22";
+      const events = store.upsertInsightEvents(Array.from({ length: 22 }, (_, index) => ({
+        ...sampleRouteLikeEvent(), id: `review-${String(index).padStart(2, "0")}`, categoryId: null
+      })));
+      db.exec(`CREATE TRIGGER reject_review_batch BEFORE INSERT ON insight_event_notes
+        WHEN NEW.event_id = 'review-21' BEGIN SELECT RAISE(ABORT, 'review batch rejected'); END`);
+      const prepare = vi.spyOn(db, "prepare");
+      expect(() => evaluateDueInsightEventReviews(store, date)).toThrow("review batch rejected");
+      expect(store.listReviewDueEvents(date)).toEqual(events);
+      expect(store.listInsightEventNotes(events[0].id)).toEqual([]);
+      expect(db.prepare("SELECT COUNT(*) AS count FROM insight_review_claims").get()?.count).toBe(0);
+      const notes = prepare.mock.calls.filter(([sql]) => sql.includes("INSERT INTO insight_event_notes"));
+      expect(notes.some(([sql]) => (sql.match(/\?/g)?.length ?? 0) > 5)).toBe(true);
+
+      db.exec("DROP TRIGGER reject_review_batch");
+      const reviewed = evaluateDueInsightEventReviews(store, date);
+      expect(reviewed.map((event) => event.id)).toEqual(events.map((event) => event.id));
+      expect(reviewed.every((event) => event.reviewResult === "UNCLEAR")).toBe(true);
+      expect(store.listInsightEventNotes(events[0].id)).toHaveLength(1);
+    } finally {
+      db.close();
+    }
+  });
+
   it("reuses category evidence within a batch and separates scopes", () => {
     const db = new DatabaseSync(":memory:");
     try {
@@ -119,7 +148,15 @@ describe("evaluateDueInsightEventReviews", () => {
     const dueTypes = store.listReviewDueEvents("2026-06-22").map((event) => event.eventType);
     expect(dueTypes).toEqual(expect.arrayContaining(["PRICE_DROP", "NEW_TOP20_ENTRY", "NEW_PRODUCT_BREAKOUT"]));
 
+    const readCollectionSnapshots = vi.spyOn(store, "getCategoryCollectionSnapshots");
+    const readPreviousSnapshots = vi.spyOn(store, "getPreviousCategorySnapshots");
+    const listSnapshots = vi.spyOn(store, "listCategorySnapshots");
+    const readBrands = vi.spyOn(store, "listBrandMatrix");
     await runCategoryCollectionForMonitor(store, category.id, "2026-06-22", { collector });
+    expect(readCollectionSnapshots).toHaveBeenCalledExactlyOnceWith(category.id, "2026-06-22", category.orgId);
+    expect(readPreviousSnapshots).toHaveBeenCalledExactlyOnceWith(category.id, "2026-06-22", category.orgId);
+    expect(listSnapshots).not.toHaveBeenCalled();
+    expect(readBrands).toHaveBeenCalledExactlyOnceWith({ categoryId: category.id, orgId: category.orgId, date: "2026-06-22" });
 
     const priceDrop = store.listInsightEvents({ date: "2026-06-19", asin: "B0PRICE001", eventType: "PRICE_DROP" })[0];
     const newEntry = store.listInsightEvents({ date: "2026-06-19", asin: "B0NEW00001", eventType: "NEW_TOP20_ENTRY" })[0];

@@ -101,6 +101,54 @@ describe("competitor review VOC collection", () => {
     }
   });
 
+  it("replaces a day's review samples atomically across batches and preserves other scopes", () => {
+    const { db, store } = setup();
+    try {
+      const scope = { orgId: 1, marketplace: "amazon.com", asin: "B0COMP0001", snapshotDate: "2026-12-01" };
+      const oldSample = { ...review({ title: "Existing review" }), reviewDate: "2026-11-28" };
+      const otherScope = { ...scope, marketplace: "amazon.ca" };
+      const original = store.replaceCompetitorReviewSamples({ ...scope, samples: [oldSample] });
+      store.replaceCompetitorReviewSamples({ ...otherScope, samples: [oldSample] });
+      const samples = Array.from({ length: 25 }, (_, index) => ({
+        ...oldSample, title: `Replacement ${index}`, externalReviewId: `sample-${index}`
+      }));
+      db.exec(`CREATE TRIGGER reject_competitor_sample BEFORE INSERT ON amazon_competitor_review_sample
+        WHEN NEW.external_review_id = 'sample-24' BEGIN SELECT RAISE(ABORT, 'rejected sample'); END`);
+
+      expect(() => store.replaceCompetitorReviewSamples({ ...scope, samples })).toThrow("rejected sample");
+      const filter = { orgId: scope.orgId, asin: scope.asin, date: scope.snapshotDate };
+      expect(store.listCompetitorReviewSamples({ ...filter, marketplace: scope.marketplace })).toEqual(original);
+
+      db.exec("DROP TRIGGER reject_competitor_sample");
+      store.replaceCompetitorReviewSamples({ ...scope, samples });
+      expect(store.listCompetitorReviewSamples({ ...filter, marketplace: scope.marketplace }).map(({ title }) => title))
+        .toEqual(samples.map(({ title }) => title).reverse());
+      expect(store.listCompetitorReviewSamples({ ...filter, marketplace: otherScope.marketplace }))
+        .toEqual([expect.objectContaining({ title: oldSample.title })]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("merges review sync patches with the current state and clears an omitted cooldown", () => {
+    const { db, store } = setup();
+    try {
+      const key = { orgId: 1, marketplace: "amazon.com", asin: "B0COMP0001" };
+      const lastSuccessAt = "2026-12-01T00:00:00.000Z";
+      const lastAttemptAt = "2026-12-01T00:30:00.000Z";
+      const blockedUntil = "2026-12-01T01:00:00.000Z";
+      expect(store.upsertCompetitorReviewSyncState({ ...key, lastSuccessAt }))
+        .toMatchObject({ reviewCount: 0, syncStatus: "success", syncError: null });
+      store.upsertCompetitorReviewSyncState({ ...key, reviewCount: 10, syncStatus: "failed", syncError: "blocked", blockedUntil });
+      expect(store.upsertCompetitorReviewSyncState({ ...key, lastAttemptAt, lastSuccessAt: null, syncError: null }))
+        .toMatchObject({ lastAttemptAt, lastSuccessAt, reviewCount: 10, syncStatus: "failed", syncError: "blocked", blockedUntil: null });
+      expect(store.upsertCompetitorReviewSyncState({ ...key, reviewCount: 0, syncStatus: "success", syncError: "" }))
+        .toMatchObject({ lastAttemptAt, lastSuccessAt, reviewCount: 0, syncStatus: "success", syncError: "", blockedUntil: null });
+    } finally {
+      db.close();
+    }
+  });
+
   it("applies a cooldown instead of retrying when Amazon blocks the review page", async () => {
     resetReviewCollectionCircuitBreaker();
     const { db, store } = setup();

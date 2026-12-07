@@ -1,4 +1,4 @@
-import type { InsightEvent, Task, TaskStatus, TaskType } from "@amazon-monitor/shared";
+import type { InsightEvent, Task, TaskMetricEntry, TaskStatus, TaskType } from "@amazon-monitor/shared";
 import type { Store } from "../store.js";
 
 const EVENT_TYPE_TO_TASK_TYPE: Record<string, TaskType> = {
@@ -59,26 +59,58 @@ export function createTaskFromEvent(
 ): Task {
   const taskType = inferTaskTypeFromEventType(event.eventType);
   const priority = priorityFromEventLevel(event.eventLevel);
-  const task = store.createTask({
-    orgId: input.orgId,
-    sourceType: "insight_event",
-    sourceId: event.id,
-    title: event.eventTitle,
-    description: event.eventSummary,
-    taskType,
-    priority,
-    assigneeId: input.assigneeId ?? null,
-    dueDate: input.dueDate ?? null,
-    relatedAsin: event.asin ?? null,
-    relatedKeyword: null,
-    relatedBrand: event.brand ?? null,
-    relatedCategoryId: event.categoryId ?? null,
-    aiRecommendation: event.suggestedAction ?? null,
-    createdBy: input.createdBy ?? null
+  const baseline = eventBaselineMetrics(event);
+  let task: Task | null = null;
+  store.runInTransaction(() => {
+    const created = store.createTask({
+      orgId: input.orgId,
+      sourceType: "insight_event",
+      sourceId: event.id,
+      title: event.eventTitle,
+      description: event.eventSummary,
+      taskType,
+      priority,
+      assigneeId: input.assigneeId ?? null,
+      // The event's review window becomes the task's initial follow-up deadline
+      // unless the operator deliberately supplied a different one.
+      dueDate: input.dueDate ?? event.reviewDueDate ?? null,
+      relatedAsin: event.asin ?? null,
+      relatedKeyword: event.evidence.keyword ?? null,
+      relatedBrand: event.brand ?? null,
+      relatedCategoryId: event.categoryId ?? null,
+      aiRecommendation: event.suggestedAction ?? null,
+      createdBy: input.createdBy ?? null
+    });
+    task = created;
+    if (baseline.length > 0) {
+      task = store.updateTask(created.id, { resultBeforeJson: JSON.stringify(baseline) });
+    }
+    store.linkEventToTask(event.id, created.id);
+    store.updateInsightEventStatus(event.id, "CONVERTED_TO_TASK", undefined, event.orgId);
   });
-  store.linkEventToTask(event.id, task.id);
-  store.updateInsightEventStatus(event.id, "CONVERTED_TO_TASK", undefined, event.orgId);
+  if (!task) throw new Error("Task creation did not return a task");
   return task;
+}
+
+/** Snapshot known at the moment the event becomes a task; never invent absent metrics. */
+export function eventBaselineMetrics(event: InsightEvent): TaskMetricEntry[] {
+  const evidence = event.evidence;
+  const candidates: Array<[string, string | number | null | undefined, string | null]> = [
+    ["当前排名", evidence.currentRank, "名"],
+    ["当前价格", evidence.priceAfter, evidence.marketplace],
+    ["评论数", evidence.reviewCountAfter, "条"],
+    ["评分", evidence.ratingAfter, "星"],
+    ["Listing 健康分", evidence.listingHealthScore, "分"],
+    ["可用库存", evidence.inventoryAvailable, "件"],
+    ["库存可售天数", evidence.inventoryDays, "天"],
+    ["日均销量", evidence.dailySalesVelocity, "件/天"],
+    ["ACOS", evidence.acos, null]
+  ];
+  return candidates.flatMap(([label, value, unit]) =>
+    value === null || value === undefined || (typeof value === "number" && !Number.isFinite(value))
+      ? []
+      : [{ label, value: String(value), ...(unit ? { unit } : {}) }]
+  );
 }
 
 export function canTransition(from: TaskStatus, to: TaskStatus): boolean {

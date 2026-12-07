@@ -1,9 +1,40 @@
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { StoreDatabase, StoreValue } from "./store-database.js";
 import { describeRankCoverageGaps } from "@amazon-monitor/shared";
 import type { BsrSnapshotQuality, BsrSourceType } from "@amazon-monitor/shared";
-import { withTransaction } from "./sql-utils.js";
+import { runDerivedStoreMaintenance, storeTablesFingerprint } from "./migration-utils.js";
+import { insertRowsInBatches, withTransaction } from "./sql-utils.js";
 
-export function backfillBsrSnapshotQuality(db: DatabaseSync): void {
+type BsrSnapshotQualityInput = Omit<BsrSnapshotQuality, "id" | "createdAt">;
+
+const bsrSnapshotQualityInsertSql = `INSERT INTO amazon_bsr_snapshot_quality
+   (snapshot_date, source_type, source_id, source_name, marketplace, category, expected_count,
+    actual_count, unique_asin_count, unique_rank_count, min_rank, max_rank, quality_status, issue)`;
+
+/**
+ * 质量表是「每个 BSR 历史 scope 一行」的派生数据：输入是历史 scope
+ * （以及决定期望条数的类目监控 crawl_top_n），输出是质量表行数。
+ */
+const bsrSnapshotQualityInputTables = ["amazon_bsr_rank_history", "amazon_bestseller_category_monitor"] as const;
+const bsrSnapshotQualityMaintenanceKey = "derived_bsr_snapshot_quality_v1";
+
+export function backfillBsrSnapshotQuality(db: StoreDatabase): void {
+  runDerivedStoreMaintenance(
+    db,
+    bsrSnapshotQualityMaintenanceKey,
+    () => storeTablesFingerprint(db, bsrSnapshotQualityInputTables),
+    () => backfillMissingBsrSnapshotQuality(db),
+    () => readBsrSnapshotQualityRowCount(db)
+  );
+}
+
+function readBsrSnapshotQualityRowCount(db: StoreDatabase): number {
+  const row = db.prepare("SELECT COUNT(*) AS row_count FROM amazon_bsr_snapshot_quality").get() as
+    | { row_count: number | bigint }
+    | undefined;
+  return Number(row?.row_count ?? 0);
+}
+
+function backfillMissingBsrSnapshotQuality(db: StoreDatabase): void {
   const scopes = db
     .prepare(
       `SELECT DISTINCT h.snapshot_date, h.source_type, h.source_id
@@ -29,7 +60,7 @@ export function backfillBsrSnapshotQuality(db: DatabaseSync): void {
   });
 }
 
-export function refreshBsrSnapshotQuality(db: DatabaseSync): void {
+export function refreshBsrSnapshotQuality(db: StoreDatabase): void {
   const scopes = db
     .prepare(
       `SELECT DISTINCT snapshot_date, source_type, source_id
@@ -45,9 +76,9 @@ export function refreshBsrSnapshotQuality(db: DatabaseSync): void {
   });
 }
 
-export function upsertBsrSnapshotQualityForScope(db: DatabaseSync, sourceType: BsrSourceType, sourceId: number | null, date: string): void {
+export function upsertBsrSnapshotQualityForScope(db: StoreDatabase, sourceType: BsrSourceType, sourceId: number | null, date: string): void {
   const sourceClause = sourceId === null ? "source_id IS NULL" : "source_id = ?";
-  const params: SQLInputValue[] = sourceId === null ? [date, sourceType] : [date, sourceType, sourceId];
+  const params: StoreValue[] = sourceId === null ? [date, sourceType] : [date, sourceType, sourceId];
   const rows = db
     .prepare(
       `SELECT
@@ -62,7 +93,7 @@ export function upsertBsrSnapshotQualityForScope(db: DatabaseSync, sourceType: B
         COUNT(DISTINCT rank_no) AS unique_rank_count,
         MIN(rank_no) AS min_rank,
         MAX(rank_no) AS max_rank,
-        GROUP_CONCAT(rank_no) AS ranks_csv
+        ${db.dialect === "postgres" ? "string_agg(CAST(rank_no AS text), ',')" : "GROUP_CONCAT(rank_no)"} AS ranks_csv
        FROM amazon_bsr_rank_history
        WHERE snapshot_date = ? AND source_type = ? AND ${sourceClause}
        GROUP BY snapshot_date, source_type, source_id, source_name, marketplace, category`
@@ -82,12 +113,10 @@ export function upsertBsrSnapshotQualityForScope(db: DatabaseSync, sourceType: B
     ranks_csv: string | null;
   }>;
 
-  const stmt = db.prepare(
-    bsrSnapshotQualityUpsertSql()
-  );
+  if (rows.length === 0) return;
 
-  for (const row of rows) {
-    const expectedCount = expectedBsrCount(db, row.source_type, row.source_id);
+  const expectedCount = expectedBsrCount(db, sourceType, sourceId);
+  const items = rows.map((row): BsrSnapshotQualityInput => {
     const quality = bsrQualityFromCounts(
       row.actual_count,
       row.unique_asin_count,
@@ -97,7 +126,7 @@ export function upsertBsrSnapshotQualityForScope(db: DatabaseSync, sourceType: B
       expectedCount,
       parseRankCsv(row.ranks_csv)
     );
-    runBsrSnapshotQualityUpsert(stmt, {
+    return {
       snapshotDate: row.snapshot_date,
       sourceType: row.source_type,
       sourceId: row.source_id,
@@ -112,24 +141,30 @@ export function upsertBsrSnapshotQualityForScope(db: DatabaseSync, sourceType: B
       maxRank: row.max_rank,
       qualityStatus: quality.status,
       issue: quality.issue
-    });
-  }
+    };
+  });
+  insertRowsInBatches(db, bsrSnapshotQualityInsertSql, items, bsrSnapshotQualityValues, {
+    sql: bsrSnapshotQualityConflictSql(),
+    // Aggregates with different source names or marketplaces can share a quality key.
+    key: (item) => item.sourceId === null ? null : item.category
+  });
 }
 
 export function upsertBsrSnapshotQuality(
-  db: DatabaseSync,
-  input: Omit<BsrSnapshotQuality, "id" | "createdAt">,
+  db: StoreDatabase,
+  input: BsrSnapshotQualityInput,
   options: { preserveExistingOk?: boolean } = {}
 ): void {
   runBsrSnapshotQualityUpsert(db.prepare(bsrSnapshotQualityUpsertSql(options.preserveExistingOk)), input);
 }
 
 export function bsrSnapshotQualityUpsertSql(preserveExistingOk = false): string {
-  return `INSERT INTO amazon_bsr_snapshot_quality
-   (snapshot_date, source_type, source_id, source_name, marketplace, category, expected_count,
-    actual_count, unique_asin_count, unique_rank_count, min_rank, max_rank, quality_status, issue)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-   ON CONFLICT(snapshot_date, source_type, source_id, category) DO UPDATE SET
+  return `${bsrSnapshotQualityInsertSql}
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ${bsrSnapshotQualityConflictSql(preserveExistingOk)}`;
+}
+
+function bsrSnapshotQualityConflictSql(preserveExistingOk = false): string {
+  return `ON CONFLICT(snapshot_date, source_type, source_id, category) DO UPDATE SET
     source_name = excluded.source_name,
     marketplace = excluded.marketplace,
     expected_count = excluded.expected_count,
@@ -142,8 +177,12 @@ export function bsrSnapshotQualityUpsertSql(preserveExistingOk = false): string 
     issue = excluded.issue${preserveExistingOk ? " WHERE amazon_bsr_snapshot_quality.quality_status <> 'ok' OR excluded.quality_status = 'ok'" : ""}`;
 }
 
-export function runBsrSnapshotQualityUpsert(stmt: ReturnType<DatabaseSync["prepare"]>, input: Omit<BsrSnapshotQuality, "id" | "createdAt">): void {
-  stmt.run(
+export function runBsrSnapshotQualityUpsert(stmt: ReturnType<StoreDatabase["prepare"]>, input: BsrSnapshotQualityInput): void {
+  stmt.run(...bsrSnapshotQualityValues(input));
+}
+
+function bsrSnapshotQualityValues(input: BsrSnapshotQualityInput): StoreValue[] {
+  return [
     input.snapshotDate,
     input.sourceType,
     input.sourceId,
@@ -158,10 +197,10 @@ export function runBsrSnapshotQualityUpsert(stmt: ReturnType<DatabaseSync["prepa
     input.maxRank,
     input.qualityStatus,
     input.issue
-  );
+  ];
 }
 
-export function expectedBsrCount(db: DatabaseSync, sourceType: BsrSourceType, sourceId: number | null): number | null {
+export function expectedBsrCount(db: StoreDatabase, sourceType: BsrSourceType, sourceId: number | null): number | null {
   if (sourceType !== "category_bestseller" || sourceId === null) {
     return null;
   }

@@ -15,6 +15,7 @@ import type { CategoryDetail } from "../api-types";
 import type { ActivityEventFilter } from "../types/category-activity";
 import type { CategoryMonitorForm } from "../types/category-monitor";
 import { loadCategoryDetailBundle, resolveCategoryDataDate } from "./category-data";
+import { createResponseSequence } from "../utils/latest-response";
 import {
   getActivityEventOptions,
   getBadBsrQuality,
@@ -31,6 +32,23 @@ export type CategoryRankWindow = "all" | "top20" | "top50" | "top100";
 export type DealCouponChoice = DealCouponFilter;
 
 export const DEFAULT_BSR_PAGE_SIZE = 20;
+
+/**
+ * The compare-date selector re-issues the diff request on every change, so two
+ * requests overlap whenever the operator clicks through periods. Only the newest
+ * one may write `categoryDiff` / `categoryDiffError` / `categoryDiffLoading` —
+ * the failure path used to be unguarded, so a stale request that errored nulled
+ * a diff a newer request had already rendered successfully.
+ */
+const categoryDiffSequence = createResponseSequence();
+/**
+ * The categories tab reloads on every date change and on every category pick,
+ * and each load is a chain of 2 + 7 requests. Without a guard the slowest chain
+ * won, so switching dates rendered the previous date's BSR board (and left
+ * `categoryDataDate` pointing at the old day, which the report panel then used).
+ */
+const categoryListSequence = createResponseSequence();
+const categoryDetailSequence = createResponseSequence();
 
 export const useCategoryStore = defineStore("category", {
   state: () => ({
@@ -107,7 +125,9 @@ export const useCategoryStore = defineStore("category", {
   },
   actions: {
     async loadCategories(date: string) {
+      const token = categoryListSequence.begin();
       const categoryData = await categoryApi.categories();
+      if (!categoryListSequence.isCurrent(token)) return;
       this.categories = categoryData;
       if (!this.selectedCategoryId && categoryData[0]) {
         this.selectedCategoryId = categoryData[0].id;
@@ -115,9 +135,15 @@ export const useCategoryStore = defineStore("category", {
       await this.loadCategoryDetail(date);
     },
     async loadCategoryDetail(date: string) {
-      const dataDate = await resolveCategoryDataDate(this.selectedCategoryId, date);
+      const token = categoryDetailSequence.begin();
+      // Capture the category the requests are issued for: reading it again after
+      // each await paired one category's snapshots with another's header.
+      const categoryId = this.selectedCategoryId;
+      const dataDate = await resolveCategoryDataDate(categoryId, date);
+      if (!categoryDetailSequence.isCurrent(token)) return;
       this.categoryDataDate = dataDate;
-      const bundle = await loadCategoryDetailBundle(this.selectedCategoryId, date, dataDate);
+      const bundle = await loadCategoryDetailBundle(categoryId, date, dataDate);
+      if (!categoryDetailSequence.isCurrent(token)) return;
       this.categoryDetail = bundle.categoryDetail;
       this.categorySignals = bundle.categorySignals;
       this.bsrQuality = bundle.bsrQuality;
@@ -127,24 +153,28 @@ export const useCategoryStore = defineStore("category", {
       this.priceHistory = bundle.priceHistory;
     },
     async loadCategoryDiff(compareDate: string) {
+      // Claim the newest token first so an in-flight diff is invalidated even
+      // when the selection is cleared (the early return below).
+      const token = categoryDiffSequence.begin();
       const categoryId = this.selectedCategoryId;
       const date = this.categoryDataDate;
       if (!categoryId || !date || !compareDate) {
         this.categoryDiff = null;
+        this.categoryDiffLoading = false;
         return;
       }
       this.categoryDiffLoading = true;
       this.categoryDiffError = "";
       try {
         const result = await categoryApi.categoryDiff(categoryId, date, compareDate);
-        if (this.selectedCategoryId === categoryId && this.categoryDataDate === date) {
-          this.categoryDiff = result;
-        }
+        if (!categoryDiffSequence.isCurrent(token)) return;
+        this.categoryDiff = result;
       } catch (error) {
+        if (!categoryDiffSequence.isCurrent(token)) return;
         this.categoryDiff = null;
         this.categoryDiffError = error instanceof Error ? error.message : String(error);
       } finally {
-        this.categoryDiffLoading = false;
+        if (categoryDiffSequence.isCurrent(token)) this.categoryDiffLoading = false;
       }
     },
     async addCategoryCompetitor(asin: string) {

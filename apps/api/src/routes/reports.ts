@@ -1,5 +1,5 @@
 import { hasBusinessCapability, type SessionContext } from "@amazon-monitor/shared";
-import type { Express, Request, Response } from "express";
+import type { Express, Response } from "express";
 import { buildNotificationExcelAttachment } from "../excel-report.js";
 import { generateDailyWorkflowReport } from "../reports/daily-workflow-report.js";
 import { buildDailyReportReadiness } from "../reports/daily-report-readiness.js";
@@ -13,6 +13,7 @@ import {
 import { generatePeriodWorkflowReport } from "../reports/period-workflow-report.js";
 import type { Store } from "../store.js";
 import { asyncHandler, getDate, optionalNumber, optionalString } from "./http-utils.js";
+import { requireSessionContext } from "./session-scope.js";
 import { validateBody, validateQuery } from "./validation.js";
 import { z } from "zod";
 
@@ -248,14 +249,6 @@ export function registerReportRoutes(
       aiSummary: await summarizePeriodInsightReport(report)
     });
   }));
-}
-
-function requireSessionContext(request: Request): SessionContext {
-  const ctx = (request as Request & { sessionContext?: SessionContext }).sessionContext;
-  if (!ctx) {
-    throw Object.assign(new Error("Unauthorized"), { statusCode: 401 });
-  }
-  return ctx;
 }
 
 function requireReportManagement(ctx: SessionContext): void {

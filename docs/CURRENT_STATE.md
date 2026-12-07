@@ -1,5 +1,47 @@
 # Amazon Monitor 当前状态
 
+## 2026-12-07 产品体验与可信性收口轮次
+
+以 2026-12-06 的全项目体验扫描为依据，逐项修复「界面看起来正常、数据或操作其实不可信」的问题，清单与验收口径见 [PRODUCT_UX_FIX_CHECKLIST.md](PRODUCT_UX_FIX_CHECKLIST.md)。
+
+- **采集可信度**：`resolveCollectionDate()` 统一采集日期契约——历史日期未显式确认返回 409、未来/非法日期 400，四条采集入口（`/collect`, `/collectors/run`, `/categories/collect/run`, `/categories/:id/collect`）与调度共用；同日重采改为 `replaceAlertsForKeywordDate()`，按 `alert_type + ASIN` 继承已处理的告警状态，不再把「已跟进」重置为待处理。
+- **类目全量语义**：类目页「全量采集」改调 `collectAllCategories()`，与单类目采集拆分 action/loading；此前会静默回退成只采当前选中类目。
+- **Worker 生命周期**：`RUN_WORKER=true` 时重启走 `restartWorkerInProcess()`，不再按心跳 PID 杀进程（同进程模式会杀掉 API 自己）；响应带 `mode`/`interruptedJobIds`，顶栏重启改为二次确认 + 管理员限定。
+- **队列操作闭环**：新增 `POST /collectors/jobs/:id/cancel|retry` 与 `GET /collectors/jobs/page`；取消会清租约使迟到提交失败，重试保留原审计行并新建任务；列表带 `total` 与服务端筛选，采集中心行内可直接取消/重试，失败计数改用队列聚合。
+- **通知与导入可靠性**：通知失败不再占用当天配额（最多 3 次、60s/120s 退避）；导入路径单独放宽到 8 MiB，其他 JSON 端点仍为 1 MiB；队列「最久等待」排除未来重试并单列 `retryBackoffCount`。
+- **首启与部署**：Compose 增加独立 Worker；生产 `WORKER_REQUIRED` 默认要求 Worker 心跳；空库生产初始化支持一次性 `AMAZON_MONITOR_SETUP_TOKEN`，`/auth/bootstrap-status` 供登录页判断是否展示初始化入口且永不回显令牌。
+- **成员与权限**：新增 `PATCH /users/:id` 与侧栏「成员与权限」弹窗，支持创建/改角色/停用/重置密码；停用与重置立即撤销会话，禁止自锁与移除最后一名管理员；关键词/类目/告警/通知/采集按后端能力矩阵 gate，侧栏与全局搜索共用 `useVisibleTabs()`。
+- **任务闭环**：`createTaskFromEvent()` 保留 `relatedKeyword`、截止日（默认取事件复盘窗口）与事件已有指标快照；执行弹窗提示已带入基线，复盘弹窗以表格直出前后指标；手动全量与每日调度按 S→A→B→C 入队，优先级开始影响执行顺序。
+- **呈现与可访问性**：Worker/队列/新鲜度失败显示「未知」与最后成功时间，新鲜度只聚合已配置来源；预警升级为可筛选分页收件箱并可跳到 ASIN 案卷；报告面板独立降级并使用安全 Markdown 渲染；Amazon 外链按实际 marketplace；手写弹层具备 `aria-modal`、Escape 与焦点陷阱，SKU/规则/表格行支持键盘；Agent OS 增加真实 Goal 创建。
+- **工程闸门**：视觉审计改用独立 SQLite 入口（`scripts/audit-web-visual-server.ts`）绕过生产 PG 引导，全部视图失败时不再输出 `0 findings`；修正对比度取样（按直接拥有文本的节点），并用 `AUDIT_INJECT_CONTRAST_PROBE=1` 做了负向对照。
+- 验证：`npm run test:unit` 全绿；api/web/scripts `tsc` 通过；`verify:web-tokens`、`verify:web-bundle`（305,890 B JS / 126,749 B CSS，预算 307,200 / 163,840）、`verify:openapi-routes`（300 路由 / 305 操作）、`audit:web-visual`（22 视图 0 溢出 / 0 对比度 / 0 密度）与 `test:browser`（5 文件 / 43 用例）通过。真实 PostgreSQL 冒烟需要可达实例，本机未执行，记录为不可执行项。
+
+## 2026-12-05 PostgreSQL 迁移收口轮次
+
+以「查清还有哪些没迁到 PostgreSQL 的地方、彻底迁完、并保证不再有 SQLite 写法的慢 SQL 拖库」为目标做了一轮收口，详见 [POSTGRES_SQL_MIGRATION.md](POSTGRES_SQL_MIGRATION.md)（方言/结构/路由）与 [POSTGRES_SQL_AUDIT.md](POSTGRES_SQL_AUDIT.md)（逐条 SQL 的 `EXPLAIN (ANALYZE, BUFFERS)`）。
+
+- **方言收口**：首轮静态扫描报出 68 条「PG 可达路径上的 SQLite 语法」，其中 10 条是真缺陷，全部修复：`migration-utils` 的 `PRAGMA table_info` / `sqlite_master` / `INSERT OR REPLACE` 改为两库通用写法，`action-insight-migrations` 的索引存在性改走 `pg_indexes`，三处 agent-os SQLite DDL 初始化函数入口加 `usesPostgresSchema(db)` 守卫，`ensureBrandMatrixQualityColumns` 同理。复跑 **0 条**。
+- **逐行往返（N+1）**：PG 侧每条语句是一次 worker 往返（实测 INSERT 0.39ms / SELECT 0.22ms），所以 SQLite 上免费的「循环里写一行」是主要速度杀手。批量评论导入 1000 条 **892.9ms → 178.3ms（5.0x）**；评审 embedding chunk 发布的 cache 校验 + 插入从 2N 次往返降到 2 次。静态闸门的 round-trip 段从 32 处（含误报）降到 7 处，剩余 3 个文件均为有界小集合。
+- **慢查询改写**：洞察事件的 tag 过滤原为 `EXISTS (SELECT 1 FROM jsonb_array_elements_text(...))`（执行计划 `Function Scan … loops=20000`，2 万行 360ms），改为 jsonb 包含运算符 `@>` + GIN 索引后 **0.08ms**。
+- **PG 专属索引**：新增 `store/schema/postgres-indexes.ts`（`whereMarketplace` 的 `lower(replace(...))` 表达式索引 ×3、洞察流排序索引、tag GIN ×2），启动时按 savepoint 逐条应用，失败只降级为 warning。实测 42.49→4.50ms / 22.45→2.10ms / 7.79→0.14ms / 94.51→26.05ms。
+- **三道闸门**：`npm run verify:db:postgres-sql`（AST 扫描 390 文件 / 1099 条 SQL 的方言与 sargable/往返风险，退出码即结果）、`verify:db:postgres-schema`（87 张表逐列比对签入 schema 与代码期望，0 缺失列）、`verify:db:postgres-routes`（内省 Express 路由表逐条打真实 HTTP，**179 条全绿**，负向对照可复现失败）。
+- 验证：`npm run test:unit` 326 文件 / 2303 用例全绿；api `tsc`、scripts `tsc`、api 构建通过；`verify:db:postgres` 官方冒烟通过。
+
+## 2026-12-05 性能优化轮次
+
+以「持续优化项目性能」为目标做了一轮系统性优化，全部改动都有前后基准数据与语义等价校验，详见 [PERFORMANCE_OPTIMIZATION.md](PERFORMANCE_OPTIMIZATION.md)。
+
+- **冷启动**：`initSchema` 每次启动重跑全量派生数据维护（BSR 历史回填、快照溯源全表 UPDATE、8 个索引重建、14.8k 行去重）→ 改为「输入指纹 + 派生行数」门禁，warm 从 **439.15ms → 8.39ms（52.3x）**；自愈语义（快照变化/派生表被清空仍重建）用测试钉住。升级后首次启动仍付一次性 226ms。
+- **全局 PRAGMA**：`cache_size=-65536` / `mmap_size=268435456` / `temp_store=MEMORY`，读路径普遍 2x 左右。
+- **类目快照上下文 SQL**：3 个全历史 CTE（窗口函数 + `COUNT(DISTINCT)`）改为 current_products 驱动 + 逐 ASIN 索引 seek，**45.42ms → 1.19ms（38.2x）**，火焰图 self time 降 41x；531 组新旧逐行对比 0 差异。
+- **洞察趋势**：14 次全量行映射改为 2 条 GROUP BY 聚合，端点 **47.39ms → 3.65ms（13.0x）**；有派生筛选时回退原路径。
+- **竞品 KPI**：GET 不再每次写库，**23.83ms → 2.42ms（9.85x）**。
+- **竞品列表**：裁掉 10 个前端未消费字段，响应体 **2.22MB → 1.23MB（-44.6%）**。
+- 全部 28 个端点 p50 总和 **399.76ms → 168.06ms（2.38x）**；28/28 改善、0 退化；「类目」视图 3.85x、「总览」视图 5.28x。
+- 验证：315 文件 / 2047 用例全绿（新增 14 文件 / 120 用例），api `tsc`、web `vue-tsc`、scripts `tsc` 与五工作区构建通过。
+- 基准工具：`scripts/perf/*` + `npm run perf:api | perf:boot | perf:compare | perf:profile-top`；基准库为生产库只读副本，产物在 `tmp/perf/`（已 gitignore）。
+- **顺带修复的 bug**：`mapCompetitor` 漏映射 `has_aplus_content` / `has_video` / `has_brand_story` / `date_first_available`，导致工作台「Listing 资产」chips、竞品表「新品 / 上架 N 天」、以及 `new_listing` / `assets` 两种排序长期失效。修复后复用既有 `flagFromInt` 保持三态（`true`/`false`/未读取），list 端点只在有值时携带这 4 个字段（响应体 +8,280 B / +0.67%，投影 A/B 成本 +0.07 ms），详情端点保留显式 `null`。
+
 ## 2026-11-09 PR3 更新
 
 已完成 Review VOC 与业务事实 Agent 编排、跨源因果假设门禁与检索 Embedding 成本汇聚：新增受限只读工具 `analyze_review_insights` 及 `ev1:review_voc_insight` 证据记录；确定性校验器支持 VOC 样本分子/分母核验，并对混淆评论/VOC 与业务指标为确定性事实的结论触发 `causal_claim_as_fact` 门禁（要求标为 `hypothesis` 且置信度 `<= 0.49`）；升级 `review-voc-remediation` 工作流为 `voc-and-retrieval`；将 `review_embedding_calls` 用量与费用汇入 `AgentRunMetering` 和 `AgentRuntimeQuality`；工作台 VOC 面板支持一键派发 Agent 调查。242 个测试文件 / 1,326 项测试、五工作区构建、OpenAPI 路由契约与离线评测全部通过；真实外部模型与获授权语料 E2E 仍为 BLOCKED，详见 [PR3 交付记录](PR3_VOC_AGENT_ORCHESTRATION.md)。

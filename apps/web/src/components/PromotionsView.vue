@@ -7,6 +7,7 @@ import { CalendarDays, CheckCircle2, ClipboardPlus, Pencil, Plus, RefreshCw } fr
 import type { PromotionMonitorState, PromotionPlanView, PromotionTaskKind } from "@amazon-monitor/shared";
 import { useWriteAccess } from "../composables/useWriteAccess";
 import { usePromotionStore } from "../stores/promotions";
+import { formatMoneyForMarketplace } from "../utils/marketplace-money";
 import PromotionPlanDialog from "./promotions/PromotionPlanDialog.vue";
 
 const props = defineProps<{ date: string }>();
@@ -86,8 +87,9 @@ function subject(plan: PromotionPlanView): string {
   return [plan.storeName, plan.sku, plan.asin].filter(Boolean).join(" · ") || `${plan.marketplace} 全店`;
 }
 
-function money(value: number | null): string {
-  return value === null ? "-" : `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+/** Money for one plan — the amount is in the plan's own marketplace currency. */
+function money(value: number | null, marketplace: string): string {
+  return formatMoneyForMarketplace(value, marketplace);
 }
 </script>
 
@@ -144,8 +146,8 @@ function money(value: number | null): string {
               <ElTag :type="stateTypes[plan.monitorState]" effect="light">{{ stateLabels[plan.monitorState] }}</ElTag>
             </div>
             <div class="promotion-facts">
-              <span>活动价 <strong>{{ money(plan.targetPrice) }}</strong></span>
-              <span>预算 <strong>{{ money(plan.budget) }}</strong></span>
+              <span>活动价 <strong>{{ money(plan.targetPrice, plan.marketplace) }}</strong></span>
+              <span>预算 <strong>{{ money(plan.budget, plan.marketplace) }}</strong></span>
               <span>备货 <strong>{{ plan.inventoryTarget ?? "-" }}</strong></span>
               <span>{{ plan.marketplace }} · {{ plan.type.replaceAll("_", " ") }}</span>
             </div>

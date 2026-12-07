@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import {
   mapAlert,
   mapChange,
@@ -7,9 +7,9 @@ import {
   type ChangeRow,
   type TaskLogRow
 } from "./operational-mappers.js";
-import { normalizeCollectErrorForGrouping } from "@amazon-monitor/shared";
+import { normalizeCollectErrorForGrouping, type AlertLog } from "@amazon-monitor/shared";
 import { isoDateOffset } from "./date-utils.js";
-import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, withTransaction } from "./sql-utils.js";
+import { buildWhere, clampLimit, clampOffset, insertRowsInBatches, nowIso, whereEq, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
 type OperationalStoreMethods = Pick<
@@ -18,8 +18,10 @@ type OperationalStoreMethods = Pick<
   | "insertDailyChanges"
   | "listDailyChanges"
   | "deleteAlertsForKeywordDate"
+  | "replaceAlertsForKeywordDate"
   | "insertAlerts"
   | "listAlerts"
+  | "countAlerts"
   | "updateAlertStatus"
   | "insertTaskLog"
   | "listTaskLogs"
@@ -35,7 +37,7 @@ type OperationalStoreMethods = Pick<
   | "getDailyReport"
 >;
 
-export function createOperationalStore(db: DatabaseSync): OperationalStoreMethods {
+export function createOperationalStore(db: StoreDatabase): OperationalStoreMethods {
   return {
     deleteDailyChangesForKeywordDate(keyword, date, orgId) {
       const { sql: where, params } = buildWhere(
@@ -46,35 +48,32 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
     },
 
     insertDailyChanges(items, orgId = 1) {
-      const stmt = db.prepare(
+      if (items.length === 0) return;
+      withTransaction(db, () => insertRowsInBatches(db,
         `INSERT INTO amazon_competitor_daily_change
          (org_id, asin, keyword, marketplace, snapshot_date, yesterday_rank, today_rank, rank_change, yesterday_price,
-          today_price, price_change, price_change_rate, yesterday_sponsored, today_sponsored, change_type, title, brand)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      );
-      withTransaction(db, () => {
-        for (const item of items) {
-          stmt.run(
-            orgId,
-            item.asin,
-            item.keyword,
-            item.marketplace,
-            item.snapshotDate,
-            item.yesterdayRank,
-            item.todayRank,
-            item.rankChange,
-            item.yesterdayPrice,
-            item.todayPrice,
-            item.priceChange,
-            item.priceChangeRate,
-            item.yesterdaySponsored === null ? null : item.yesterdaySponsored ? 1 : 0,
-            item.todaySponsored === null ? null : item.todaySponsored ? 1 : 0,
-            item.changeType,
-            item.title,
-            item.brand
-          );
-        }
-      });
+          today_price, price_change, price_change_rate, yesterday_sponsored, today_sponsored, change_type, title, brand)`,
+        items,
+        (item) => [
+          orgId,
+          item.asin,
+          item.keyword,
+          item.marketplace,
+          item.snapshotDate,
+          item.yesterdayRank,
+          item.todayRank,
+          item.rankChange,
+          item.yesterdayPrice,
+          item.todayPrice,
+          item.priceChange,
+          item.priceChangeRate,
+          item.yesterdaySponsored === null ? null : item.yesterdaySponsored ? 1 : 0,
+          item.todaySponsored === null ? null : item.todaySponsored ? 1 : 0,
+          item.changeType,
+          item.title,
+          item.brand
+        ]
+      ));
     },
 
     listDailyChanges(filter = {}) {
@@ -96,16 +95,33 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
       db.prepare(`DELETE FROM amazon_alert_log ${where}`).run(...params);
     },
 
-    insertAlerts(items, orgId = 1) {
-      const stmt = db.prepare(
-        `INSERT INTO amazon_alert_log
-         (org_id, alert_date, alert_type, alert_level, keyword, asin, title, brand, alert_content, old_value, new_value, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      );
+    replaceAlertsForKeywordDate(keyword, date, items, orgId) {
       withTransaction(db, () => {
-        for (const item of items) {
-          stmt.run(
-            orgId,
+        const { sql: where, params } = buildWhere(
+          { clause: "keyword = ? AND alert_date = ?", params: [keyword, date] },
+          whereEq("org_id", orgId ?? 1)
+        );
+        // A regenerated alert describes the same operational issue when its type
+        // and ASIN match. Keep the user's triage instead of resetting it to pending
+        // every time a same-day collection refreshes prices, ranks, or copy.
+        const previous = db.prepare(
+          `SELECT alert_type, asin, status FROM amazon_alert_log ${where} ORDER BY id ASC`
+        ).all(...params) as unknown as Array<{
+          alert_type: string;
+          asin: string | null;
+          status: AlertLog["status"];
+        }>;
+        const statusByIssue = new Map(
+          previous.map((row) => [`${row.alert_type}\u0000${row.asin ?? ""}`, row.status])
+        );
+        db.prepare(`DELETE FROM amazon_alert_log ${where}`).run(...params);
+        if (items.length === 0) return;
+        insertRowsInBatches(db,
+          `INSERT INTO amazon_alert_log
+           (org_id, alert_date, alert_type, alert_level, keyword, asin, title, brand, alert_content, old_value, new_value, status)`,
+          items,
+          (item) => [
+            orgId ?? 1,
             item.alertDate,
             item.alertType,
             item.alertLevel,
@@ -116,10 +132,33 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
             item.alertContent,
             item.oldValue,
             item.newValue,
-            item.status
-          );
-        }
+            statusByIssue.get(`${item.alertType}\u0000${item.asin}`) ?? item.status
+          ]
+        );
       });
+    },
+
+    insertAlerts(items, orgId = 1) {
+      if (items.length === 0) return;
+      withTransaction(db, () => insertRowsInBatches(db,
+        `INSERT INTO amazon_alert_log
+         (org_id, alert_date, alert_type, alert_level, keyword, asin, title, brand, alert_content, old_value, new_value, status)`,
+        items,
+        (item) => [
+          orgId,
+          item.alertDate,
+          item.alertType,
+          item.alertLevel,
+          item.keyword,
+          item.asin,
+          item.title,
+          item.brand,
+          item.alertContent,
+          item.oldValue,
+          item.newValue,
+          item.status
+        ]
+      ));
     },
 
     listAlerts(filter = {}) {
@@ -127,36 +166,53 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
         whereEq("org_id", filter.orgId),
         whereEq("alert_date", filter.date),
         whereEq("status", filter.status),
-        whereEq("keyword", filter.keyword)
+        whereEq("alert_level", filter.level),
+        whereEq("alert_type", filter.alertType),
+        whereEq("keyword", filter.keyword),
+        whereEq("asin", filter.asin)
       );
       const clamped = clampLimit(filter.limit);
       const offset = clampOffset(filter.offset);
       const pagination = clamped > 0
         ? (offset > 0 ? `LIMIT ${clamped} OFFSET ${offset}` : `LIMIT ${clamped}`)
-        : (offset > 0 ? `LIMIT -1 OFFSET ${offset}` : "");
+        : (offset > 0 ? `LIMIT 9223372036854775807 OFFSET ${offset}` : "");
       return (db.prepare(`SELECT * FROM amazon_alert_log ${where} ORDER BY created_at DESC, id DESC ${pagination}`).all(...params) as unknown as AlertRow[]).map(
         mapAlert
       );
     },
 
+    countAlerts(filter = {}) {
+      const { sql: where, params } = buildWhere(
+        whereEq("org_id", filter.orgId),
+        whereEq("alert_date", filter.date),
+        whereEq("status", filter.status),
+        whereEq("alert_level", filter.level),
+        whereEq("alert_type", filter.alertType),
+        whereEq("keyword", filter.keyword),
+        whereEq("asin", filter.asin)
+      );
+      const row = db.prepare(`SELECT COUNT(*) AS total FROM amazon_alert_log ${where}`).get(...params) as { total: number };
+      return Number(row.total);
+    },
+
     updateAlertStatus(id, status, orgId) {
-      db.prepare("UPDATE amazon_alert_log SET status = ? WHERE id = ? AND (? IS NULL OR org_id = ?)")
+      db.prepare("UPDATE amazon_alert_log SET status = ? WHERE id = ? AND (CAST(? AS TEXT) IS NULL OR org_id = ?)")
         .run(status, id, orgId ?? null, orgId ?? null);
-      const row = db.prepare("SELECT * FROM amazon_alert_log WHERE id = ? AND (? IS NULL OR org_id = ?)")
+      const row = db.prepare("SELECT * FROM amazon_alert_log WHERE id = ? AND (CAST(? AS TEXT) IS NULL OR org_id = ?)")
         .get(id, orgId ?? null, orgId ?? null) as AlertRow | undefined;
       return row ? mapAlert(row) : null;
     },
 
     insertTaskLog(input) {
-      const result = db
+      const row = db
         .prepare(
           `INSERT INTO amazon_collect_task_log
            (org_id, task_type, keyword_id, keyword, marketplace, status, start_time, end_time, page_count, success_count, fail_count, error_message, retry_count,
             list_ms, detail_ms, card_count, detail_count, critical_page_count, critical_review_count,
             helpful_page_count, helpful_review_count, top_star_page_count, top_star_review_count)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
         )
-        .run(
+        .get(
           input.orgId ?? 1,
           input.taskType,
           input.keywordId,
@@ -180,10 +236,8 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
           input.helpfulReviewCount ?? null,
           input.topStarPageCount ?? null,
           input.topStarReviewCount ?? null
-        );
-      return mapTaskLog(
-        db.prepare("SELECT * FROM amazon_collect_task_log WHERE id = ?").get(Number(result.lastInsertRowid)) as unknown as TaskLogRow
-      );
+        ) as unknown as TaskLogRow;
+      return mapTaskLog(row);
     },
 
     getKeywordSerpCoverage(days, orgId) {
@@ -197,7 +251,7 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
                COUNT(DISTINCT s.page_no) AS pages
         FROM amazon_keyword_serp_snapshot s
         INNER JOIN amazon_keyword_monitor m ON m.id = s.keyword_id
-        WHERE s.snapshot_date >= ? AND (? IS NULL OR m.org_id = ?)
+        WHERE s.snapshot_date >= ? AND (CAST(? AS TEXT) IS NULL OR m.org_id = ?)
         GROUP BY s.keyword_id, s.keyword, s.marketplace, s.snapshot_date
         ORDER BY s.snapshot_date DESC, s.keyword
       `).all(startDate, orgId ?? null, orgId ?? null) as unknown as Array<{
@@ -234,11 +288,13 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
                   SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failures,
                   SUM(COALESCE(page_count, 0)) AS pages,
                   SUM(COALESCE(card_count, 0)) AS cards,
-                  AVG(CASE WHEN end_time IS NOT NULL THEN (julianday(end_time) - julianday(start_time)) * 86400 END) AS avg_duration
+                  AVG(CASE WHEN end_time IS NOT NULL THEN ${db.dialect === "postgres"
+                    ? "EXTRACT(EPOCH FROM CAST(end_time AS timestamptz) - CAST(start_time AS timestamptz))"
+                    : "(julianday(end_time) - julianday(start_time)) * 86400"} END) AS avg_duration
            FROM amazon_collect_task_log
            WHERE task_type IN ('keyword_collect', 'category_collect')
              AND start_time >= ?
-             AND (? IS NULL OR org_id = ?)
+             AND (CAST(? AS TEXT) IS NULL OR org_id = ?)
            GROUP BY date, task_type, marketplace
            ORDER BY date DESC, task_type, marketplace`
         )
@@ -291,7 +347,7 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
                   COUNT(*) AS total_jobs,
                   SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_jobs
            FROM amazon_collect_task_log
-           WHERE start_time >= ? AND (? IS NULL OR org_id = ?)
+           WHERE start_time >= ? AND (CAST(? AS TEXT) IS NULL OR org_id = ?)
            GROUP BY task_type
            ORDER BY failed_jobs DESC, total_jobs DESC`
         )
@@ -307,7 +363,7 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
           `SELECT task_type, error_message
            FROM amazon_collect_task_log
            WHERE status = 'failed' AND start_time >= ? AND error_message IS NOT NULL AND error_message <> ''
-             AND (? IS NULL OR org_id = ?)
+             AND (CAST(? AS TEXT) IS NULL OR org_id = ?)
            ORDER BY id DESC
            LIMIT 1000`
         )
@@ -333,7 +389,7 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
                   COUNT(*) AS total_jobs,
                   SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_jobs
            FROM amazon_collect_task_log
-           WHERE start_time >= ? AND (? IS NULL OR org_id = ?)
+           WHERE start_time >= ? AND (CAST(? AS TEXT) IS NULL OR org_id = ?)
            GROUP BY day
            ORDER BY day ASC`
         )
@@ -370,7 +426,7 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
                   SUM(CASE WHEN error_message LIKE '%Partial collection%' THEN 1 ELSE 0 END) AS partial_jobs
            FROM amazon_collect_task_log
            WHERE task_type = 'keyword_collect' AND start_time >= ?
-             AND (? IS NULL OR org_id = ?)`
+             AND (CAST(? AS TEXT) IS NULL OR org_id = ?)`
         )
         .get(startDate, orgId ?? null, orgId ?? null) as { jobs: number; partial_jobs: number } | undefined;
       const keywordRows = db
@@ -379,7 +435,7 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
            FROM amazon_collect_task_log
            WHERE task_type = 'keyword_collect' AND start_time >= ?
              AND error_message LIKE '%Partial collection%'
-             AND (? IS NULL OR org_id = ?)
+             AND (CAST(? AS TEXT) IS NULL OR org_id = ?)
            GROUP BY keyword
            ORDER BY partial_jobs DESC
            LIMIT 5`
@@ -410,7 +466,7 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
                   SUM(COALESCE(top_star_review_count, 0)) AS top_star_review_count
            FROM amazon_collect_task_log
            WHERE task_type = 'review_voc_collect' AND start_time >= ?
-             AND (? IS NULL OR org_id = ?)
+             AND (CAST(? AS TEXT) IS NULL OR org_id = ?)
            GROUP BY marketplace
            ORDER BY job_count DESC`
         )
@@ -448,7 +504,7 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
            FROM amazon_collect_task_log
            WHERE list_ms IS NOT NULL
              AND start_time >= ?
-             AND (? IS NULL OR org_id = ?)
+             AND (CAST(? AS TEXT) IS NULL OR org_id = ?)
            GROUP BY day
            ORDER BY day`
         )
@@ -484,12 +540,12 @@ export function createOperationalStore(db: DatabaseSync): OperationalStoreMethod
     getDailyReport(date, keyword, orgId) {
       if (keyword) {
         const row = db
-          .prepare("SELECT markdown FROM amazon_daily_report WHERE report_date = ? AND keyword = ? AND (? IS NULL OR org_id = ?)")
+          .prepare("SELECT markdown FROM amazon_daily_report WHERE report_date = ? AND keyword = ? AND (CAST(? AS TEXT) IS NULL OR org_id = ?)")
           .get(date, keyword, orgId ?? null, orgId ?? null) as { markdown: string } | undefined;
         return row?.markdown ?? "";
       }
       const rows = db.prepare(
-        "SELECT markdown FROM amazon_daily_report WHERE report_date = ? AND (? IS NULL OR org_id = ?) ORDER BY keyword"
+        "SELECT markdown FROM amazon_daily_report WHERE report_date = ? AND (CAST(? AS TEXT) IS NULL OR org_id = ?) ORDER BY keyword"
       ).all(date, orgId ?? null, orgId ?? null) as {
         markdown: string;
       }[];

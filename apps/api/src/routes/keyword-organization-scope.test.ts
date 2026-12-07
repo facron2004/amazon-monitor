@@ -91,10 +91,10 @@ describe("keyword organization scope", () => {
     ]);
     expect(marketSize.body.changeRate).toBeCloseTo(0.1111, 3);
     await firstApi.get(`/api/keywords/${secondKeyword.body.id}/market-size?date=2026-07-18`).expect(404);
-    await firstApi.post("/api/collect/run").send({ keywordId: secondKeyword.body.id, date: "2026-07-18" }).expect(404);
+    await firstApi.post("/api/collect/run").send({ keywordId: secondKeyword.body.id, date: "2026-07-18", confirmHistoricalDate: true }).expect(404);
 
-    const firstJob = await firstApi.post("/api/collect/run").send({ keywordId: firstKeyword.body.id, date: "2026-07-18" }).expect(202);
-    const secondJob = await secondApi.post("/api/collect/run").send({ keywordId: secondKeyword.body.id, date: "2026-07-18" }).expect(202);
+    const firstJob = await firstApi.post("/api/collect/run").send({ keywordId: firstKeyword.body.id, date: "2026-07-18", confirmHistoricalDate: true }).expect(202);
+    const secondJob = await secondApi.post("/api/collect/run").send({ keywordId: secondKeyword.body.id, date: "2026-07-18", confirmHistoricalDate: true }).expect(202);
     expect((await firstApi.get("/api/collectors/jobs").expect(200)).body.map((item: { id: number }) => item.id)).toEqual([firstJob.body.id]);
     await firstApi.get(`/api/collectors/jobs/${secondJob.body.id}`).expect(404);
 

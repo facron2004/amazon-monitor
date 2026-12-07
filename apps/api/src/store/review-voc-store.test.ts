@@ -34,6 +34,7 @@ describe("review VOC sync state store", () => {
       productId: product.id,
       lastAttemptAt: "2026-05-16T08:00:00.000Z",
       lastSuccessAt: "2026-05-16T08:00:00.000Z",
+      nextDueAt: "2026-05-17T08:00:00.000Z",
       reviewCount: 12,
       syncStatus: "success"
     });
@@ -65,6 +66,26 @@ describe("review VOC sync state store", () => {
       lastSuccessAt: "2026-05-16T08:00:00.000Z",
       reviewCount: 12
     });
+
+    const cleared = store.upsertProductReviewSyncState({
+      productId: product.id,
+      nextDueAt: null,
+      syncError: null,
+      blockedCount: 0,
+      blockedUntil: null
+    });
+    expect(cleared).toMatchObject({
+      orgId: product.orgId,
+      lastAttemptAt: "2026-05-16T08:00:00.000Z",
+      lastSuccessAt: "2026-05-16T08:00:00.000Z",
+      nextDueAt: null,
+      reviewCount: 12,
+      syncStatus: "failed",
+      syncError: null,
+      blockedCount: 0,
+      blockedUntil: null
+    });
+    expect(store.getProductReviewSyncState(product.id)).toEqual(cleared);
   });
 
   it("scopes reads by organization", () => {
@@ -77,6 +98,50 @@ describe("review VOC sync state store", () => {
 
   it("rejects sync-state writes for unknown products", () => {
     expect(() => store.upsertProductReviewSyncState({ productId: 987654, syncStatus: "failed" })).toThrow();
+  });
+
+  it("batch upserts preserve the original review and apply repeated updates in input order", () => {
+    const product = seedProduct();
+    const input = {
+      productId: product.id,
+      reviewDate: "2026-05-16",
+      title: "Stopped working",
+      body: "The device broke after charging",
+      rating: 1
+    };
+    const original = store.upsertProductReview(input);
+
+    store.upsertProductReviews([
+      { ...input, externalReviewId: null, helpfulVotes: 2 },
+      { ...input, body: "Different review body", rating: 4 },
+      { ...input, externalReviewId: "", rating: 2, helpfulVotes: 5, dataSource: "playwright", syncStatus: "success" }
+    ]);
+
+    expect(store.countProductReviews(product.id)).toBe(2);
+    expect(store.listProductReviews({ productId: product.id })).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: original.id, createdAt: original.createdAt, body: input.body, rating: 2,
+        helpfulVotes: 5, sentiment: "negative", dataSource: "playwright", syncStatus: "success"
+      }),
+      expect.objectContaining({ body: "Different review body", rating: 4 })
+    ]));
+  });
+
+  it("rolls back earlier review batches when a later write fails", () => {
+    const product = seedProduct();
+    db.exec(`CREATE TRIGGER reject_review BEFORE INSERT ON own_product_reviews
+      WHEN NEW.external_review_id = 'review-25' BEGIN SELECT RAISE(ABORT, 'rejected review'); END`);
+    const inputs = Array.from({ length: 26 }, (_, index) => ({
+      productId: product.id,
+      reviewDate: "2026-05-16",
+      externalReviewId: `review-${index}`,
+      rating: 4,
+      title: "Title",
+      body: "Body"
+    }));
+
+    expect(() => store.upsertProductReviews(inputs)).toThrow("rejected review");
+    expect(store.countProductReviews(product.id)).toBe(0);
   });
 });
 

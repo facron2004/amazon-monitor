@@ -5,6 +5,9 @@ import { Calendar, Play, Settings, X } from "@lucide/vue";
 import type { CategoryMonitor } from "@amazon-monitor/shared";
 import { useCategoryStore } from "../../stores/category";
 import { categoryLabel, statusText } from "../../utils/formatters";
+import { useRoleAccess } from "../../composables/useRoleAccess";
+import { useWriteAccess } from "../../composables/useWriteAccess";
+import { useDialogA11y } from "../../composables/useDialogA11y";
 
 interface Props {
   date: string;
@@ -26,8 +29,17 @@ const emit = defineEmits<Emits>();
 
 const store = useCategoryStore();
 const { categories, categoryForm } = storeToRefs(store);
-
+const { allowed: canManageCategories } = useRoleAccess(["admin", "operator"]);
+const { canWrite: canCollect } = useWriteAccess("manage_collection");
 const managementOpen = ref(false);
+const managementDialog = ref<HTMLElement | null>(null);
+
+useDialogA11y({
+  open: () => managementOpen.value,
+  onClose: handleCloseManagement,
+  containerRef: managementDialog,
+  trapFocus: true
+});
 
 const enabledCount = computed(() => categories.value.filter((item) => item.status === "enabled").length);
 const collectedTodayCount = computed(() => categories.value.filter((item) => item.todayStatus === "success").length);
@@ -43,11 +55,15 @@ function handleCategoryChange(event: Event): void {
 }
 
 function handleCollect(): void {
-  emit("run-category-collection", props.selectedCategoryId ?? undefined);
+  if (props.selectedCategoryId) {
+    emit("run-category-collection", props.selectedCategoryId);
+  }
 }
 
 function handleCollectAll(): void {
-  emit("run-category-collection");
+  // Undefined is the explicit "all enabled categories" action. Never reuse the
+  // selected category here or a full refresh silently collects only one row.
+  emit("run-category-collection", undefined);
 }
 
 function handleToggle(category: CategoryMonitor): void {
@@ -84,7 +100,7 @@ function handleCloseManagement(): void {
       <button
         type="button"
         class="category-header-collect"
-        :disabled="collecting || !props.selectedCategoryId"
+        :disabled="collecting || !props.selectedCategoryId || !canCollect"
         @click="handleCollect"
       >
         <Play :size="14" />
@@ -93,7 +109,7 @@ function handleCloseManagement(): void {
       <button
         type="button"
         class="category-header-collect-all"
-        :disabled="collecting || categories.length === 0"
+        :disabled="collecting || categories.length === 0 || !canCollect"
         title="触发全部类目采集"
         @click="handleCollectAll"
       >
@@ -103,6 +119,7 @@ function handleCloseManagement(): void {
         type="button"
         class="category-header-manage"
         :aria-pressed="managementOpen"
+        :disabled="!canManageCategories"
         title="管理类目"
         @click="managementOpen = true"
       >
@@ -113,10 +130,18 @@ function handleCloseManagement(): void {
 
     <Teleport to="body">
       <div v-if="managementOpen" class="category-manage-backdrop" @click="handleCloseManagement"></div>
-      <section v-if="managementOpen" class="category-manage-modal" role="dialog" aria-label="管理监控类目">
+      <section
+        v-if="managementOpen"
+        ref="managementDialog"
+        class="category-manage-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="category-manage-title"
+        tabindex="-1"
+      >
         <header>
           <div>
-            <strong>管理监控类目</strong>
+            <strong id="category-manage-title">管理监控类目</strong>
             <small>添加新监控、启停现有监控</small>
           </div>
           <button type="button" class="icon-button" title="关闭" @click="handleCloseManagement">
@@ -131,18 +156,19 @@ function handleCloseManagement(): void {
           <article><span>总数</span><strong>{{ categories.length }}</strong></article>
         </div>
 
-        <form class="category-manage-form" @submit.prevent="emit('create-category'); $event.preventDefault()">
-          <input v-model="categoryForm.name" placeholder="类目名称（如 Ice Makers）" required />
-          <input v-model="categoryForm.marketplace" placeholder="amazon.com" required />
-          <input v-model="categoryForm.categoryUrl" placeholder="Best Sellers 类目链接" required />
-          <input v-model="categoryForm.categoryPath" placeholder="类目路径（可选）" />
-          <input v-model.number="categoryForm.crawlTopN" type="number" min="1" max="500" placeholder="Top N" />
-          <select v-model="categoryForm.status">
+        <form v-if="canManageCategories" class="category-manage-form" @submit.prevent="emit('create-category'); $event.preventDefault()">
+          <label><span>类目名称</span><input v-model="categoryForm.name" placeholder="如 Ice Makers" aria-label="类目名称" required /></label>
+          <label><span>Amazon 站点</span><input v-model="categoryForm.marketplace" placeholder="amazon.com" aria-label="Amazon 站点" required /></label>
+          <label><span>Best Sellers 链接</span><input v-model="categoryForm.categoryUrl" type="url" placeholder="https://www.amazon.com/Best-Sellers/..." aria-label="Best Sellers 类目链接" required /></label>
+          <label><span>类目路径（可选）</span><input v-model="categoryForm.categoryPath" placeholder="用于报告中的展示" aria-label="类目路径" /></label>
+          <label><span>采集 Top N</span><input v-model.number="categoryForm.crawlTopN" type="number" min="1" max="500" aria-label="采集 Top N" /></label>
+          <label><span>监控状态</span><select v-model="categoryForm.status" aria-label="新类目监控状态">
             <option value="enabled">启用</option>
             <option value="disabled">停用</option>
-          </select>
+          </select></label>
           <button type="submit" class="primary compact">新增监控</button>
         </form>
+        <p v-else class="category-access-note" role="status">当前角色仅可查看类目；新增和启停仅管理员与运营可用。</p>
 
         <div class="category-manage-list">
           <table>
@@ -163,7 +189,7 @@ function handleCloseManagement(): void {
                 <td>{{ statusText(category.status) }}</td>
                 <td>{{ statusText(category.todayStatus) }}</td>
                 <td>
-                  <button type="button" class="link" @click="handleToggle(category)">
+                  <button type="button" class="link" :disabled="!canManageCategories" @click="handleToggle(category)">
                     {{ category.status === "enabled" ? "停用" : "启用" }}
                   </button>
                 </td>
@@ -380,6 +406,9 @@ function handleCloseManagement(): void {
   font-size: 12.5px;
   padding: 6px 8px;
 }
+
+.category-manage-form label { color: var(--text-secondary); display: grid; font-size: 11px; gap: 4px; }
+.category-access-note { color: var(--text-secondary); font-size: 12px; margin: 0; }
 
 .category-manage-form button {
   grid-column: 1 / -1;

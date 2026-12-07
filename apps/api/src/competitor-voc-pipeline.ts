@@ -149,8 +149,8 @@ export async function runCompetitorVocCollectionForTarget(
     return null;
   }
 
-  const syncState = store.getCompetitorReviewSyncState(orgId, target.marketplace, target.asin);
   if (options.forceRefresh !== true) {
+    const syncState = store.getCompetitorReviewSyncState(orgId, target.marketplace, target.asin);
     if (syncStateFresh(syncState)) {
       console.log(`[${ts()}] [CompetitorVoc] - asin=${target.asin} skipped: within freshness TTL`);
       return null;
@@ -183,7 +183,7 @@ export async function runCompetitorVocCollectionForTarget(
     const skippedDateCount = collected.length - usable.length;
     const syncedAt = new Date().toISOString();
 
-    store.replaceCompetitorReviewSamples({
+    store.writeCompetitorReviewSamples({
       orgId,
       marketplace: target.marketplace,
       asin: target.asin,

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { StoreDatabase, StoreValue } from "../store/store-database.js";
 import {
   buildWhere,
   clampLimit,
@@ -54,8 +54,8 @@ type ReferenceTable =
   | "agent_os_workflow_runs"
   | "agent_os_action_proposals";
 
-export function createIntelligenceStore(db: DatabaseSync): IntelligencePersistenceAdapter {
-  initializeIntelligenceSchema(db);
+export function createIntelligenceStore(db: StoreDatabase): IntelligencePersistenceAdapter {
+  if (db.dialect !== "postgres") initializeIntelligenceSchema(db);
 
   function getOpportunityRow(id: number, organizationId: number): OpportunityRow | undefined {
     return getRow<OpportunityRow>(db, "agent_os_intelligence_opportunities", id, organizationId);
@@ -150,7 +150,7 @@ export function createIntelligenceStore(db: DatabaseSync): IntelligencePersisten
       let opportunity: Opportunity | null = null;
       withTransaction(db, () => {
         const sets: string[] = [];
-        const params: SQLInputValue[] = [];
+        const params: StoreValue[] = [];
         appendCommonUpdates(db, organizationId, input, sets, params);
         if (input.type !== undefined) addUpdate(sets, params, "opportunity_type", input.type);
         if (input.title !== undefined) addUpdate(sets, params, "title", input.title);
@@ -252,7 +252,7 @@ export function createIntelligenceStore(db: DatabaseSync): IntelligencePersisten
       let decision: Decision | null = null;
       withTransaction(db, () => {
         const sets: string[] = [];
-        const params: SQLInputValue[] = [];
+        const params: StoreValue[] = [];
         appendCommonUpdates(db, organizationId, input, sets, params);
         if (input.issue !== undefined) addUpdate(sets, params, "issue", input.issue);
         if (input.rootCauses !== undefined) addUpdate(sets, params, "root_causes_json", serializeRequiredJson(input.rootCauses));
@@ -364,7 +364,7 @@ export function createIntelligenceStore(db: DatabaseSync): IntelligencePersisten
       let experiment: Experiment | null = null;
       withTransaction(db, () => {
         const sets: string[] = [];
-        const params: SQLInputValue[] = [];
+        const params: StoreValue[] = [];
         appendCommonUpdates(db, organizationId, input, sets, params);
         if (input.title !== undefined) addUpdate(sets, params, "title", input.title);
         if (input.hypothesis !== undefined) addUpdate(sets, params, "hypothesis_json", serializeRequiredJson(input.hypothesis));
@@ -408,7 +408,7 @@ export function createIntelligenceStore(db: DatabaseSync): IntelligencePersisten
 }
 
 function getRow<T extends IntelligenceRow>(
-  db: DatabaseSync,
+  db: StoreDatabase,
   table: IntelligenceTable,
   id: number,
   organizationId: number,
@@ -417,7 +417,7 @@ function getRow<T extends IntelligenceRow>(
 }
 
 function getByIdempotencyKey<T extends IntelligenceRow>(
-  db: DatabaseSync,
+  db: StoreDatabase,
   table: IntelligenceTable,
   organizationId: number,
   idempotencyKey: string,
@@ -428,10 +428,10 @@ function getByIdempotencyKey<T extends IntelligenceRow>(
 }
 
 function selectRows<T extends IntelligenceRow>(
-  db: DatabaseSync,
+  db: StoreDatabase,
   table: IntelligenceTable,
   whereSql: string,
-  whereParams: SQLInputValue[],
+  whereParams: StoreValue[],
   limit: number | undefined,
   offset: number | undefined,
 ): T[] {
@@ -459,11 +459,11 @@ function associationConditions(filter: IntelligenceAssociationFilter & { organiz
 }
 
 function appendCommonUpdates(
-  db: DatabaseSync,
+  db: StoreDatabase,
   organizationId: number,
   input: IntelligenceAssociationInput,
   sets: string[],
-  params: SQLInputValue[],
+  params: StoreValue[],
 ): void {
   if (input.targetType !== undefined) addUpdate(sets, params, "target_type", input.targetType);
   if (input.targetId !== undefined) addUpdate(sets, params, "target_id_json", serializeResourceId(input.targetId));
@@ -484,7 +484,7 @@ function appendCommonUpdates(
 }
 
 function assertCommonReferences(
-  db: DatabaseSync,
+  db: StoreDatabase,
   organizationId: number,
   input: IntelligenceAssociationInput,
 ): void {
@@ -494,16 +494,17 @@ function assertCommonReferences(
 }
 
 function assertReference(
-  db: DatabaseSync,
+  db: StoreDatabase,
   table: ReferenceTable,
   id: number | null | undefined,
   organizationId: number,
   field: string,
 ): void {
   if (id === undefined || id === null) return;
-  const tableRow = db.prepare(
-    "SELECT name FROM sqlite_master WHERE type = ? AND name = ?",
-  ).get("table", table) as { name?: string } | undefined;
+  const tableRow = db.prepare(db.dialect === "postgres"
+    ? "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = ? AND table_name = ?"
+    : "SELECT name FROM sqlite_master WHERE type = ? AND name = ?")
+    .get(db.dialect === "postgres" ? "BASE TABLE" : "table", table);
   if (!tableRow) {
     throw Object.assign(new Error(`${field} reference table is unavailable`), { statusCode: 400 });
   }
@@ -515,19 +516,19 @@ function assertReference(
   }
 }
 
-function addUpdate(sets: string[], params: SQLInputValue[], column: string, value: SQLInputValue): void {
+function addUpdate(sets: string[], params: StoreValue[], column: string, value: StoreValue): void {
   sets.push(`${column} = ?`);
   params.push(value);
 }
 
 function updateRecord<T extends IntelligenceRow, R>(
-  db: DatabaseSync,
+  db: StoreDatabase,
   table: IntelligenceTable,
   id: number,
   organizationId: number,
   expectedVersion: number | undefined,
   sets: string[],
-  params: SQLInputValue[],
+  params: StoreValue[],
   mapper: (row: T) => R,
 ): R | null {
   const current = getRow<T>(db, table, id, organizationId);
@@ -537,7 +538,7 @@ function updateRecord<T extends IntelligenceRow, R>(
   }
 
   sets.push("version = version + 1", "updated_at = ?");
-  const updateParams: SQLInputValue[] = [...params, nowIso(), id, organizationId];
+  const updateParams: StoreValue[] = [...params, nowIso(), id, organizationId];
   let sql = `UPDATE ${table} SET ${sets.join(", ")} WHERE id = ? AND organization_id = ?`;
   if (expectedVersion !== undefined) {
     sql += " AND version = ?";
@@ -550,7 +551,7 @@ function updateRecord<T extends IntelligenceRow, R>(
 }
 
 function deleteRecord(
-  db: DatabaseSync,
+  db: StoreDatabase,
   table: IntelligenceTable,
   id: number,
   organizationId: number,
@@ -559,7 +560,7 @@ function deleteRecord(
   let deleted = false;
   withTransaction(db, () => {
     let sql = `DELETE FROM ${table} WHERE id = ? AND organization_id = ?`;
-    const params: SQLInputValue[] = [id, organizationId];
+    const params: StoreValue[] = [id, organizationId];
     if (expectedVersion !== undefined) {
       sql += " AND version = ?";
       params.push(expectedVersion);

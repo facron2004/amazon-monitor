@@ -6,7 +6,7 @@ import type {
   SpApiProductInventoryEvidence,
   SpApiProductSalesEvidence
 } from "@amazon-monitor/shared";
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import {
   MAX_EFFECTIVE_METRIC_ROWS,
   SP_API_METRIC_FIELDS
@@ -42,7 +42,7 @@ interface InventoryEvidenceRow {
 
 /** Reads domain-specific evidence without mutating the legacy aggregate metric row. */
 export function getSpApiProductEvidence(
-  db: DatabaseSync,
+  db: StoreDatabase,
   productId: number,
   endDate?: string
 ): SpApiProductEvidence {
@@ -53,7 +53,7 @@ export function getSpApiProductEvidence(
     WHERE product_id = ?
       AND scope = 'sku_daily'
       AND status = 'success'
-      AND (? IS NULL OR business_date <= ?)
+      AND (CAST(? AS TEXT) IS NULL OR business_date <= ?)
     ORDER BY business_date DESC, synced_at DESC, id DESC
     LIMIT 1
   `).get(productId, endDate ?? null, endDate ?? null) as SalesEvidenceRow | undefined;
@@ -69,7 +69,7 @@ export function getSpApiProductEvidence(
  * untouched; callers decide whether a manual row should override a date.
  */
 export function listSpApiProductSalesMetrics(
-  db: DatabaseSync,
+  db: StoreDatabase,
   productId: number,
   endDate?: string,
   limit = 30,
@@ -83,8 +83,8 @@ export function listSpApiProductSalesMetrics(
     WHERE product_id = ?
       AND scope = 'sku_daily'
       AND status = 'success'
-      AND (? IS NULL OR business_date <= ?)
-      AND (? IS NULL OR business_date >= ?)
+      AND (CAST(? AS TEXT) IS NULL OR business_date <= ?)
+      AND (CAST(? AS TEXT) IS NULL OR business_date >= ?)
     ORDER BY business_date DESC, synced_at DESC, id DESC
     LIMIT ?
   `).all(productId, endDate ?? null, endDate ?? null, startDate ?? null, startDate ?? null, safeLimit) as unknown as SalesEvidenceRow[];
@@ -93,7 +93,7 @@ export function listSpApiProductSalesMetrics(
 
 /** Reads successful SKU-level SP-API rows for one organization in report order. */
 export function listSpApiOrganizationProductSalesMetrics(
-  db: DatabaseSync,
+  db: StoreDatabase,
   orgId: number,
   endDate?: string,
   limit = 1_000,
@@ -110,8 +110,8 @@ export function listSpApiOrganizationProductSalesMetrics(
       AND p.status = 'active'
       AND s.scope = 'sku_daily'
       AND s.status = 'success'
-      AND (? IS NULL OR s.business_date <= ?)
-      AND (? IS NULL OR s.business_date >= ?)
+      AND (CAST(? AS TEXT) IS NULL OR s.business_date <= ?)
+      AND (CAST(? AS TEXT) IS NULL OR s.business_date >= ?)
     ORDER BY s.business_date DESC, s.product_id ASC, s.synced_at DESC, s.id DESC
     LIMIT ?
   `).all(orgId, endDate ?? null, endDate ?? null, startDate ?? null, startDate ?? null, safeLimit) as unknown as Array<SalesEvidenceRow & { product_id: number }>;
@@ -119,7 +119,7 @@ export function listSpApiOrganizationProductSalesMetrics(
 }
 
 export function getSpApiProductInventoryEvidence(
-  db: DatabaseSync,
+  db: StoreDatabase,
   productId: number
 ): SpApiProductInventoryEvidence | null {
   const inventory = db.prepare(`
@@ -131,6 +131,111 @@ export function getSpApiProductInventoryEvidence(
     LIMIT 1
   `).get(productId) as InventoryEvidenceRow | undefined;
   return inventory ? mapInventoryEvidence(inventory) : null;
+}
+
+/**
+ * Batched `getSpApiProductEvidence` for list payloads: two statements for the
+ * whole page instead of two per product (`listProducts` used to pay 2 round
+ * trips per row for this alone).
+ *
+ * Same "latest row wins" ordering as the single-product reads above:
+ * sales by `(business_date, synced_at, id)` DESC, inventory by
+ * `(COALESCE(source_time, synced_at), id)` DESC.
+ */
+export function getSpApiProductEvidenceForProducts(
+  db: StoreDatabase,
+  productIds: readonly number[],
+  endDate?: string
+): Map<number, SpApiProductEvidence> {
+  const evidence = new Map<number, SpApiProductEvidence>();
+  if (productIds.length === 0) {
+    return evidence;
+  }
+  const placeholders = productIds.map(() => "?").join(", ");
+  const salesRows = db.prepare(`
+    SELECT * FROM (
+      SELECT id, product_id, data_source_id, sync_run_id, business_date, sessions, page_views, orders, units_sold,
+             sales_amount, buy_box_percentage, conversion_rate, currency, synced_at,
+             ROW_NUMBER() OVER (
+               PARTITION BY product_id
+               ORDER BY business_date DESC, synced_at DESC, id DESC
+             ) AS row_rank
+      FROM sp_api_sales_traffic_daily
+      WHERE product_id IN (${placeholders})
+        AND scope = 'sku_daily'
+        AND status = 'success'
+        AND (CAST(? AS TEXT) IS NULL OR business_date <= ?)
+    ) ranked
+    WHERE row_rank = 1
+  `).all(...productIds, endDate ?? null, endDate ?? null) as unknown as Array<SalesEvidenceRow & { product_id: number }>;
+  const inventoryRows = db.prepare(`
+    SELECT * FROM (
+      SELECT id, product_id, data_source_id, sync_run_id, source_time, fulfillable_quantity, reserved_quantity,
+             inbound_quantity, unfulfillable_quantity, total_quantity, synced_at,
+             ROW_NUMBER() OVER (
+               PARTITION BY product_id
+               ORDER BY COALESCE(source_time, synced_at) DESC, id DESC
+             ) AS row_rank
+      FROM sp_api_inventory_latest
+      WHERE product_id IN (${placeholders})
+        AND status = 'success'
+    ) ranked
+    WHERE row_rank = 1
+  `).all(...productIds) as unknown as Array<InventoryEvidenceRow & { product_id: number }>;
+  const salesByProduct = new Map(salesRows.map((row) => [row.product_id, row]));
+  const inventoryByProduct = new Map(inventoryRows.map((row) => [row.product_id, row]));
+  for (const productId of productIds) {
+    const sales = salesByProduct.get(productId);
+    const inventory = inventoryByProduct.get(productId);
+    evidence.set(productId, {
+      sales: sales ? mapSalesEvidence(sales) : null,
+      inventory: inventory ? mapInventoryEvidence(inventory) : null
+    });
+  }
+  return evidence;
+}
+
+/** Batched `listSpApiProductSalesMetrics`: one bounded page per product, one statement. */
+export function listSpApiProductSalesMetricsForProducts(
+  db: StoreDatabase,
+  productIds: readonly number[],
+  endDate?: string,
+  limit = 30,
+  startDate?: string
+): Map<number, OwnedProductDailyMetric[]> {
+  const metrics = new Map<number, OwnedProductDailyMetric[]>();
+  if (productIds.length === 0) {
+    return metrics;
+  }
+  const safeLimit = Number.isInteger(limit) && limit > 0 ? Math.min(limit, MAX_EFFECTIVE_METRIC_ROWS) : 30;
+  const placeholders = productIds.map(() => "?").join(", ");
+  const rows = db.prepare(`
+    SELECT * FROM (
+      SELECT id, product_id, data_source_id, sync_run_id, business_date, sessions, page_views, orders, units_sold,
+             sales_amount, buy_box_percentage, conversion_rate, currency, synced_at,
+             ROW_NUMBER() OVER (
+               PARTITION BY product_id
+               ORDER BY business_date DESC, synced_at DESC, id DESC
+             ) AS row_rank
+      FROM sp_api_sales_traffic_daily
+      WHERE product_id IN (${placeholders})
+        AND scope = 'sku_daily'
+        AND status = 'success'
+        AND (CAST(? AS TEXT) IS NULL OR business_date <= ?)
+        AND (CAST(? AS TEXT) IS NULL OR business_date >= ?)
+    ) ranked
+    WHERE row_rank <= ?
+    ORDER BY product_id ASC, business_date DESC, synced_at DESC, id DESC
+  `).all(
+    ...productIds,
+    endDate ?? null, endDate ?? null, startDate ?? null, startDate ?? null, safeLimit,
+  ) as unknown as Array<SalesEvidenceRow & { product_id: number }>;
+  for (const row of rows) {
+    const list = metrics.get(row.product_id) ?? [];
+    list.push(mapSalesMetric(row, row.product_id));
+    metrics.set(row.product_id, list);
+  }
+  return metrics;
 }
 
 function mapSalesEvidence(row: SalesEvidenceRow): SpApiProductSalesEvidence {

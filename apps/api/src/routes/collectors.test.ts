@@ -1,13 +1,19 @@
 import { DatabaseSync } from "node:sqlite";
 import request from "supertest";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { isoDate } from "@amazon-monitor/shared";
 import { createApiApp } from "../server.js";
 import { createStore, initSchema } from "../store.js";
 import { workerSpawnOptions } from "./collectors.js";
+import { restartWorkerInProcess } from "../worker.js";
 import { recordDetailCacheMiss, resetDetailCacheStats } from "../amazon/detail-cache-stats.js";
+
+vi.mock("../worker.js", () => ({ restartWorkerInProcess: vi.fn() }));
 
 afterEach(() => {
   delete process.env.AMAZON_MONITOR_API_KEY;
+  delete process.env.RUN_WORKER;
+  vi.mocked(restartWorkerInProcess).mockReset();
 });
 
 describe("worker restart process", () => {
@@ -19,6 +25,28 @@ describe("worker restart process", () => {
     expect(options.detached).toBe(true);
     expect(options.stdio).toBe("ignore");
     expect(options.shell).toBe(true);
+  });
+
+  it("uses the in-process lifecycle instead of killing the API heartbeat PID", async () => {
+    process.env.RUN_WORKER = "true";
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+    vi.mocked(restartWorkerInProcess).mockResolvedValue({ workerId: "embedded-restarted", interruptedJobIds: [7] });
+
+    const restarted = await api.post("/api/collectors/worker-restart").expect(202);
+
+    expect(restartWorkerInProcess).toHaveBeenCalledWith(store);
+    expect(restarted.body).toMatchObject({
+      started: true,
+      pid: process.pid,
+      mode: "in_process",
+      workerId: "embedded-restarted",
+      interruptedJobIds: [7]
+    });
+    db.close();
   });
 });
 
@@ -63,7 +91,7 @@ describe("collector routes", () => {
 
     const run = await api
       .post("/api/collectors/run")
-      .send({ taskType: "all", date: "2026-07-10" })
+      .send({ taskType: "all", date: "2026-07-10", confirmHistoricalDate: true })
       .expect(202);
 
     expect(run.body).toHaveLength(2);
@@ -132,7 +160,7 @@ describe("collector routes", () => {
 
     const targetedRun = await api
       .post("/api/collectors/run")
-      .send({ taskType: "keyword", targetId: enabled.id, date: "2026-07-10" })
+      .send({ taskType: "keyword", targetId: enabled.id, date: "2026-07-10", confirmHistoricalDate: true })
       .expect(202);
     expect(targetedRun.body).toEqual([expect.objectContaining({ targetId: enabled.id })]);
 
@@ -148,6 +176,50 @@ describe("collector routes", () => {
       .post("/api/collectors/run")
       .send({ taskType: "category", targetId: 99999 })
       .expect(404);
+  });
+
+  it("requires historical confirmation and rejects future dates on every collection route", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const keyword = store.createKeyword({
+      keyword: "date guarded keyword",
+      marketplace: "amazon.com",
+      crawlPages: 1,
+      status: "enabled"
+    });
+    const category = store.createCategoryMonitor({
+      name: "Date Guarded Category",
+      marketplace: "amazon.com",
+      categoryUrl: "https://www.amazon.com/Best-Sellers/date-guarded",
+      crawlTopN: 20,
+      status: "enabled"
+    });
+    const today = isoDate();
+    const historical = new Date(Date.parse(`${today}T00:00:00.000Z`) - 86_400_000).toISOString().slice(0, 10);
+    const future = new Date(Date.parse(`${today}T00:00:00.000Z`) + 86_400_000).toISOString().slice(0, 10);
+    const routes = [
+      { path: "/api/collect/run", body: { keywordId: keyword.id } },
+      { path: "/api/collectors/run", body: { taskType: "keyword", targetId: keyword.id } },
+      { path: "/api/categories/collect/run", body: {} },
+      { path: `/api/categories/${category.id}/collect`, body: {} }
+    ];
+
+    // The shared collect limiter is intentionally small; use a fresh app per
+    // route so this contract test exercises validation rather than rate limits.
+    for (const route of routes) {
+      const api = request.agent(createApiApp(store));
+      await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+      const unconfirmed = await api.post(route.path).send({ ...route.body, date: historical }).expect(409);
+      expect(unconfirmed.body.message).toContain("confirmHistoricalDate");
+      await api.post(route.path).send({ ...route.body, date: future }).expect(400);
+      await api.post(route.path).send({ ...route.body, date: historical, confirmHistoricalDate: true }).expect(202);
+    }
+    const invalidApi = request.agent(createApiApp(store));
+    await invalidApi.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+    await invalidApi.post("/api/collect/run").send({ keywordId: keyword.id, date: "2026-02-30", confirmHistoricalDate: true }).expect(400);
+    expect(store.listJobs(100, 0, 1)).toHaveLength(2);
+    db.close();
   });
 
   it("queues review VOC jobs for active products with an ASIN", async () => {
@@ -183,13 +255,13 @@ describe("collector routes", () => {
 
     const run = await api
       .post("/api/collectors/run")
-      .send({ taskType: "review_voc", date: "2026-07-10" })
+      .send({ taskType: "review_voc", date: "2026-07-10", confirmHistoricalDate: true })
       .expect(202);
     expect(run.body).toEqual([expect.objectContaining({ taskType: "review_voc", targetId: withAsin.id, status: "pending" })]);
 
     const targeted = await api
       .post("/api/collectors/run")
-      .send({ taskType: "review_voc", targetId: withAsin.id, date: "2026-07-10" })
+      .send({ taskType: "review_voc", targetId: withAsin.id, date: "2026-07-10", confirmHistoricalDate: true })
       .expect(202);
     expect(targeted.body).toEqual([expect.objectContaining({ taskType: "review_voc", targetId: withAsin.id })]);
 
@@ -227,10 +299,10 @@ describe("collector routes", () => {
       await api.post("/api/auth/login").send({ username: user.username, password: user.password }).expect(200);
 
       const expectedStatus = user.allowed ? 202 : 403;
-      await api.post("/api/collect/run").send({ keywordId: keyword.id, date: "2026-07-11" }).expect(expectedStatus);
-      await api.post("/api/collectors/run").send({ taskType: "keyword", targetId: keyword.id, date: "2026-07-11" }).expect(expectedStatus);
-      await api.post("/api/categories/collect/run").send({ date: "2026-07-11" }).expect(expectedStatus);
-      await api.post(`/api/categories/${category.id}/collect`).send({ date: "2026-07-11" }).expect(expectedStatus);
+      await api.post("/api/collect/run").send({ keywordId: keyword.id, date: "2026-07-11", confirmHistoricalDate: true }).expect(expectedStatus);
+      await api.post("/api/collectors/run").send({ taskType: "keyword", targetId: keyword.id, date: "2026-07-11", confirmHistoricalDate: true }).expect(expectedStatus);
+      await api.post("/api/categories/collect/run").send({ date: "2026-07-11", confirmHistoricalDate: true }).expect(expectedStatus);
+      await api.post(`/api/categories/${category.id}/collect`).send({ date: "2026-07-11", confirmHistoricalDate: true }).expect(expectedStatus);
 
       if (user.role === "manager" || user.role === "operator") {
         await api.post("/api/collectors/worker-restart").expect(403);
@@ -297,20 +369,20 @@ describe("collector routes", () => {
 
     const run = await api
       .post("/api/collectors/run")
-      .send({ taskType: "competitor_voc", date: "2026-12-02" })
+      .send({ taskType: "competitor_voc", date: "2026-12-02", confirmHistoricalDate: true })
       .expect(202);
     expect(run.body).toEqual([
       expect.objectContaining({ taskType: "competitor_voc", targetId: competitor.id, status: "pending" })
     ]);
 
     // "all" must not silently spend review-page visits on competitors.
-    const all = await api.post("/api/collectors/run").send({ taskType: "all", date: "2026-12-02" }).expect(202);
+    const all = await api.post("/api/collectors/run").send({ taskType: "all", date: "2026-12-02", confirmHistoricalDate: true }).expect(202);
     expect(all.body.some((job: { taskType: string }) => job.taskType === "competitor_voc")).toBe(false);
 
     // An unknown competitor target is rejected before it reaches the queue.
     await api
       .post("/api/collectors/run")
-      .send({ taskType: "competitor_voc", targetId: 9999, date: "2026-12-02" })
+      .send({ taskType: "competitor_voc", targetId: 9999, date: "2026-12-02", confirmHistoricalDate: true })
       .expect(404);
 
     db.close();
@@ -485,7 +557,17 @@ describe("collector routes", () => {
       reuses: expect.any(Number),
       concurrentPeak: expect.any(Number),
       activeLeases: expect.any(Number),
-      idleCloses: expect.any(Number)
+      idleCloses: expect.any(Number),
+      // Proxy-pool diagnostics: how often a launch had to fall back to a direct connection.
+      proxy: expect.objectContaining({
+        configuredStaticProxies: expect.any(Number),
+        activeStaticProxies: expect.any(Number),
+        maxFailures: expect.any(Number),
+        dynamicApiConfigured: expect.any(Boolean),
+        dynamicApiFailureCount: expect.any(Number),
+        directConnectionRequests: expect.any(Number),
+        exhaustedEvents: expect.any(Number)
+      })
     });
     expect(response.body.activeLeases).toBeGreaterThanOrEqual(0);
 
@@ -1030,6 +1112,33 @@ describe("collector routes", () => {
     const withRenderGap = await api.get("/api/collectors/alerts").expect(200);
     const renderCodes = withRenderGap.body.alerts.map((alert: { code: string }) => alert.code);
     expect(renderCodes).toContain("keyword_render_gap");
+    expect(withRenderGap.body).not.toHaveProperty("readouts");
+
+    const reads = [
+      vi.spyOn(store, "getQueueSummary"),
+      vi.spyOn(store, "getCollectFailureSummary"),
+      vi.spyOn(store, "getBsrQualitySummary"),
+      vi.spyOn(store, "getKeywordCoverageSummary"),
+      vi.spyOn(store, "getReviewCriticalPassStats"),
+      vi.spyOn(store, "getKeywordSerpCoverage")
+    ];
+    const bundled = await api.get("/api/collectors/alerts").query({ include: "readouts" }).expect(200);
+    for (const read of reads) expect(read).toHaveBeenCalledOnce();
+    expect(bundled.body.alerts).toEqual(withRenderGap.body.alerts);
+
+    const individualPaths = {
+      queueSummary: "/queue-summary",
+      failureSummary: "/failure-summary?days=7",
+      bsrQuality: "/bsr-quality-summary?days=7",
+      keywordCoverage: "/keyword-coverage?days=7",
+      detailCache: "/detail-cache",
+      reviewCriticalStats: "/review-critical-stats?days=30",
+      keywordSerpCoverage: "/keyword-serp-coverage?days=7"
+    };
+    for (const [key, path] of Object.entries(individualPaths)) {
+      const response = await api.get(`/api/collectors${path}`).expect(200);
+      expect(bundled.body.readouts[key]).toEqual(response.body);
+    }
     db.close();
 
   });

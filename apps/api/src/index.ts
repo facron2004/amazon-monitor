@@ -11,7 +11,8 @@ import { createApiApp } from "./server.js";
 import { enqueueScheduledSpApiSyncs } from "./services/sp-api-scheduler.js";
 import { isoDate } from "./pipeline.js";
 import { attachCronDiagnostics, createExclusiveCronRunner } from "./scheduler.js";
-import { openAppStoreHandle } from "./store.js";
+import { sortKeywordsByPriority } from "./services/keyword-priority.js";
+import { openServiceStore } from "./store/service-store.js";
 import { SCHEMA_VERSION } from "./store/migrations.js";
 import { startRuntimePruner } from "./store/runtime-pruner.js";
 import { startWorker, stopWorker } from "./worker.js";
@@ -27,14 +28,6 @@ import { closeSharedAmazonBrowser } from "./amazon/browser.js";
 const port = Number(process.env.PORT ?? 4000);
 const host = process.env.HOST ?? "127.0.0.1";
 export const bootId = randomUUID();
-const defaultDbPath = (() => {
-  try {
-    return fileURLToPath(new URL("../../../data/amazon-monitor.sqlite", import.meta.url));
-  } catch {
-    return "data/amazon-monitor.sqlite";
-  }
-})();
-
 // Set default WEB_DIST_PATH if not provided
 if (!process.env.WEB_DIST_PATH) {
   try {
@@ -45,7 +38,7 @@ if (!process.env.WEB_DIST_PATH) {
   }
 }
 
-const storeHandle = openAppStoreHandle(process.env.DB_PATH ?? defaultDbPath);
+const storeHandle = openServiceStore();
 const store = storeHandle.store;
 configureDesktopAgentStore(store);
 try {
@@ -72,22 +65,18 @@ function startCron() {
     "0 9 * * *",
     createExclusiveCronRunner("daily-collection", async () => {
       const date = isoDate();
-      const keywords = store.listKeywords({ status: "enabled" });
-      for (const k of keywords) {
-        store.pushJob("keyword", k.id, date, k.orgId);
-      }
+      // 采集队列按 created_at/id 先到先执行；按 S→A→B→C 入队，队列拥塞时
+      // 核心成交词先刷新，优先级不再只是展示标签。
+      const keywords = sortKeywordsByPriority(store.listKeywords({ status: "enabled" }));
+      store.pushJobs("keyword", keywords, date);
       const categories = store.listCategoryMonitors({ status: "enabled" });
-      for (const c of categories) {
-        store.pushJob("category", c.id, date, c.orgId);
-      }
+      store.pushJobs("category", categories, date);
       // Review VOC：入队所有有 ASIN 的在售产品；新鲜度 TTL 在执行时跳过，
       // 不会因为每日入队而增加实际页面访问。
       const reviewProducts = store
         .listProducts({ status: "active", limit: 1000 })
         .filter((product) => product.asin.trim().length > 0);
-      for (const product of reviewProducts) {
-        store.pushJob("review_voc", product.id, date, product.orgId);
-      }
+      store.pushJobs("review_voc", reviewProducts, date);
     }),
     { timezone: "Asia/Shanghai", name: "daily-collection", noOverlap: true }
   );
@@ -151,7 +140,9 @@ export function startServer(silent = false) {
   }
   server = createApiApp(store, {
     agentRuntime,
-    setupToken: process.env.DESKTOP_SETUP_TOKEN,
+    // One-time first-run admin token: either explicit key works, so a Docker
+    // deployment documented with AMAZON_MONITOR_SETUP_TOKEN is not a no-op.
+    setupToken: process.env.DESKTOP_SETUP_TOKEN ?? process.env.AMAZON_MONITOR_SETUP_TOKEN,
     bootId,
     schemaVersion: SCHEMA_VERSION,
   }).listen(port, host, () => {
@@ -184,7 +175,7 @@ export async function stopServer(): Promise<void> {
   try {
     storeHandle.checkpoint();
   } catch (error) {
-    console.error("[API] SQLite checkpoint failed during shutdown:", error);
+    console.error("[API] Database checkpoint failed during shutdown:", error);
   } finally {
     storeHandle.close();
     storeClosed = true;

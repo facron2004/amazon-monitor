@@ -126,6 +126,12 @@ button.chart-summary-item {
   background-color: var(--apple-separator);
 }
 
+/* Keep the status readable on Element Plus' tinted tag background, independent
+ * of the parent button's secondary-label colour. */
+.chart-summary-review :deep(.el-tag__content) {
+  color: var(--apple-label);
+}
+
 .chart-action-path {
   background: var(--apple-canvas-sunken);
   border: 1px solid var(--apple-separator);

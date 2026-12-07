@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type {
   DataSourceDomainHealth,
   DataSourceDomainHealthStatus,
@@ -27,7 +27,7 @@ interface DataSourceDomainHealthRow {
   updated_at: string;
 }
 
-export function createDataSourceHealthStore(db: DatabaseSync): DataSourceHealthStoreMethods {
+export function createDataSourceHealthStore(db: StoreDatabase): DataSourceHealthStoreMethods {
   return {
     upsertDataSourceDomainHealth(input) {
       assertSourceAndStoreOwnership(db, input.dataSourceId, input.commerceStoreId, input.orgId);
@@ -79,7 +79,7 @@ export function createDataSourceHealthStore(db: DatabaseSync): DataSourceHealthS
 }
 
 function assertSourceAndStoreOwnership(
-  db: DatabaseSync,
+  db: StoreDatabase,
   dataSourceId: number,
   commerceStoreId: number,
   orgId: number

@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sanitizeBestsellerSnapshotRows } from "./review-guards.js";
 import { categorySchemaSql } from "./schema/category-schema.js";
 import type { BestsellerSnapshotRow } from "./snapshot-mappers.js";
@@ -40,22 +40,29 @@ describe("sanitizeBestsellerSnapshotRows", () => {
     }
   });
 
-  it.each(["bounded", "wide"])("preserves legacy snapshots that share a date for %s reads", (size) => {
+  it.each(["bounded", "wide"])("limits the legacy window to pairs that share a date for %s reads", (size) => {
     const db = new DatabaseSync(":memory:");
     try {
       db.exec(categorySchemaSql);
       const insert = db.prepare(`
         INSERT INTO amazon_bestseller_rank_snapshot
           (category_id, asin, snapshot_date, review_count, category_name, marketplace, rank_no, title)
-        VALUES (1, 'LEGACY', ?, ?, 'Ice Makers', ?, 1, 'Ice Maker')`);
-      insert.run("2026-11-01", 12000, "amazon.com");
-      insert.run("2026-11-03", 22, "amazon.com");
-      insert.run("2026-11-03", 22, "amazon.co.uk");
+        VALUES (?, 'LEGACY', ?, ?, 'Ice Makers', ?, 1, 'Ice Maker')`);
+      insert.run(1, "2026-11-01", 12000, "amazon.com");
+      insert.run(1, "2026-11-03", 22, "amazon.com");
+      insert.run(1, "2026-11-03", 22, "amazon.co.uk");
+      insert.run(2, "2026-11-03", 250, "amazon.com");
       if (size === "wide") addWideHistoryRows(db);
       const rows = db.prepare("SELECT * FROM amazon_bestseller_rank_snapshot WHERE snapshot_date = ? ORDER BY id")
         .all("2026-11-03") as unknown as BestsellerSnapshotRow[];
 
+      const prepare = vi.spyOn(db, "prepare");
       expect(sanitizeBestsellerSnapshotRows(db, rows)).toEqual(rows);
+      const windows = prepare.mock.calls.filter(([sql]) => sql.includes("LAG(s.review_count)"));
+      expect(windows).toHaveLength(1);
+      expect(windows[0][0].match(/\?/g)).toHaveLength(2);
+      const plan = db.prepare(`EXPLAIN QUERY PLAN ${windows[0][0]}`).all(1, "LEGACY");
+      expect(plan.some((step) => String(step.detail).includes("idx_bestseller_review_history"))).toBe(false);
     } finally {
       db.close();
     }

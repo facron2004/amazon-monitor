@@ -43,6 +43,8 @@ export const useAgentOsStore = defineStore("agentOs", () => {
   const dataQualityError = ref<string | null>(null);
   const actionError = ref<string | null>(null);
   const actionBusyId = ref<number | null>(null);
+  const goalSaving = ref(false);
+  const goalError = ref<string | null>(null);
   const signalBusyId = ref<string | null>(null);
   const executions = ref<Record<number, AgentOsActionExecution>>({});
   const selectedRunId = ref<string | null>(null);
@@ -144,6 +146,29 @@ export const useAgentOsStore = defineStore("agentOs", () => {
 
   function selectRun(id: string): void {
     selectedRunId.value = id;
+  }
+
+  async function createGoal(input: {
+    type: string;
+    metric: string;
+    targetValue: number;
+    currentValue: number | null;
+    deadline: string | null;
+    priority: number;
+  }): Promise<AgentOsGoal> {
+    if (goalSaving.value) throw new Error("Goal 正在创建，请勿重复提交");
+    goalSaving.value = true;
+    goalError.value = null;
+    try {
+      const goal = await agentOsApi.createGoal(input);
+      await fetchWorkspace();
+      return goal;
+    } catch (cause) {
+      goalError.value = cause instanceof Error ? cause.message : String(cause);
+      throw cause;
+    } finally {
+      goalSaving.value = false;
+    }
   }
 
   async function approveAction(action: AgentOsActionProposal): Promise<void> {
@@ -249,10 +274,13 @@ export const useAgentOsStore = defineStore("agentOs", () => {
     dataQualityError,
     actionError,
     actionBusyId,
+    goalSaving,
+    goalError,
     signalBusyId,
     executions,
     selectedRunId,
     fetchWorkspace,
+    createGoal,
     investigateSignal,
     ignoreSignal,
     selectRun,

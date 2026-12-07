@@ -67,4 +67,23 @@ describe("alert re-run idempotency", () => {
     expect(store.listAlerts({ keyword: "ice maker", date: "2026-07-17" })).toHaveLength(1);
     expect(store.listAlerts({ keyword: "portable ice", date: "2026-07-18" })).toHaveLength(1);
   });
+
+  it("keeps the prior alerts when a later replacement batch fails", () => {
+    db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const scope = { keyword: "ice maker", date: "2026-07-18" };
+    const alerts = Array.from({ length: 25 }, (_, index) => buildAlert({ alertContent: `Fixture alert ${index}` }));
+    store.insertAlerts(alerts);
+    const before = store.listAlerts(scope);
+    expect(before.map(({ alertContent }) => alertContent)).toEqual(alerts.map(({ alertContent }) => alertContent).reverse());
+
+    db.exec(`CREATE TRIGGER reject_alert_fixture BEFORE INSERT ON amazon_alert_log
+      WHEN NEW.alert_content = 'reject replacement' BEGIN SELECT RAISE(ABORT, 'Rejected fixture'); END;`);
+    expect(() => store.runInTransaction(() => {
+      store.deleteAlertsForKeywordDate(scope.keyword, scope.date);
+      store.insertAlerts([...alerts, buildAlert({ alertContent: "reject replacement" })]);
+    })).toThrow("Rejected fixture");
+    expect(store.listAlerts(scope)).toEqual(before);
+  });
 });

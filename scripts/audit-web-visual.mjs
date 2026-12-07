@@ -180,7 +180,7 @@ function mintSession(snapshot) {
 }
 
 function startApi(snapshot) {
-  const child = spawn(process.execPath, ["--import", "tsx", "apps/api/src/index.ts"], {
+  const child = spawn(process.execPath, ["--import", "tsx", "scripts/audit-web-visual-server.ts"], {
     cwd: repoRoot,
     env: Object.assign({}, process.env, {
       DB_PATH: snapshot,
@@ -345,19 +345,26 @@ const CONTRAST_AUDIT = (minRatio) => {
     const label = (button.innerText || "").replace(/\s+/g, " ").trim();
     if (!label) continue;
 
-    let carrier = button;
-    for (const node of Array.from(button.querySelectorAll("*"))) {
+    // Measure the element that actually renders the label text. The previous
+    // "last descendant without text children" rule picked decorative leaves
+    // (progress bars, icons), whose transparent colour yields a meaningless
+    // 1:1 ratio instead of the text contrast.
+    const textOwners = [];
+    for (const node of [button, ...button.querySelectorAll("*")]) {
       const nodeStyle = getComputedStyle(node);
       if (nodeStyle.display === "none" || nodeStyle.visibility === "hidden") continue;
-      if (!(node.innerText || "").trim()) continue;
-      const childHasText = Array.from(node.children).some((child) => (child.innerText || "").trim());
-      if (!childHasText) carrier = node;
+      const ownsText = Array.from(node.childNodes).some(
+        (child) => child.nodeType === 3 && String(child.textContent || "").trim()
+      );
+      if (ownsText) textOwners.push(node);
     }
+    const carrier = textOwners.length > 0 ? textOwners[textOwners.length - 1] : button;
 
     const foreground = parseColor(getComputedStyle(carrier).color);
-    if (!foreground) continue;
+    if (!foreground || foreground.a === 0) continue;
     const background = backgroundOf(carrier);
     const alpha = foreground.a * opacityOf(carrier);
+    if (alpha === 0) continue;
     const solid = blend({ r: foreground.r, g: foreground.g, b: foreground.b, a: alpha }, background);
     const score = ratio(solid, background);
     if (score < minRatio) {
@@ -481,6 +488,18 @@ async function main() {
     await page.goto(origin + "/", { waitUntil: "domcontentloaded", timeout: 60000 });
     await page.waitForSelector(".sidebar", { timeout: 60000 });
 
+    // Negative control: with this flag the audit injects a knowingly unreadable
+    // button. A green run then proves the contrast gate can still fail instead of
+    // silently measuring nothing.
+    if (process.env.AUDIT_INJECT_CONTRAST_PROBE === "1") {
+      await page.evaluate(() => {
+        const probe = document.createElement("button");
+        probe.textContent = "AUDIT CONTRAST PROBE";
+        probe.style.cssText = "color:#f8f8f8;background:#ffffff;padding:4px;position:fixed;left:0;top:0;z-index:1";
+        document.body.appendChild(probe);
+      });
+    }
+
     for (const tab of tabs) {
       const opened = await openView(page, tab.label).catch(() => false);
       if (!opened) {
@@ -493,6 +512,9 @@ async function main() {
         ? await page.evaluate(DENSITY_AUDIT, DENSITY_LIMITS)
         : [];
       report.views.push({ key: tab.key, label: tab.label, overflow, contrast, density });
+    }
+    if (tabs.length > 0 && report.views.every((view) => view.skipped)) {
+      throw new Error("No requested views could be opened; the audit has no visual coverage");
     }
   } catch (error) {
     report.error = error instanceof Error ? error.message : String(error);
@@ -539,7 +561,11 @@ async function main() {
       }
     }
     console.log("");
-    console.log("FINDINGS overflow=" + totals.overflow + " contrast=" + totals.contrast + " density=" + totals.density);
+    if (report.error) {
+      console.log("AUDIT FAILED — no valid findings were collected");
+    } else {
+      console.log("FINDINGS overflow=" + totals.overflow + " contrast=" + totals.contrast + " density=" + totals.density);
+    }
   }
 
   process.exitCode = totals.overflow + totals.contrast + totals.density > 0 || report.error ? 1 : 0;

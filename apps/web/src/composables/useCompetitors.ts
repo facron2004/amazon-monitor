@@ -34,7 +34,8 @@ export function useCompetitors(options: UseCompetitorsOptions) {
   const selectCompetitorFolder = (keywordId: number | null) => store.selectCompetitorFolder(keywordId);
   const openCompetitorDrawer = (item: CompetitorPoolItem) => store.openCompetitorDrawer(item);
   const closeCompetitorDrawer = () => store.closeCompetitorDrawer();
-  const openProductActivityCalendar = (item: CompetitorPoolItem) => store.openProductActivityCalendar(item, options.date.value);
+  const openProductActivityCalendar = (item: CompetitorPoolItem) =>
+    store.openProductActivityCalendar(item, options.date.value, options.setError);
   const openAmazon = (item: CompetitorPoolItem) => store.openAmazon(item);
 
   return {

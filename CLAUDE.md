@@ -2,7 +2,7 @@
 
 ## 项目概览
 
-Node 22.12+ / Vue 3 / Express 4 / Playwright / SQLite 的 monorepo 项目。用于监控 Amazon 关键词搜索排名和类目 BSR 榜单。
+Node 22.12+ / Vue 3 / Express 4 / Playwright / PostgreSQL 16+（服务端）与 node:sqlite（Electron 桌面版，已停止维护）的 monorepo 项目。用于监控 Amazon 关键词搜索排名和类目 BSR 榜单。
 
 ## 常用命令
 
@@ -18,14 +18,21 @@ npm run collect:category # CLI 仅类目采集
 npm run worker           # 启动 worker 处理队列任务
 npm run audit:web-visual # 前端视觉审计（表格溢出 + 按钮文字对比度 + 密度预算，只读库快照）
 npm run verify:web-tokens # 硬编码色值闸门（禁止新增绕过设计令牌的色值）
+npm run verify:db:postgres-sql    # PG 方言闸门：拦 SQLite 语法 + 列非 sargable / 逐行往返热点
+npm run verify:db:postgres-schema # PG 表结构漂移：postgres-schema.sql 与代码期望逐列比对（需可达 PG）
+npm run verify:db:postgres        # PG 运行时冒烟：schema + 登录 + 队列锁 + Worker + 全文检索（需可达 PG）
+npm run verify:db:postgres-routes # PG 全路由冒烟：内省 Express 路由表，逐条打真实 HTTP（需可达 PG）
+npm run migrate:db:postgres       # SQLite → PostgreSQL 一次性搬运
 ```
 
 ## 技术约束
 
 - **Node.js >= 22.12.0**：使用内置 `node:sqlite`，不支持低版本
-- **Express 4.x**：不要升级到 5（静态文件兼容性问题）
+- **数据库双引擎**：独立 API / Worker / 采集 CLI 连 PostgreSQL（`openServiceStore()`）；只有 Electron 桌面版与单元测试用 SQLite。Store 层通过 `StoreDatabase` 抽象共用，**共享代码里不允许 SQLite 专有语法**，`npm run verify:db:postgres-sql` 会拦下
+- **PG 每条语句一次往返（0.2–0.4 ms）**：`PostgresDatabase` 是同步 shim，写库必须用 `insertRowsInBatches` 批量写，读路径禁止在循环里 prepare
 - **node:sqlite 不支持嵌套 BEGIN/COMMIT**：项目用 SAVEPOINT 实现嵌套安全（见 `apps/api/src/store/sql-utils.ts` 的 `withTransaction`）
-- **SQLite OFFSET 需要 LIMIT**：当 limit 未提供但有 offset 时，使用 `LIMIT -1 OFFSET n`
+- **SQLite OFFSET 需要 LIMIT**：当 limit 未提供但有 offset 时，使用 `LIMIT -1 OFFSET n`（PostgreSQL 不接受负 LIMIT）
+- **PostgreSQL schema 是静态文件**：`apps/api/src/store/postgres-schema.sql`，新增表/列必须同步，`npm run verify:db:postgres-schema` 会比对
 
 ## 架构要点
 
@@ -86,7 +93,7 @@ npx vitest run apps/api/src/amazon/retry.test.ts  # 单文件
 npx vitest run --silent                           # 静默模式
 ```
 
-当前：五个工作区共 301 个测试文件、1927 个测试用例（`npm run test:unit` 按 workspace 串行执行）；另有 3 个 Playwright 浏览器用例由 `npm run test:browser` 覆盖。
+当前：五个工作区共 365 个测试文件、2742 个测试用例（`npm run test:unit` 按 workspace 串行执行）；另有 5 个 Playwright 浏览器文件、43 个用例由 `npm run test:browser` 覆盖（配置里已串行，避免多实例 Chromium 争用导致抖动）。
 
 ## 编码约定
 
@@ -102,8 +109,16 @@ npx vitest run --silent                           # 静默模式
 |------|------|
 | `apps/api/src/store/types.ts` | Store 接口定义（10+ 子接口） |
 | `apps/api/src/store/sql-utils.ts` | SQL 工具函数 |
-| `apps/api/src/store/db.ts` | 数据库初始化 + Schema 迁移 |
-| `apps/api/src/store/migration-utils.ts` | 迁移工具 + 版本追踪 |
+| `apps/api/src/store/db.ts` | 数据库初始化 + Schema 迁移（SQLite 启动路径） |
+| `apps/api/src/store/migration-utils.ts` | 迁移工具 + 版本追踪（两库通用的 upsert / 列探测） |
+| `apps/api/src/store/store-database.ts` | `StoreDatabase` 抽象：SQLite 与 PostgreSQL 共用 |
+| `apps/api/src/store/postgres-database.ts` | PostgreSQL 同步 shim（worker 线程 + `?`→`$n` 重写） |
+| `apps/api/src/store/postgres-schema.sql` | PostgreSQL 静态 schema（87 张表） |
+| `apps/api/src/store/service-store.ts` | 服务端唯一入口：建 schema、补索引、种默认组织 |
+| `apps/api/src/store/schema/postgres-indexes.ts` | PostgreSQL 专属索引（表达式索引 / GIN） |
+| `scripts/verify-postgres-sql.mjs` | SQL 方言闸门 |
+| `scripts/verify-postgres-schema-drift.ts` | 表结构漂移闸门 |
+| `scripts/verify-postgres-routes.mjs` | 全路由冒烟探针 |
 | `apps/api/src/pipeline.ts` | 关键词采集流程 |
 | `apps/api/src/category-pipeline.ts` | 类目采集流程（含数据质量分级） |
 | `apps/api/src/amazon/page-guards.ts` | CAPTCHA/封锁检测 |

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { ElButton, ElTag } from "element-plus";
-import { BrainCircuit, CircleAlert, Database, FlaskConical, GitBranch, Lightbulb, RefreshCw, Target, Waypoints } from "@lucide/vue";
+import { BrainCircuit, CircleAlert, Database, FlaskConical, GitBranch, Lightbulb, Plus, RefreshCw, Target, Waypoints } from "@lucide/vue";
 import type { AgentOsActionProposal } from "../api-agent-os";
 import { useWriteAccess } from "../composables/useWriteAccess";
 import { useAgentOsStore } from "../stores/agentOs";
@@ -11,6 +11,8 @@ import AgentOsActionPanel from "./agent-os/AgentOsActionPanel.vue";
 import AgentOsIntelligencePanel from "./agent-os/AgentOsIntelligencePanel.vue";
 import WorkflowRunTimeline from "./agent-os/WorkflowRunTimeline.vue";
 import AgentOsSignalFeed from "./agent-os/AgentOsSignalFeed.vue";
+import GoalCreateDialog from "./agent-os/GoalCreateDialog.vue";
+import { useRoleAccess } from "../composables/useRoleAccess";
 
 const store = useAgentOsStore();
 const {
@@ -38,6 +40,8 @@ const {
   executions,
 } = storeToRefs(store);
 const { canWrite } = useWriteAccess("manage_workflow");
+const { allowed: canManageGoals } = useRoleAccess(["admin", "operator"]);
+const goalCreateOpen = ref(false);
 
 const latestMemory = computed(() => memory.value.slice(0, 4));
 
@@ -76,10 +80,13 @@ async function ignoreSignal(signal: import("../api-agent-os").AgentOsSignal): Pr
         <h2>目标驱动运营中枢</h2>
         <p class="agent-os-toolbar__hint">Goal → Memory → Supervisor → Workflow → Action / Outcome</p>
       </div>
-      <ElButton :loading="loading" @click="store.fetchWorkspace()">
-        <template #icon><RefreshCw :size="14" /></template>
-        刷新数据
-      </ElButton>
+      <div class="agent-os-toolbar__actions">
+        <ElButton v-if="canManageGoals" type="primary" @click="goalCreateOpen = true"><Plus :size="14" />创建 Goal</ElButton>
+        <ElButton :loading="loading" @click="store.fetchWorkspace()">
+          <template #icon><RefreshCw :size="14" /></template>
+          刷新数据
+        </ElButton>
+      </div>
     </header>
 
     <p v-if="error" class="agent-os-error" role="alert">
@@ -150,8 +157,9 @@ async function ignoreSignal(signal: import("../api-agent-os").AgentOsSignal): Pr
     </div>
 
     <p v-if="!signals.length && !goals.length && !runs.length && !memory.length && !actions.length && !opportunities.length && !decisions.length && !experiments.length && !dataQuality && !loading" class="agent-os-empty-note">
-      当前组织还没有 Agent OS 数据。可先通过 API 创建 Goal 或 Workflow Run，再回到此处查看证据链。
+      当前组织还没有 Agent OS 数据。可先创建运营 Goal 或从排名异动启动调查，再回到此处查看证据链。
     </p>
+    <GoalCreateDialog v-model="goalCreateOpen" />
   </section>
 </template>
 
@@ -171,6 +179,7 @@ async function ignoreSignal(signal: import("../api-agent-os").AgentOsSignal): Pr
 .agent-os-metrics span,
 .agent-os-error { align-items: center; display: flex; }
 .agent-os-toolbar { gap: 18px; justify-content: space-between; }
+.agent-os-toolbar__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .agent-os-toolbar h2 { margin: 2px 0 0; }
 .agent-os-toolbar .eyebrow { gap: 6px; margin-bottom: 2px; }
 .agent-os-toolbar__hint { /* WCAG: 12px hint needs 4.5:1; tertiary only reaches ~3.6:1 on white. */ color: var(--apple-label-secondary); font-size: 12px; margin: 7px 0 0; }

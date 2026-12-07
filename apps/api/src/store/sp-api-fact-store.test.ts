@@ -122,6 +122,38 @@ describe("SP-API fact promotion", () => {
     expect(db.prepare("SELECT COUNT(*) AS count FROM sp_api_inventory_snapshots").get()).toEqual({ count: 1 });
   });
 
+  it("counts mixed sales inserts and successive updates of the same business key", () => {
+    const context = createFactContext();
+    const facts = Array.from({ length: 44 }, (_, index) => ({
+      ...context, businessDate: "2026-07-27", marketplace: "US", scope: "sku_daily" as const,
+      sellerSku: `SKU-${index}`, salesAmount: index, currency: "USD"
+    }));
+    store.promoteSpApiSalesTrafficFacts([facts[0]]);
+    const result = store.promoteSpApiSalesTrafficFacts([...facts, { ...facts[0], salesAmount: 99 }]);
+
+    expect(result).toEqual({ importedRows: 45, createdRecords: 43, updatedRecords: 2 });
+    expect(db.prepare("SELECT COUNT(*) AS count FROM sp_api_sales_traffic_daily").get()).toEqual({ count: 44 });
+    expect(db.prepare("SELECT sales_amount FROM sp_api_sales_traffic_daily WHERE seller_sku = ?").get(facts[0].sellerSku))
+      .toEqual({ sales_amount: 99 });
+  });
+
+  it("updates the repeated inventory row in both the run snapshot and latest state", () => {
+    const context = createFactContext();
+    const inventoryRun = store.createDataSourceSyncRun({
+      orgId: context.orgId,
+      dataSourceId: context.dataSourceId,
+      operation: "sp_api_fba_inventory_incremental_sync",
+      domain: "fba_inventory",
+      credentialVersion: 1,
+      idempotencyKey: "inventory-repeat"
+    });
+    const fact = { ...context, syncRunId: inventoryRun.id, marketplace: "US", sellerSku: "repeat", fulfillableQuantity: 4 };
+    expect(store.promoteSpApiInventoryFacts([fact, { ...fact, fulfillableQuantity: 9 }]))
+      .toEqual({ importedRows: 2, createdRecords: 1, updatedRecords: 1 });
+    expect(db.prepare("SELECT fulfillable_quantity FROM sp_api_inventory_snapshots").all()).toEqual([{ fulfillable_quantity: 9 }]);
+    expect(db.prepare("SELECT fulfillable_quantity FROM sp_api_inventory_latest").all()).toEqual([{ fulfillable_quantity: 9 }]);
+  });
+
   it("exposes sales and FBA evidence on owned SKUs without overwriting manual metrics", () => {
     const context = createFactContext();
     const product = store.createProduct({
@@ -256,14 +288,17 @@ describe("SP-API fact promotion", () => {
 
   it("rolls back promotion when the worker lease guard is lost before commit", () => {
     const context = createFactContext();
+    const count = db.prepare("SELECT COUNT(*) AS count FROM sp_api_sales_traffic_daily");
     expect(() => store.promoteSpApiSalesTrafficFacts([{
       ...context,
       businessDate: "2026-07-27",
       marketplace: "US",
       scope: "store_daily",
       currency: "USD"
-    }], { ensureActive: () => { throw new DOMException("lost lease", "AbortError"); } })).toThrow("lost lease");
-    expect(db.prepare("SELECT COUNT(*) AS count FROM sp_api_sales_traffic_daily").get()).toEqual({ count: 0 });
+    }], { ensureActive: () => {
+      if (count.get()?.count === 1) throw new DOMException("lost lease", "AbortError");
+    } })).toThrow("lost lease");
+    expect(count.get()).toEqual({ count: 0 });
   });
 
   it("uses effective fields for organization metric reports and preserves pagination", () => {

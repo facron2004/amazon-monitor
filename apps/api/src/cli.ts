@@ -1,25 +1,15 @@
-import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import { runCategoryCollectionForAll } from "./category-pipeline.js";
 import { loadEnv } from "./notifier.js";
 import { runCollectionForAll } from "./pipeline.js";
 import { runCompetitorVocCollection } from "./competitor-voc-pipeline.js";
 import { runReviewVocCollectionForAll } from "./review-voc-pipeline.js";
 import { formatCategorySnapshotQualityAudits, listCategorySnapshotQualityAudits } from "./quality-audit.js";
-import { openAppStore } from "./store.js";
+import { openServiceStore } from "./store/service-store.js";
 
 loadEnv();
 
-const defaultDbPath = (() => {
-  try {
-    return fileURLToPath(new URL("../../../data/amazon-monitor.sqlite", import.meta.url));
-  } catch {
-    return "data/amazon-monitor.sqlite";
-  }
-})();
-
-const dbPath = process.env.DB_PATH ?? defaultDbPath;
-const store = openAppStore(dbPath);
+const storeHandle = openServiceStore();
+const { store } = storeHandle;
 
 async function main() {
   const command = process.argv[2] || "collect";
@@ -60,14 +50,16 @@ async function main() {
 
       default:
         showHelp();
-        process.exit(1);
+        process.exitCode = 1;
+        return;
     }
 
     console.log("\nCollection finished.\n");
-    process.exit(0);
   } catch (error) {
     console.error("\nCommand failed:", error instanceof Error ? error.message : error);
-    process.exit(1);
+    process.exitCode = 1;
+  } finally {
+    storeHandle.close();
   }
 }
 
@@ -160,13 +152,8 @@ async function runCompetitorVocs(limitArg?: string) {
 }
 
 async function runQuality(snapshotDate?: string) {
-  const db = new DatabaseSync(dbPath, { readOnly: true });
-  try {
-    const audits = listCategorySnapshotQualityAudits(db, snapshotDate);
-    console.log(formatCategorySnapshotQualityAudits(audits));
-  } finally {
-    db.close();
-  }
+  const audits = listCategorySnapshotQualityAudits(storeHandle.db, snapshotDate);
+  console.log(formatCategorySnapshotQualityAudits(audits));
 }
 
 function printFailureHint(failedCount: number) {

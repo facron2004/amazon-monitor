@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KeywordMonitor } from "@amazon-monitor/shared";
 import { chromium, type Page } from "playwright";
 import { setDeliveryZipCode } from "./amazon/delivery-location.js";
+import { probeBestSellerCards } from "./amazon/parsers/bestseller-card-parser.js";
 import {
   SEARCH_CARD_SELECTOR,
   buildBestSellerPageUrl,
@@ -82,6 +83,41 @@ describe("amazon best seller url", () => {
 });
 
 describe("amazon collector parsers", () => {
+  it("counts unique eligible Best Sellers ranks before reading commercial fields", async () => {
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`
+        <div data-testid="product-card" data-asin="B0SEEN0001"><span class="zg-bdg-text">#1</span></div>
+        <div data-testid="product-card" data-asin="B0SEEN0001"><span class="zg-bdg-text">#2</span></div>
+        <div data-testid="product-card"><a href="/dp/B0ELIG0001">Fixture product</a></div>
+        <div data-testid="product-card" data-asin="B0ELIG0002">
+          <div>#4</div>
+          <span class="a-price"><span class="a-offscreen">$50.99</span></span>
+        </div>
+        <div data-testid="product-card" data-asin="B0LATER001"><span class="zg-bdg-text">#9</span></div>
+      `);
+      const input = {
+        categoryName: "Fixture",
+        categoryUrl: "https://www.amazon.com/zgbs",
+        probe: { topN: 4, seenAsins: ["B0SEEN0001"], expectedOnPage: 3, stopOnStable: false, finalPass: false }
+      };
+      const counts = { inRange: 3, unseen: 2 };
+      expect(await page.evaluate(probeBestSellerCards, input)).toEqual(counts);
+
+      await page.locator(".a-offscreen").evaluate((element) => { element.textContent = "$45.99"; });
+      expect(await page.evaluate(probeBestSellerCards, {
+        ...input,
+        probe: { ...input.probe, previousCounts: counts }
+      })).toMatchObject([
+        { asin: "B0ELIG0001", rank: 3 },
+        { asin: "B0ELIG0002", rank: 4, currentPrice: 45.99 }
+      ]);
+    } finally {
+      await browser.close();
+    }
+  });
+
   it("preserves Best Sellers decimals when the visible price uses separate cents", async () => {
     const browser = await chromium.launch({ headless: true });
     try {
@@ -608,6 +644,39 @@ describe("SERP lazy-load scrolling", () => {
     }
   }, 30000);
 
+  it("ignores blank ASIN cards and reads fields updated during the final stable pass", async () => {
+    vi.stubEnv("AMAZON_SEARCH_EXPECTED_CARDS", "3");
+    vi.stubEnv("AMAZON_SEARCH_STABLE_PASSES", "2");
+    vi.stubEnv("AMAZON_SEARCH_SCROLL_DELAY_MS", "10");
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage();
+      await page.setContent(`
+        <article data-component-type="s-search-result" data-asin="B0STABLE01">
+          <h2><span>Fixture</span></h2>
+          <span class="a-price"><span class="a-offscreen">$40.99</span></span>
+        </article>
+        <article data-component-type="s-search-result" data-asin=""></article>
+        <article data-component-type="s-search-result" data-asin="  "></article>
+      `);
+
+      let checks = 0;
+      const { products } = await extractSearchCardsWithScroll(page, {
+        async assertPageReady() {
+          checks += 1;
+          await page.locator(".a-offscreen").evaluate((element, price) => {
+            element.textContent = price;
+          }, checks === 1 ? "$41.99" : "$42.99");
+        }
+      });
+
+      expect(checks).toBe(2);
+      expect(products).toMatchObject([{ asin: "B0STABLE01", currentPrice: 42.99 }]);
+    } finally {
+      await browser.close();
+    }
+  }, 30000);
+
   it("reads the results header and skips scrolling when the page is already full", async () => {
     vi.stubEnv("AMAZON_SEARCH_SCROLL_DELAY_MS", "10");
     const browser = await chromium.launch({ headless: true });
@@ -689,7 +758,7 @@ function lazySearchFixture(initial: number, perScroll: number, total: number, he
 }
 
 describe("SERP merchandising signals", () => {
-  it("reads the card badge and the monthly purchase social proof", async () => {
+  it("reads merchandising signals and commercial fallbacks from search cards", async () => {
     const browser = await chromium.launch({ headless: true });
     try {
       const page = await browser.newPage();
@@ -710,6 +779,16 @@ describe("SERP merchandising signals", () => {
           <h2><a href="/dp/B0BADGE003"><span>GoveeLife Clear Ice Maker</span></a></h2>
           <span class="a-price"><span class="a-offscreen">$129.99</span></span>
         </div>
+        <div data-component-type="s-search-result" data-asin="B0BADGE004">
+          <div>Overall Pick</div>
+          <h2><a href="/dp/B0BADGE004"><span>Compact Ice Maker</span></a></h2>
+          <div hidden>Sponsored 9K+ bought in past month</div>
+          <div>1,720 customer reviews</div>
+          <div>$124.95 (3 used offers)</div>
+          <span class="s-coupon-unclipped">Save $20</span>
+          <span class="s-coupon-unclipped"> </span>
+          <span class="s-coupon-unclipped">with coupon</span>
+        </div>
       `);
 
       const products = await page.evaluate(extractSearchCards);
@@ -718,8 +797,15 @@ describe("SERP merchandising signals", () => {
         { asin: "B0BADGE001", cardBadge: "Amazon's Choice", boughtInPastMonth: 1000 },
         // A title that merely contains "Best Seller" must not become a badge.
         { asin: "B0BADGE002", cardBadge: null, boughtInPastMonth: 2000 },
-        { asin: "B0BADGE003", cardBadge: null, boughtInPastMonth: null }
+        { asin: "B0BADGE003", cardBadge: null, boughtInPastMonth: null },
+        { asin: "B0BADGE004", cardBadge: "Overall Pick", boughtInPastMonth: null }
       ]);
+      expect(products[3]).toMatchObject({
+        currentPrice: 124.95,
+        reviewCount: 1720,
+        couponText: "Save $20 with coupon",
+        isSponsored: false
+      });
     } finally {
       await browser.close();
     }

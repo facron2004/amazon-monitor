@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { analyzeCategorySignals } from "@amazon-monitor/shared";
-import type { CategoryMonitor } from "@amazon-monitor/shared";
+import type { BestsellerRankSnapshot, CategoryMonitor } from "@amazon-monitor/shared";
 import { createCategoryInsightStore } from "./category-insight-store.js";
 import { createCategorySnapshotStore } from "./category-snapshot-store.js";
 import { createCompetitorStore } from "./competitor-store.js";
@@ -47,6 +47,44 @@ it("requires three strictly improving ranks in the requested category and organi
     expect(store.getCategoryThreeDayRisingAsins(1, third, 1)).toEqual(new Set(["RISING"]));
     expect(store.getCategoryThreeDayRisingAsins(1, third, 2)).toEqual(new Set());
     expect(store.getCategoryThreeDayRisingAsins(2, third, 2)).toEqual(new Set(["GAP"]));
+  } finally {
+    db.close();
+  }
+});
+
+it.each(["none", "review date", "rank"])("loads stored collection evidence with the single-date rules (duplicate: %s)", (duplicate) => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(monitorSchemaSql);
+    db.exec(categorySchemaSql);
+    db.exec(`INSERT INTO amazon_bestseller_category_monitor (id, org_id, name, marketplace, category_url)
+      VALUES (1, 1, 'Ice Makers', 'amazon.com', 'https://www.amazon.com/Best-Sellers/zgbs')`);
+    const add = db.prepare(`INSERT INTO amazon_bestseller_rank_snapshot
+      (category_id, asin, snapshot_date, rank_no, review_count, title, marketplace, category_name)
+      VALUES (1, ?, ?, ?, ?, 'Ice Maker', ?, 'Ice Makers')`);
+    const previousDate = "2026-11-28";
+    const date = "2026-11-30";
+    add.run("A", "2026-11-27", 1, 20, "amazon.com");
+    add.run("A", previousDate, 3, 21, "amazon.com");
+    add.run("B", previousDate, 1, null, "amazon.com");
+    if (duplicate === "review date") add.run("A", previousDate, 2, 25, "amazon.ca");
+    if (duplicate === "rank") add.run("C", previousDate, 1, 25, "amazon.ca");
+    const store = createCategorySnapshotStore(db);
+    expect(store.getPreviousCategorySnapshots(1, date, 1).find((row) => row.asin === "A")?.reviewCount).not.toBeNull();
+
+    add.run("A", date, 2, 10000, "amazon.com");
+    add.run("B", date, 1, 75, "amazon.com");
+    const expected = {
+      snapshots: store.listCategorySnapshots({ categoryId: 1, orgId: 1, date, limit: 1000 }),
+      previousSnapshots: store.getPreviousCategorySnapshots(1, date, 1)
+    };
+    const prepare = vi.spyOn(db, "prepare");
+    expect(store.getCategoryCollectionSnapshots(1, date, 1)).toEqual(expected);
+    if (duplicate === "none") {
+      expect(prepare).toHaveBeenCalledTimes(2);
+      expect(expected.previousSnapshots.find((row) => row.asin === "A")?.reviewCount).toBeNull();
+    }
+    expect(store.getCategoryCollectionSnapshots(1, date, 2)).toEqual({ snapshots: [], previousSnapshots: [] });
   } finally {
     db.close();
   }
@@ -131,6 +169,50 @@ it("stores the detail-page merchandising badge and monthly purchases with each B
     }))).toEqual([
       { asin: "B0BSRBADGE1", cardBadge: "Amazon's Choice", boughtInPastMonth: 5000, detailCollectedAt: "2026-12-02T09:30:00.000Z", sellerText: "Sold by Acme and Fulfilled by Amazon.", availabilityText: "In Stock", ratingDistribution: { fiveStar: 62, fourStar: 25, threeStar: 8, twoStar: 3, oneStar: 2 } },
       { asin: "B0BSRPLAIN2", cardBadge: null, boughtInPastMonth: null, detailCollectedAt: null, sellerText: null, availabilityText: null, ratingDistribution: null }
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
+it("batches product master updates and keeps the first observation for each marketplace", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(categorySchemaSql);
+    const initial: BestsellerRankSnapshot = {
+      categoryId: 1, categoryName: "Original category", snapshotDate: "2026-12-02",
+      asin: "B0MASTER01", marketplace: "amazon.com", rank: 4, title: "Ice Maker", brand: "Acme",
+      imageUrl: "https://example.com/image", productUrl: "https://example.com/product",
+      currentPrice: 180, currency: "$", couponText: null, couponValue: null, couponRate: null,
+      finalEstimatedPrice: 180, rating: 4.5, reviewCount: 50, isPrime: true, dealBadge: null,
+      bsrRank: 4, bsrCategory: "Original category"
+    };
+    const store = createCategorySnapshotStore(db);
+    store.upsertProductMasterFromCategorySnapshots([initial]);
+    const latest = {
+      ...initial, categoryId: 2, categoryName: "New category", snapshotDate: "2026-12-03",
+      brand: null, rank: 2, currentPrice: null
+    };
+    const fillers = Array.from({ length: 20 }, (_, index) => ({ ...latest, asin: `B0FILLER${index}` }));
+    const prepare = vi.spyOn(db, "prepare");
+    store.upsertProductMasterFromCategorySnapshots([
+      { ...latest, rank: 3 }, ...fillers, latest, { ...latest, marketplace: "amazon.co.uk" }
+    ]);
+    const writes = prepare.mock.calls.filter(([sql]) => sql.includes("INSERT INTO amazon_product_master"));
+    expect(writes.some(([sql]) => (sql.match(/\?/g)?.length ?? 0) > 15)).toBe(true);
+    const records = db.prepare("SELECT * FROM amazon_product_master ORDER BY marketplace, asin").all();
+    expect(records).toHaveLength(22);
+    expect(records.filter((row) => row.asin === initial.asin)).toEqual([
+      expect.objectContaining({
+        marketplace: "amazon.co.uk", first_seen_date: latest.snapshotDate,
+        first_seen_category: latest.categoryName, brand: null
+      }),
+      expect.objectContaining({
+        marketplace: "amazon.com", first_seen_date: initial.snapshotDate,
+        first_seen_category: initial.categoryName, brand: initial.brand,
+        last_seen_date: latest.snapshotDate, latest_category_name: latest.categoryName,
+        latest_rank: 2, latest_price: null
+      })
     ]);
   } finally {
     db.close();

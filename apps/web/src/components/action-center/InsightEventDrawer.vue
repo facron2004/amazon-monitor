@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { ExternalLink, X } from "@lucide/vue";
 import type {
   AiCompetitorAnalysisResponse,
@@ -30,6 +30,7 @@ import InsightEventActionPanel from "./InsightEventActionPanel.vue";
 import InsightScoreBadge from "./InsightScoreBadge.vue";
 import PriceTimelineCard from "./PriceTimelineCard.vue";
 import StrategyTags from "./StrategyTags.vue";
+import { useDialogA11y } from "../../composables/useDialogA11y";
 
 const props = withDefaults(defineProps<{
   event: InsightEvent | null;
@@ -80,6 +81,13 @@ const emit = defineEmits<{
 
 const strategyTags = computed(() => props.event ? inferInsightEventStrategyTags(props.event) : []);
 
+const drawerRef = ref<HTMLElement | null>(null);
+useDialogA11y({
+  open: () => props.event !== null,
+  onClose: () => emit("close"),
+  containerRef: drawerRef
+});
+
 function emitStatus(id: string, status: InsightEventStatus, reviewDueDate?: string | null): void {
   emit("status", id, status, reviewDueDate);
 }
@@ -122,7 +130,16 @@ function openProduct(): void {
 
 <template>
   <div v-if="event" class="drawer-backdrop" @click="emit('close')"></div>
-  <aside v-if="event" class="event-drawer" @click.stop>
+  <aside
+    v-if="event"
+    ref="drawerRef"
+    class="event-drawer"
+    role="dialog"
+    aria-modal="true"
+    aria-label="洞察事件详情"
+    tabindex="-1"
+    @click.stop
+  >
     <button class="icon-button drawer-close" type="button" aria-label="关闭" @click="emit('close')">
       <X :size="18" />
     </button>

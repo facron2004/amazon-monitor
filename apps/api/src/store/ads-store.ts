@@ -1,4 +1,5 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
+import { offsetStoreDate } from "./sql-utils.js";
 import type {
   AdDailyMetric,
   AdsMetricListFilter,
@@ -55,7 +56,7 @@ interface AdMetricHistoryRow {
   avg_sales: number | null;
 }
 
-export function createAdsStore(db: DatabaseSync): AdsStoreMethods {
+export function createAdsStore(db: StoreDatabase): AdsStoreMethods {
   return {
     upsertAdDailyMetric(input) {
       const now = nowIso();
@@ -168,7 +169,7 @@ export function createAdsStore(db: DatabaseSync): AdsStoreMethods {
   };
 }
 
-function listJoinedRows(db: DatabaseSync, filter: AdsMetricListFilter): AdMetricJoinedRow[] {
+function listJoinedRows(db: StoreDatabase, filter: AdsMetricListFilter): AdMetricJoinedRow[] {
   const { sql, params } = buildWhere(
     whereEq("a.org_id", filter.orgId),
     whereEq("a.product_id", filter.productId),
@@ -191,7 +192,7 @@ function listJoinedRows(db: DatabaseSync, filter: AdsMetricListFilter): AdMetric
     .all(...params, limit, offset) as unknown as AdMetricJoinedRow[];
 }
 
-function getMetricHistory(db: DatabaseSync, row: AdMetricJoinedRow): AdsMetricHistoryContext {
+function getMetricHistory(db: StoreDatabase, row: AdMetricJoinedRow): AdsMetricHistoryContext {
   const history = db
     .prepare(
       `SELECT AVG(spend) AS avg_spend, AVG(sales) AS avg_sales
@@ -202,7 +203,7 @@ function getMetricHistory(db: DatabaseSync, row: AdMetricJoinedRow): AdsMetricHi
         AND target_text = ?
         AND search_term = ?
         AND metric_date < ?
-        AND metric_date >= date(?, '-7 days')`
+        AND metric_date >= ?`
     )
     .get(
       row.org_id,
@@ -211,7 +212,7 @@ function getMetricHistory(db: DatabaseSync, row: AdMetricJoinedRow): AdsMetricHi
       row.target_text,
       row.search_term,
       row.metric_date,
-      row.metric_date
+      offsetStoreDate(row.metric_date, -7)
     ) as unknown as AdMetricHistoryRow | undefined;
   return {
     spend7dAvg: history?.avg_spend ?? null,

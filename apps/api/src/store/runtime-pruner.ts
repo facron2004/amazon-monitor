@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import { readdirSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
@@ -39,19 +39,23 @@ export interface PruneResult {
   screenshotDeleted: number;
 }
 
-function pruneQueueTerminalRows(db: DatabaseSync): number {
+function pruneQueueTerminalRows(db: StoreDatabase): number {
   // 按每个 task_type 保留最近 N 条终态行；超过总上限时再做一次全局裁剪。
+  // `NOT EXISTS` 而不是 `id NOT IN (SELECT ...)`：后者在子查询列可空时会静默地
+  // 「一行都不删」（三值逻辑），而且两个引擎都无法把它规划成 anti-join。
   const perType = db.prepare(`
     DELETE FROM amazon_collect_job_queue
     WHERE status IN ('completed', 'failed')
-      AND id NOT IN (
-        SELECT id FROM (
-          SELECT id, ROW_NUMBER() OVER (
-            PARTITION BY task_type ORDER BY id DESC
-          ) AS rn
-          FROM amazon_collect_job_queue
-          WHERE status IN ('completed', 'failed')
-        ) WHERE rn <= ?
+      AND NOT EXISTS (
+        SELECT 1 FROM (
+          SELECT id FROM (
+            SELECT id, ROW_NUMBER() OVER (
+              PARTITION BY task_type ORDER BY id DESC
+            ) AS rn
+            FROM amazon_collect_job_queue
+            WHERE status IN ('completed', 'failed')
+          ) ranked WHERE ranked.rn <= ?
+        ) keep WHERE keep.id = amazon_collect_job_queue.id
       )
   `).run(QUEUE_TERMINAL_RETAIN_PER_TYPE);
   let deleted = Number(perType.changes);
@@ -63,10 +67,12 @@ function pruneQueueTerminalRows(db: DatabaseSync): number {
     const trim = db.prepare(`
       DELETE FROM amazon_collect_job_queue
       WHERE status IN ('completed', 'failed')
-        AND id NOT IN (
-          SELECT id FROM amazon_collect_job_queue
-          WHERE status IN ('completed', 'failed')
-          ORDER BY id DESC LIMIT ?
+        AND NOT EXISTS (
+          SELECT 1 FROM (
+            SELECT id FROM amazon_collect_job_queue
+            WHERE status IN ('completed', 'failed')
+            ORDER BY id DESC LIMIT ?
+          ) keep WHERE keep.id = amazon_collect_job_queue.id
         )
     `).run(QUEUE_TERMINAL_MAX_TOTAL);
     deleted += Number(trim.changes);
@@ -74,17 +80,19 @@ function pruneQueueTerminalRows(db: DatabaseSync): number {
   return deleted;
 }
 
-function pruneTaskLogs(db: DatabaseSync): number {
+function pruneTaskLogs(db: StoreDatabase): number {
   const result = db.prepare(`
     DELETE FROM amazon_collect_task_log
-    WHERE id NOT IN (
-      SELECT id FROM amazon_collect_task_log ORDER BY id DESC LIMIT ?
+    WHERE NOT EXISTS (
+      SELECT 1 FROM (
+        SELECT id FROM amazon_collect_task_log ORDER BY id DESC LIMIT ?
+      ) keep WHERE keep.id = amazon_collect_task_log.id
     )
   `).run(TASK_LOG_RETAIN);
   return Number(result.changes);
 }
 
-function pruneWorkerHeartbeats(db: DatabaseSync): number {
+function pruneWorkerHeartbeats(db: StoreDatabase): number {
   const cutoff = new Date(Date.now() - HEARTBEAT_STALE_MS).toISOString();
   const result = db.prepare(`
     DELETE FROM amazon_worker_heartbeat WHERE last_beat_at < ?
@@ -128,7 +136,7 @@ function pruneCollectorScreenshots(directory: string = SCREENSHOT_DIR): number {
   return deleted;
 }
 
-export function pruneRuntimeTables(db: DatabaseSync, options: { screenshotDir?: string } = {}): PruneResult {
+export function pruneRuntimeTables(db: StoreDatabase, options: { screenshotDir?: string } = {}): PruneResult {
   return {
     queueTerminalDeleted: pruneQueueTerminalRows(db),
     taskLogDeleted: pruneTaskLogs(db),
@@ -142,7 +150,7 @@ const PRUNE_INTERVAL_MS = 10 * 60 * 1000;
 /**
  * 启动时立即修剪一次，之后每 10 分钟循环。返回停止函数（测试/关停用）。
  */
-export function startRuntimePruner(db: DatabaseSync, log?: (message: string) => void): () => void {
+export function startRuntimePruner(db: StoreDatabase, log?: (message: string) => void): () => void {
   const runOnce = () => {
     try {
       const result = pruneRuntimeTables(db);

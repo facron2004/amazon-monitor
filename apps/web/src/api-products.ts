@@ -7,7 +7,7 @@ import type {
   OwnedProductStatus,
   UpsertOwnedProductDailyMetricInput
 } from "@amazon-monitor/shared";
-import { request } from "./api-base";
+import { clearRequestCache, request } from "./api-base";
 
 export interface ProductListQuery {
   status?: OwnedProductStatus | "all";
@@ -42,17 +42,10 @@ export const productApi = {
   listProducts: (params: ProductListQuery = {}) =>
     request<OwnedProductListItem[]>(`/products${productListQuery(params)}`),
 
-  createProduct: (payload: CreateProductPayload) =>
-    request<OwnedProduct>("/products", {
-      method: "POST",
-      body: JSON.stringify(payload)
-    }),
+  createProduct: (payload: CreateProductPayload) => write<OwnedProduct>("/products", "POST", payload),
 
   updateProduct: (id: number, payload: UpdateProductPayload) =>
-    request<OwnedProduct>(`/products/${id}`, {
-      method: "PATCH",
-      body: JSON.stringify(payload)
-    }),
+    write<OwnedProduct>(`/products/${id}`, "PATCH", payload),
 
   fetchProductDetail: (id: number, date?: string) =>
     request<OwnedProductDetail>(`/products/${id}${date ? `?date=${encodeURIComponent(date)}` : ""}`),
@@ -63,8 +56,17 @@ export const productApi = {
     ),
 
   upsertMetric: (productId: number, payload: UpsertProductMetricPayload) =>
-    request(`/products/${productId}/metrics`, {
-      method: "POST",
-      body: JSON.stringify(payload)
-    })
+    write<unknown>(`/products/${productId}/metrics`, "POST", payload)
 };
+
+/**
+ * Every write drops the cached GET responses under `/products…`. Without it the
+ * 8 s response cache replays the pre-write list/detail immediately after the
+ * store refetches, so a just-created product (or a just-saved metric / store
+ * assignment) never shows up in the UI until the TTL expires.
+ */
+async function write<T>(path: string, method: "POST" | "PATCH", body: unknown): Promise<T> {
+  const result = await request<T>(path, { method, body: JSON.stringify(body) });
+  clearRequestCache("/products");
+  return result;
+}

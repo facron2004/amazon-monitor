@@ -10,6 +10,8 @@ import { useCommerceStoresStore } from "../../stores/commerceStores";
 const storeState = useCommerceStoresStore();
 const { stores, loading, saving, error } = storeToRefs(storeState);
 const { canWrite } = useWriteAccess("manage_data_sources");
+/** Same nine storefronts the page collector supports; SP-API is a narrower subset. */
+const MARKETPLACE_CODES = ["US", "CA", "UK", "DE", "FR", "IT", "ES", "JP", "AU"] as const;
 const dialogOpen = ref(false);
 const editingId = ref<number | null>(null);
 const form = reactive({
@@ -112,7 +114,7 @@ function authType(status: CommerceStoreAuthStatus): "success" | "warning" | "dan
     <ElDialog v-model="dialogOpen" :title="editingId ? '编辑店铺' : '新增店铺'" width="480px" destroy-on-close>
       <div class="store-form">
         <label><span>店铺名称</span><ElInput v-model="form.name" placeholder="US Main Store" /></label>
-        <label><span>站点</span><ElSelect v-model="form.marketplace"><ElOption v-for="item in ['US', 'UK', 'DE', 'JP']" :key="item" :label="item" :value="item" /></ElSelect></label>
+        <label><span>站点</span><ElSelect v-model="form.marketplace"><ElOption v-for="item in MARKETPLACE_CODES" :key="item" :label="item" :value="item" /></ElSelect></label>
         <label><span>Seller ID</span><ElInput v-model="form.sellerId" placeholder="A1EXAMPLESELLER" /></label>
         <label><span>授权状态</span><ElSelect v-model="form.authStatus"><ElOption v-for="item in ['not_connected', 'connected', 'attention', 'expired']" :key="item" :label="authStatusLabel(item)" :value="item" /></ElSelect></label>
         <label><span>运营状态</span><ElSelect v-model="form.status"><ElOption label="启用" value="active" /><ElOption label="已暂停" value="paused" /></ElSelect></label>

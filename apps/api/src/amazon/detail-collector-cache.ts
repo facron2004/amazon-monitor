@@ -111,7 +111,7 @@ export function prioritizeDetailCollection<T extends { brand: string | null; tit
   return [...weakBrandProducts, ...otherProducts];
 }
 
-export function needsSearchStoreBrand(product: SerpProductInput, detail: DetailPayload): boolean {
+export function needsDetailStoreBrand(product: Pick<SerpProductInput, "brand" | "title">, detail: DetailPayload): boolean {
   return Boolean(detail.storeUrl) && hasWeakBrandValue(detail.brand ?? product.brand, detail.title ?? product.title);
 }
 
@@ -121,7 +121,7 @@ export function applySearchDetailRanks(product: SerpProductInput, detail: Detail
   return {
     ...product,
     title: detail.title ?? product.title,
-    brand: needsSearchStoreBrand(product, detail) ? detail.storeBrand ?? brand : brand,
+    brand: needsDetailStoreBrand(product, detail) ? detail.storeBrand ?? brand : brand,
     couponText: detail.couponText,
     dealBadge: detail.dealBadge,
     rating: detail.rating ?? product.rating,

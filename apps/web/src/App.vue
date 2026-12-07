@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
+import { onMounted, defineAsyncComponent, ref, watch } from "vue";
 import Toast from "./components/Toast.vue";
 import AuthModal from "./components/AuthModal.vue";
 import AppSidebar from "./components/AppSidebar.vue";
 import AppTopbar from "./components/AppTopbar.vue";
 import AppViewState from "./components/AppViewState.vue";
+import SessionGateState from "./components/SessionGateState.vue";
+import { useToast } from "./composables/useToast";
 import { tabs, type TabKey } from "./constants/tabs";
 import { appViewModules } from "./composables/app-view-modules";
 import { useAppController } from "./composables/useAppController";
 import { useSessionStore } from "./stores/session";
 import { defineAppView } from "./utils/asyncAppView";
+import { useVisibleTabs } from "./composables/useVisibleTabs";
 
 function viewLabel(tab: TabKey): string {
   return tabs.find((item) => item.key === tab)?.label ?? tab;
@@ -40,9 +43,16 @@ const ReportsView = defineAppView({ label: viewLabel("reports"), loader: appView
 const NotificationsView = defineAppView({ label: viewLabel("notifications"), loader: appViewModules.notifications });
 const CollectorsView = defineAppView({ label: viewLabel("logs"), loader: appViewModules.logs });
 
+// Dialogs that pull Element Plus are loaded on demand: the entry chunk budget is
+// 300 KB JS / 160 KB CSS and Element Plus alone would triple it.
+const MonitoringSetupDialog = defineAsyncComponent(() => import("./components/MonitoringSetupDialog.vue"));
+
 const session = useSessionStore();
 
 const app = useAppController();
+const { showToast } = useToast();
+const monitoringSetupOpen = ref(false);
+const { visibleTabs, canAccessTab } = useVisibleTabs();
 
 const {
   activeTab,
@@ -56,6 +66,11 @@ const {
   freshness,
   queueStats,
   workerStatus,
+  freshnessUnavailable,
+  queueStatusUnavailable,
+  workerStatusUnavailable,
+  freshnessLastSuccessAt,
+  workerStatusLastSuccessAt,
   loadWorkerStatus,
   restartWorker,
   summary,
@@ -130,33 +145,71 @@ const {
   mode,
   usernameInput,
   passwordInput,
+  setupTokenInput,
   authError,
+  authSubmitting,
+  bootstrapStatusLoaded,
+  bootstrapAvailable,
+  setupTokenRequired,
+  setupTokenConfigured,
+  loadBootstrapStatus,
   handleAuthSubmit,
   switchMode,
   openActionCenterForEvent,
   openCompetitorInsights
 } = app;
 
+watch([activeTab, visibleTabs, () => session.isAuthenticated], ([tab, _visible, authenticated]) => {
+  if (authenticated && !canAccessTab(tab)) activeTab.value = "overview";
+});
+
+async function restoreSession(): Promise<void> {
+  const [restored] = await Promise.all([session.refreshMe(), loadBootstrapStatus()]);
+  if (restored) await loadAll();
+}
+
+async function handleSetupSaved(count: number): Promise<void> {
+  showToast(`${count} 个关键词已保存。`, "success");
+  await loadAll();
+}
+
+async function handleSetupQueued(count: number): Promise<void> {
+  showToast(`${count} 个采集任务已入队，将在后台执行。`, "success");
+  monitoringSetupOpen.value = false;
+  activeTab.value = "logs";
+  await loadAll();
+}
+
 onMounted(async () => {
-  await session.refreshMe();
-  if (session.isAuthenticated) {
-    await loadAll();
-  }
+  await restoreSession();
 });
 </script>
 
 <template>
   <Toast />
-  <div v-if="!session.isAuthenticated" class="auth-screen">
+  <SessionGateState v-if="session.authState === 'checking'" state="checking" />
+  <SessionGateState
+    v-else-if="session.authState === 'unavailable'"
+    state="unavailable"
+    :error="session.error"
+    :loading="session.loading"
+    @retry="restoreSession"
+  />
+  <div v-else-if="!session.isAuthenticated" class="auth-screen">
     <AuthModal
       :visible="true"
       :mode="mode"
       :username-input="usernameInput"
       :password-input="passwordInput"
+      :setup-token-input="setupTokenInput"
       :auth-error="authError"
-      :loading="session.loading"
+      :loading="session.loading || authSubmitting"
+      :registration-available="bootstrapStatusLoaded && bootstrapAvailable"
+      :setup-token-required="setupTokenRequired"
+      :setup-token-configured="setupTokenConfigured"
       @update:username-input="usernameInput = $event"
       @update:password-input="passwordInput = $event"
+      @update:setup-token-input="setupTokenInput = $event"
       @submit="handleAuthSubmit"
       @switch-mode="switchMode"
     />
@@ -186,6 +239,11 @@ onMounted(async () => {
         :freshness="freshness"
         :queue-stats="queueStats"
         :worker-status="workerStatus"
+        :freshness-unavailable="freshnessUnavailable"
+        :queue-status-unavailable="queueStatusUnavailable"
+        :worker-status-unavailable="workerStatusUnavailable"
+        :freshness-last-success-at="freshnessLastSuccessAt"
+        :worker-status-last-success-at="workerStatusLastSuccessAt"
         @toggle-sidebar="toggleSidebar"
         @update:selected-date="date = $event"
         @collect="runCollection()"
@@ -215,6 +273,8 @@ onMounted(async () => {
         :event-busy-id="overviewEventBusyId"
         :daily-report-generating="dailyReportGenerating"
         :daily-report-ready="dailyReportReady"
+        :worker-status="workerStatus"
+        @open-monitoring-setup="monitoringSetupOpen = true"
         @update-alert="updateAlert"
         @select-keyword="handleOverviewSelectKeyword"
         @open-action-center="openActionCenterForEvent"
@@ -225,7 +285,7 @@ onMounted(async () => {
         @generate-daily-report="generateDailyReportFromOverview"
       />
       <CategoriesView v-if="activeTab === 'categories'" :date="date" :collecting="collecting" @run-category-collection="runCategoryCollection" @toggle-category="toggleCategory" @create-category="createCategory" />
-      <KeywordsView v-if="activeTab === 'keywords'" :keywords="keywords" :selected-keyword="selectedKeyword" :selected-keyword-id="selectedKeywordId" :top-snapshots="topSnapshots" :keyword-form="keywordForm" :collecting="collecting" @chart-ready="handleKeywordChartReady" @update:selected-keyword-id="selectedKeywordId = $event" @run-collection="runCollection" @create-keyword="createKeyword" @toggle-keyword="toggleKeyword" @update-keyword-priority="updateKeywordPriority" @delete-keyword="deleteKeyword" />
+      <KeywordsView v-if="activeTab === 'keywords'" :keywords="keywords" :selected-keyword="selectedKeyword" :selected-keyword-id="selectedKeywordId" :top-snapshots="topSnapshots" :keyword-form="keywordForm" :collecting="collecting" @chart-ready="handleKeywordChartReady" @update:selected-keyword-id="selectedKeywordId = $event" @run-collection="runCollection" @create-keyword="createKeyword" @toggle-keyword="toggleKeyword" @update-keyword-priority="updateKeywordPriority" @delete-keyword="deleteKeyword" @open-monitoring-setup="monitoringSetupOpen = true" />
       <CompetitorsView v-if="activeTab === 'competitors'" :competitor-folders="competitorFolders" :visible-competitors="visibleCompetitors" :total-competitors="competitors.length" :competitor-query="competitorQuery" :competitor-source-filter="competitorSourceFilter" :competitor-tier-filter="competitorTierFilter" :competitor-sort="competitorSort" :watch-states="watchStates" :watch-state-updating-asin="watchStateUpdatingAsin" :selected-competitor-keyword-id="selectedCompetitorKeywordId" :selected-competitor="selectedCompetitor" :product-activity-calendar="productActivityCalendar" :competitor-kpis="competitorKpis" :competitor-insight-suggestion="competitorInsightSuggestion" @update:competitor-query="competitorQuery = $event" @update:competitor-source-filter="competitorSourceFilter = $event" @update:competitor-tier-filter="competitorTierFilter = $event" @update:competitor-sort="competitorSort = $event" @select-competitor-folder="selectCompetitorFolder" @open-competitor-drawer="openCompetitorDrawer" @close-competitor-drawer="closeCompetitorDrawer" @toggle-key-competitor="toggleKeyCompetitor" @set-watch-state="setWatchState" @open-product-activity-calendar="openProductActivityCalendar" @open-amazon="openAmazon" @open-competitor-insights="openCompetitorInsights" />
       <ProductsView v-if="activeTab === 'products'" :date="date" @navigate="activeTab = $event" />
       <InventoryView v-if="activeTab === 'inventory'" :date="date" />
@@ -241,7 +301,7 @@ onMounted(async () => {
       <SopsView v-if="activeTab === 'sops'" />
       <RulesView v-if="activeTab === 'rules'" :date="date" />
       <DataSourcesView v-if="activeTab === 'data-sources'" />
-      <AlertsView v-if="activeTab === 'alerts'" :alerts="alerts" @update-alert="updateAlert" />
+      <AlertsView v-if="activeTab === 'alerts'" :alerts="alerts" :date="date" @update-alert="updateAlert" @open-asin="openCompetitorInsights" />
       <ReportsView
         v-if="activeTab === 'reports'"
         :date="date"
@@ -254,5 +314,11 @@ onMounted(async () => {
       <CollectorsView v-if="activeTab === 'logs'" :date="date" />
       </AppViewState>
     </main>
+    <MonitoringSetupDialog
+      v-model="monitoringSetupOpen"
+      :worker-status="workerStatus"
+      @saved="handleSetupSaved"
+      @queued="handleSetupQueued"
+    />
   </div>
 </template>

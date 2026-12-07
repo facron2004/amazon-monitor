@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { decorateBestsellerSnapshots, type InsightEventInput, type NotificationSchedule } from "@amazon-monitor/shared";
 import { createApiApp } from "./server.js";
 import { createStore, initSchema } from "./store.js";
@@ -187,8 +187,12 @@ describe("notification schedules", () => {
     store.upsertInsightEvent(sampleDueNotificationInsight(category.id));
     const sender = new RecordingNotificationSender();
     const app = createApiApp(store, { notificationSender: sender });
+    // Notification routes resolve the organization from the session, so the request has to
+    // be authenticated (the old `?? 1` fallback silently served organization 1 anonymously).
+    const api = request.agent(app);
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
 
-    const created = await request(app)
+    const created = await api
       .post("/api/notifications/schedules")
       .send({
         name: "daily email",
@@ -207,7 +211,7 @@ describe("notification schedules", () => {
       status: "enabled"
     });
 
-    const send = await request(app).post(`/api/notifications/schedules/${created.body.id}/send`).send({ date: "2026-05-19" }).expect(200);
+    const send = await api.post(`/api/notifications/schedules/${created.body.id}/send`).send({ date: "2026-05-19" }).expect(200);
     expect(send.body.status).toBe("success");
     expect(sender.sent).toHaveLength(1);
     expect(sender.sent[0].content).toContain("BSR Coupon / Deal");
@@ -275,10 +279,10 @@ describe("notification schedules", () => {
     expect(readZipText(attachment?.content ?? Buffer.alloc(0), "xl/worksheets/sheet20.xml")).toContain("Representative Event");
     expect(readZipText(attachment?.content ?? Buffer.alloc(0), "xl/worksheets/sheet20.xml")).toContain("Coupon 依赖型");
 
-    const schedules = await request(app).get("/api/notifications/schedules").expect(200);
+    const schedules = await api.get("/api/notifications/schedules").expect(200);
     expect(schedules.body[0]).toMatchObject({ lastStatus: "success", lastSentDate: "2026-05-19" });
 
-    const logs = await request(app).get("/api/notifications/logs").expect(200);
+    const logs = await api.get("/api/notifications/logs").expect(200);
     expect(logs.body[0]).toMatchObject({
       scheduleId: created.body.id,
       channel: "email",
@@ -314,6 +318,99 @@ describe("notification schedules", () => {
     const sameDayRepeat = await sendDueNotificationSchedules(store, new Date("2026-05-19T02:00:00.000Z"), sender);
     expect(sameDayRepeat).toHaveLength(0);
     expect(sender.sent).toHaveLength(1);
+  });
+
+  it("retries a failed notification with backoff without consuming the successful daily quota", async () => {
+    const db = new DatabaseSync(":memory:");
+    vi.useFakeTimers();
+    try {
+      initSchema(db);
+      const store = createStore(db);
+      store.createNotificationSchedule({
+        name: "retry then recover",
+        channel: "email",
+        target: "ops@example.com",
+        sendTime: "09:30",
+        timezone: "Asia/Shanghai",
+        status: "enabled"
+      });
+      let attempts = 0;
+      const sender: NotificationSender = {
+        async send() {
+          attempts += 1;
+          if (attempts === 1) throw new Error("temporary SMTP outage");
+          return { message: "recovered" };
+        }
+      };
+      const dueAt = new Date("2026-05-19T01:31:00.000Z");
+      const runAt = (time: Date) => {
+        vi.setSystemTime(time);
+        return sendDueNotificationSchedules(store, time, sender);
+      };
+
+      const failed = await runAt(dueAt);
+      expect(failed).toHaveLength(1);
+      expect(failed[0]).toMatchObject({ status: "failed", errorMessage: "temporary SMTP outage" });
+      expect(store.listNotificationSchedules()[0]).toMatchObject({ lastSentDate: null, lastStatus: "failed" });
+
+      expect(await runAt(new Date(dueAt.getTime() + 30_000))).toHaveLength(0);
+      expect(attempts).toBe(1);
+
+      const recovered = await runAt(new Date(dueAt.getTime() + 60_000));
+      expect(recovered).toHaveLength(1);
+      expect(recovered[0].status).toBe("success");
+      expect(store.listNotificationSchedules()[0]).toMatchObject({ lastSentDate: "2026-05-19", lastStatus: "success" });
+
+      expect(await runAt(new Date(dueAt.getTime() + 120_000))).toHaveLength(0);
+      expect(attempts).toBe(2);
+    } finally {
+      vi.useRealTimers();
+      db.close();
+    }
+  });
+
+  it("bounds failed notification retries and starts a fresh attempt budget on the next local day", async () => {
+    const db = new DatabaseSync(":memory:");
+    vi.useFakeTimers();
+    try {
+      initSchema(db);
+      const store = createStore(db);
+      store.createNotificationSchedule({
+        name: "bounded failures",
+        channel: "email",
+        target: "ops@example.com",
+        sendTime: "09:30",
+        timezone: "Asia/Shanghai",
+        status: "enabled"
+      });
+      let attempts = 0;
+      const sender: NotificationSender = {
+        async send() {
+          attempts += 1;
+          throw new Error(`outage ${attempts}`);
+        }
+      };
+      const dueAt = new Date("2026-05-19T01:31:00.000Z");
+      const runAt = (time: Date) => {
+        vi.setSystemTime(time);
+        return sendDueNotificationSchedules(store, time, sender);
+      };
+
+      expect((await runAt(dueAt))[0].status).toBe("failed");
+      expect(await runAt(new Date(dueAt.getTime() + 60_000))).toHaveLength(1);
+      expect(await runAt(new Date(dueAt.getTime() + 180_000))).toHaveLength(1);
+      expect(attempts).toBe(3);
+      expect(store.listNotificationSchedules()[0].lastSentDate).toBeNull();
+
+      expect(await runAt(new Date(dueAt.getTime() + 600_000))).toHaveLength(0);
+      expect(attempts).toBe(3);
+
+      expect(await runAt(new Date(dueAt.getTime() + 24 * 60 * 60 * 1000))).toHaveLength(1);
+      expect(attempts).toBe(4);
+    } finally {
+      vi.useRealTimers();
+      db.close();
+    }
   });
 
   it("includes the Excel download link in Feishu notifications without pretending to attach a file", async () => {

@@ -6,13 +6,13 @@ import {
 } from "./review-collector.js";
 
 function fakeSession() {
-  const browser = { isConnected: () => true } as unknown as Browser;
+  const closeBrowser = vi.fn(async () => undefined);
+  const browser = { isConnected: () => true, close: closeBrowser } as unknown as Browser;
   const context = { close: vi.fn(async () => undefined) } as unknown as BrowserContext;
   const release = vi.fn();
   const acquireBrowser = vi.fn(async () => ({ browser, release }));
-  const closeBrowser = vi.fn(async () => undefined);
   const createContext = vi.fn(async () => context);
-  const deps: ReviewBrowserDeps = { acquireBrowser, closeBrowser, createContext };
+  const deps: ReviewBrowserDeps = { acquireBrowser, createContext };
   return { deps, browser, context, release, acquireBrowser, closeBrowser, createContext };
 }
 
@@ -28,7 +28,7 @@ describe("withReviewBrowser", () => {
 
     expect(result).toBe("collected");
     expect(session.acquireBrowser).toHaveBeenCalledTimes(1);
-    expect(session.createContext).toHaveBeenCalledWith(session.browser, input);
+    expect(session.createContext).toHaveBeenCalledWith(session.browser, input, undefined);
     expect(session.context.close).toHaveBeenCalledTimes(1);
     expect(session.release).toHaveBeenCalledTimes(1);
   });
@@ -58,7 +58,7 @@ describe("withReviewBrowser", () => {
     expect(session.context.close).not.toHaveBeenCalled();
   });
 
-  it("closes the shared browser on abort and still releases the lease once", async () => {
+  it("closes the review context on abort and releases the lease once", async () => {
     const session = fakeSession();
     const controller = new AbortController();
 
@@ -67,12 +67,26 @@ describe("withReviewBrowser", () => {
         controller.abort();
         return "done";
       })
-    ).resolves.toBe("done");
+    ).rejects.toMatchObject({ name: "AbortError" });
 
-    expect(session.closeBrowser).toHaveBeenCalledTimes(1);
+    expect(session.createContext).toHaveBeenCalledWith(session.browser, input, controller.signal);
+    expect(session.context.close).toHaveBeenCalledTimes(1);
+    expect(session.closeBrowser).not.toHaveBeenCalled();
     expect(session.release).toHaveBeenCalledTimes(1);
-    controller.abort();
-    expect(session.closeBrowser).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases a lease acquired after cancellation without opening a context", async () => {
+    const session = fakeSession();
+    const controller = new AbortController();
+    session.acquireBrowser.mockImplementationOnce(async () => {
+      controller.abort();
+      return { browser: session.browser, release: session.release };
+    });
+
+    await expect(withReviewBrowser(session.deps, input, { signal: controller.signal }, async () => "unused"))
+      .rejects.toMatchObject({ name: "AbortError" });
+    expect(session.createContext).not.toHaveBeenCalled();
+    expect(session.release).toHaveBeenCalledOnce();
   });
 
   it("refuses to start when the job is already aborted", async () => {
@@ -83,7 +97,8 @@ describe("withReviewBrowser", () => {
     await expect(
       withReviewBrowser(session.deps, input, { signal: controller.signal }, async () => "unused")
     ).rejects.toMatchObject({ name: "AbortError" });
+    expect(session.acquireBrowser).not.toHaveBeenCalled();
     expect(session.createContext).not.toHaveBeenCalled();
-    expect(session.release).toHaveBeenCalledTimes(1);
+    expect(session.release).not.toHaveBeenCalled();
   });
 });

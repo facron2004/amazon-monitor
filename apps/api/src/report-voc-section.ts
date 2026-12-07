@@ -23,21 +23,12 @@ export function buildDailyReportVocSection(store: Store, input: DailyReportVocIn
   const startDate = new Date(new Date(`${input.date}T00:00:00.000Z`).getTime() - 13 * 86_400_000)
     .toISOString()
     .slice(0, 10);
-  const samples = store.listCompetitorReviewSamples({
-    orgId: input.orgId,
-    asins,
-    startDate,
-    limit: 500
-  });
-  const competitorThemes = buildReviewThemes(
-    samples.map((sample) => ({ title: sample.title, body: sample.body, rating: sample.rating }))
-  );
+  const samples = store.listCompetitorReviewThemeSamples(input.orgId, asins, startDate, 500);
+  const competitorThemes = buildReviewThemes(samples);
   if (competitorThemes.length === 0) return "";
 
-  const ownReviews = store.listProductReviews({ orgId: input.orgId, startDate, limit: 500 });
-  const ownThemes = buildReviewThemes(
-    ownReviews.map((review) => ({ title: review.title, body: review.body, rating: review.rating }))
-  );
+  const ownReviews = store.listProductReviewThemeSamples(input.orgId, startDate, 500);
+  const ownThemes = buildReviewThemes(ownReviews);
   const comparison = compareReviewThemes(ownThemes, competitorThemes);
 
   return `${buildCompetitorVocSection({

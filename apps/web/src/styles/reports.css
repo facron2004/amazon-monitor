@@ -60,6 +60,12 @@
   min-width: 0;
 }
 
+.report-load-warnings {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+
 /*
  * 侧栏卡片（品牌信号 / 复盘队列 / 复盘结果）的列宽是固定值，合计
  * 434–524px，而卡片内容区只有 326px。Element Plus 会把表头和表体放进

@@ -4,6 +4,40 @@ import type { InsightEventInput } from "@amazon-monitor/shared";
 import { createStore, initSchema } from "../store.js";
 
 describe("insight event store", () => {
+  it("returns batched insight updates in input order and rolls back a failed final batch", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      initSchema(db);
+      const store = createStore(db);
+      const org = store.createOrganization({ name: "Other insight org" });
+      const event = sampleInsightEvent();
+      store.upsertInsightEvent(event);
+      store.updateInsightEventStatus(event.id, "WATCHING");
+      store.updateInsightEventAssignee(event.id, "Alice");
+      store.updateInsightEventNote(event.id, "Keep this note");
+
+      const fillers = Array.from({ length: 21 }, (_, index) => ({ ...event, id: `filler-${index}` }));
+      const written = store.upsertInsightEvents([
+        { ...event, scoreTotal: 91 }, { ...event, orgId: org.id }, ...fillers, { ...event, scoreTotal: 92 }
+      ]);
+      expect(written.map((row) => row.id)).toEqual([
+        event.id, `org:${org.id}|${event.id}`, ...fillers.map((row) => row.id), event.id
+      ]);
+      expect(written[0]).toMatchObject({ status: "WATCHING", assignee: "Alice", userNote: "Keep this note", scoreTotal: 91 });
+      expect(written.at(-1)).toMatchObject({ status: "WATCHING", assignee: "Alice", userNote: "Keep this note", scoreTotal: 92 });
+      expect(written[1]).toMatchObject({ orgId: org.id, status: event.status });
+
+      db.exec(`CREATE TRIGGER reject_insight_batch BEFORE INSERT ON insight_events
+        WHEN NEW.id = 'reject' BEGIN SELECT RAISE(ABORT, 'rejected insight'); END`);
+      expect(() => store.upsertInsightEvents([
+        { ...event, scoreTotal: 1 }, ...fillers, { ...event, id: "reject" }
+      ])).toThrow("rejected insight");
+      expect(store.getInsightEvent(event.id)).toEqual(written.at(-1));
+    } finally {
+      db.close();
+    }
+  });
+
   it("reads snapshot-diff candidates in the same priority order as the full event list", () => {
     const db = new DatabaseSync(":memory:");
     try {

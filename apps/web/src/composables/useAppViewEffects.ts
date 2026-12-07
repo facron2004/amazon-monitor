@@ -1,8 +1,9 @@
 import { onMounted, onUnmounted, watch, type Ref } from "vue";
-import { watchDebounced, useDebounceFn } from "@vueuse/core";
+import { watchDebounced } from "@vueuse/core";
 import type { CompetitorSourceFilter, CompetitorTierFilter } from "../constants/competitors";
 import type { TabKey } from "../constants/tabs";
 import { toErrorMessage } from "../utils/error-message";
+import { createDebouncedCallback, type DebouncedCallback } from "../utils/debounced-callback";
 
 interface UseAppViewEffectsOptions {
   canLoad(): boolean;
@@ -33,7 +34,7 @@ interface UseAppViewEffectsOptions {
 
 export function useAppViewEffects(options: UseAppViewEffectsOptions) {
   let categoryRefreshTimer: ReturnType<typeof setInterval> | null = null;
-  let resizeHandler: (() => void) | null = null;
+  let resizeHandler: DebouncedCallback | null = null;
   let visibilityHandler: (() => void) | null = null;
 
   function setInlineError(error: unknown) {
@@ -111,8 +112,10 @@ export function useAppViewEffects(options: UseAppViewEffectsOptions) {
     document.addEventListener("visibilitychange", visibilityHandler);
 
     // Resizing fires dozens of times per second; each call re-renders the whole ECharts canvas.
-    resizeHandler = useDebounceFn(() => options.resizeKeywordChart(), 120);
-    window.addEventListener("resize", resizeHandler);
+    // Kept as a cancelable debounce (not `useDebounceFn`) so unmount can drop a
+    // call that was scheduled a moment before the component went away.
+    resizeHandler = createDebouncedCallback(() => options.resizeKeywordChart(), 120);
+    window.addEventListener("resize", resizeHandler.run);
     window.addEventListener("amazon-monitor-unauthorized", options.handleUnauthorized);
   });
 
@@ -124,7 +127,9 @@ export function useAppViewEffects(options: UseAppViewEffectsOptions) {
     }
 
     if (resizeHandler) {
-      window.removeEventListener("resize", resizeHandler);
+      window.removeEventListener("resize", resizeHandler.run);
+      // Drop the pending debounced call: it would resize a disposed chart.
+      resizeHandler.cancel();
     }
 
     window.removeEventListener("amazon-monitor-unauthorized", options.handleUnauthorized);

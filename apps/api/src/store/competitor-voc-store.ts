@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type {
   CompetitorReviewSample,
   CompetitorReviewSyncState,
@@ -6,7 +6,7 @@ import type {
   UpsertCompetitorReviewSampleInput,
   UpsertCompetitorReviewSyncStateInput
 } from "@amazon-monitor/shared";
-import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, whereGte, whereIn, whereLte, withTransaction } from "./sql-utils.js";
+import { buildWhere, clampLimit, clampOffset, insertRowsInBatches, nowIso, whereEq, whereGte, whereIn, whereLte, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
 interface CompetitorReviewSampleRow {
@@ -45,8 +45,10 @@ interface CompetitorReviewSyncRow {
 
 type CompetitorVocStoreMethods = Pick<
   Store,
+  | "writeCompetitorReviewSamples"
   | "replaceCompetitorReviewSamples"
   | "listCompetitorReviewSamples"
+  | "listCompetitorReviewThemeSamples"
   | "getCompetitorReviewSyncState"
   | "upsertCompetitorReviewSyncState"
 >;
@@ -89,24 +91,47 @@ function mapSyncState(row: CompetitorReviewSyncRow): CompetitorReviewSyncState {
   };
 }
 
-export function createCompetitorVocStore(db: DatabaseSync): CompetitorVocStoreMethods {
+function listSampleRows(
+  db: StoreDatabase,
+  filter: NonNullable<Parameters<Store["listCompetitorReviewSamples"]>[0]>,
+  columns: "*" | "asin, title, body, rating"
+) {
+  const { sql: where, params } = buildWhere(
+    whereEq("org_id", filter.orgId),
+    whereEq("asin", filter.asin),
+    whereIn("asin", filter.asins),
+    whereEq("marketplace", filter.marketplace),
+    whereEq("snapshot_date", filter.date),
+    whereGte("review_date", filter.startDate),
+    whereLte("review_date", filter.endDate)
+  );
+  const limit = clampLimit(filter.limit);
+  const offset = clampOffset(filter.offset);
+  const pagination = limit > 0
+    ? (offset > 0 ? `LIMIT ${limit} OFFSET ${offset}` : `LIMIT ${limit}`)
+    : (offset > 0 ? `LIMIT 9223372036854775807 OFFSET ${offset}` : "");
+  return db.prepare(
+    `SELECT ${columns} FROM amazon_competitor_review_sample ${where}
+     ORDER BY review_date DESC, id DESC ${pagination}`
+  ).all(...params);
+}
+
+export function createCompetitorVocStore(db: StoreDatabase): CompetitorVocStoreMethods {
   return {
-    replaceCompetitorReviewSamples(input) {
+    writeCompetitorReviewSamples(input) {
       const orgId = input.orgId ?? 1;
       const now = nowIso();
-      const statement = db.prepare(
-        `INSERT INTO amazon_competitor_review_sample
-         (org_id, marketplace, asin, snapshot_date, review_date, external_review_id, rating, title, body,
-          reviewer_name, variant, verified_purchase, helpful_votes, data_source, last_synced_at, sync_status, sync_error)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      );
       withTransaction(db, () => {
         db.prepare(
           `DELETE FROM amazon_competitor_review_sample
            WHERE org_id = ? AND marketplace = ? AND asin = ? AND snapshot_date = ?`
         ).run(orgId, input.marketplace, input.asin, input.snapshotDate);
-        for (const sample of input.samples) {
-          statement.run(
+        insertRowsInBatches(db,
+          `INSERT INTO amazon_competitor_review_sample
+           (org_id, marketplace, asin, snapshot_date, review_date, external_review_id, rating, title, body,
+            reviewer_name, variant, verified_purchase, helpful_votes, data_source, last_synced_at, sync_status, sync_error)`,
+          input.samples,
+          (sample) => [
             orgId,
             input.marketplace,
             input.asin,
@@ -124,11 +149,14 @@ export function createCompetitorVocStore(db: DatabaseSync): CompetitorVocStoreMe
             sample.lastSyncedAt ?? now,
             sample.syncStatus ?? "success",
             sample.syncError ?? null
-          );
-        }
+          ]);
       });
+    },
+
+    replaceCompetitorReviewSamples(input) {
+      this.writeCompetitorReviewSamples(input);
       return this.listCompetitorReviewSamples({
-        orgId,
+        orgId: input.orgId ?? 1,
         asin: input.asin,
         date: input.snapshotDate,
         limit: input.samples.length || 1
@@ -136,27 +164,14 @@ export function createCompetitorVocStore(db: DatabaseSync): CompetitorVocStoreMe
     },
 
     listCompetitorReviewSamples(filter = {}) {
-      const { sql: where, params } = buildWhere(
-        whereEq("org_id", filter.orgId),
-        whereEq("asin", filter.asin),
-        whereIn("asin", filter.asins),
-        whereEq("marketplace", filter.marketplace),
-        whereEq("snapshot_date", filter.date),
-        whereGte("review_date", filter.startDate),
-        whereLte("review_date", filter.endDate)
-      );
-      const limit = clampLimit(filter.limit);
-      const offset = clampOffset(filter.offset);
-      const pagination = limit > 0
-        ? (offset > 0 ? `LIMIT ${limit} OFFSET ${offset}` : `LIMIT ${limit}`)
-        : (offset > 0 ? `LIMIT -1 OFFSET ${offset}` : "");
-      const rows = db
-        .prepare(
-          `SELECT * FROM amazon_competitor_review_sample ${where}
-           ORDER BY review_date DESC, id DESC ${pagination}`
-        )
-        .all(...params) as unknown as CompetitorReviewSampleRow[];
+      const rows = listSampleRows(db, filter, "*") as unknown as CompetitorReviewSampleRow[];
       return rows.map(mapSample);
+    },
+
+    listCompetitorReviewThemeSamples(orgId, asins, startDate, limit) {
+      if (asins.length === 0) return [];
+      return listSampleRows(db, { orgId, asins, startDate, limit }, "asin, title, body, rating") as unknown as
+        Array<Pick<CompetitorReviewSample, "asin" | "title" | "body" | "rating">>;
     },
 
     getCompetitorReviewSyncState(orgId, marketplace, asin) {
@@ -171,32 +186,36 @@ export function createCompetitorVocStore(db: DatabaseSync): CompetitorVocStoreMe
 
     upsertCompetitorReviewSyncState(input) {
       const orgId = input.orgId ?? 1;
-      const previous = this.getCompetitorReviewSyncState(orgId, input.marketplace, input.asin);
-      db.prepare(
+      const reviewCount = input.reviewCount ?? null;
+      const syncStatus = input.syncStatus ?? null;
+      const row = db.prepare(
         `INSERT INTO amazon_competitor_review_sync
          (org_id, marketplace, asin, last_attempt_at, last_success_at, review_count, sync_status, sync_error, blocked_until, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, COALESCE(?, CAST(0 AS BIGINT)), COALESCE(?, 'success'), ?, ?, ?)
          ON CONFLICT(org_id, marketplace, asin) DO UPDATE SET
           last_attempt_at = COALESCE(excluded.last_attempt_at, amazon_competitor_review_sync.last_attempt_at),
           last_success_at = COALESCE(excluded.last_success_at, amazon_competitor_review_sync.last_success_at),
-          review_count = excluded.review_count,
-          sync_status = excluded.sync_status,
-          sync_error = excluded.sync_error,
+          review_count = COALESCE(?, amazon_competitor_review_sync.review_count),
+          sync_status = COALESCE(?, amazon_competitor_review_sync.sync_status),
+          sync_error = COALESCE(excluded.sync_error, amazon_competitor_review_sync.sync_error),
           blocked_until = excluded.blocked_until,
-          updated_at = excluded.updated_at`
-      ).run(
+          updated_at = excluded.updated_at
+         RETURNING *`
+      ).get(
         orgId,
         input.marketplace,
         input.asin,
-        input.lastAttemptAt ?? previous?.lastAttemptAt ?? null,
-        input.lastSuccessAt ?? previous?.lastSuccessAt ?? null,
-        input.reviewCount ?? previous?.reviewCount ?? 0,
-        input.syncStatus ?? previous?.syncStatus ?? "success",
-        input.syncError ?? previous?.syncError ?? null,
+        input.lastAttemptAt ?? null,
+        input.lastSuccessAt ?? null,
+        reviewCount,
+        syncStatus,
+        input.syncError ?? null,
         input.blockedUntil ?? null,
-        nowIso()
-      );
-      return this.getCompetitorReviewSyncState(orgId, input.marketplace, input.asin)!;
+        nowIso(),
+        reviewCount,
+        syncStatus
+      ) as unknown as CompetitorReviewSyncRow;
+      return mapSyncState(row);
     }
   };
 }

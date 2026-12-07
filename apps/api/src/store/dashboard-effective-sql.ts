@@ -1,21 +1,24 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type { EffectiveMarketplaceMetricRow } from "./dashboard-effective-metrics.js";
 
 /**
- * Aggregates Dashboard sales rows in SQLite so a multi-day window does not
+ * Aggregates Dashboard sales rows in the database so a multi-day window does not
  * require materializing every effective SKU metric in the API process.
  * Sales authority matches the product read model: STORE_DAILY wins at store
  * level, otherwise SKU facts win unless a field-level override is active.
  */
 export function loadDashboardEffectiveMarketplaceMetricRows(
-  db: DatabaseSync,
+  db: StoreDatabase,
   orgId: number,
   startDate: string,
   endDate: string
 ): EffectiveMarketplaceMetricRow[] {
+  const timestamp = (column: string) => db.dialect === "postgres"
+    ? `CAST(NULLIF(${column}, '') AS timestamptz)`
+    : `julianday(${column})`;
   return db.prepare(`
     WITH
-    params(org_id, start_date, end_date) AS (VALUES (?, ?, ?)),
+    params(org_id, start_date, end_date) AS (VALUES (CAST(? AS bigint), CAST(? AS text), CAST(? AS text))),
     latest_override_rows AS (
       SELECT a.product_id,
              a.effective_date,
@@ -115,7 +118,7 @@ export function loadDashboardEffectiveMarketplaceMetricRows(
                WHEN m.id IS NULL THEN s.sales_amount
                WHEN o.sales_restore IS NULL THEN s.sales_amount
                WHEN o.sales_restore = 1
-                AND julianday(s.synced_at) > julianday(o.sales_created_at) THEN s.sales_amount
+                AND ${timestamp("s.synced_at")} > ${timestamp("o.sales_created_at")} THEN s.sales_amount
                ELSE m.sales_amount
              END AS sales_amount,
              CASE
@@ -123,7 +126,7 @@ export function loadDashboardEffectiveMarketplaceMetricRows(
                WHEN m.id IS NULL THEN s.orders
                WHEN o.orders_restore IS NULL THEN s.orders
                WHEN o.orders_restore = 1
-                AND julianday(s.synced_at) > julianday(o.orders_created_at) THEN s.orders
+                AND ${timestamp("s.synced_at")} > ${timestamp("o.orders_created_at")} THEN s.orders
                ELSE m.orders
              END AS orders,
              m.ad_spend,

@@ -17,7 +17,7 @@ import { operationalSchemaSql } from "./schema/operational-schema.js";
 import { productSchemaSql } from "./schema/product-schema.js";
 import { profitSchemaSql } from "./schema/profit-schema.js";
 import { promotionSchemaSql } from "./schema/promotion-schema.js";
-import { queueSchemaSql } from "./schema/queue-schema.js";
+import { ensureQueueDedupIndex, queueSchemaSql } from "./schema/queue-schema.js";
 import { reportSchemaSql } from "./schema/report-schema.js";
 import { reviewVocSchemaSql } from "./schema/review-voc-schema.js";
 import { reviewDocumentSchemaSql } from "./schema/review-document-schema.js";
@@ -59,4 +59,6 @@ const schemaSql = [
 
 export function createTables(db: DatabaseSync): void {
   db.exec(schemaSql);
+  // 队列唯一索引要「先全表去重再建」，且形态没变时不该重跑（见 ensureQueueDedupIndex）。
+  ensureQueueDedupIndex(db);
 }

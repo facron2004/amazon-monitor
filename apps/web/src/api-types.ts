@@ -2,11 +2,13 @@ import type {
   AlertLog,
   BestsellerRankSnapshot,
   BrandMatrixSnapshot,
+  BsrQualitySummaryResponse,
   BsrSnapshotQuality,
   BsrSourceType,
   CategoryDailyKpiSnapshot,
   CategoryMonitor,
   CategorySignalLog,
+  CollectFailureSummaryResponse,
   NotificationSendLog,
   DailyChange,
   InsightEvent,
@@ -15,7 +17,9 @@ import type {
   DetailRetryState,
   ReviewTheme,
   KeywordMonitor,
+  KeywordCoverageSummaryResponse,
   KeywordSerpSummary,
+  ReviewCriticalPassStatsResponse,
   SerpSnapshot,
   StrategyTag,
 } from "@amazon-monitor/shared";
@@ -117,6 +121,17 @@ export interface CollectorOperationalAlert {
 export interface CollectorAlertsResponse {
   alerts: CollectorOperationalAlert[];
   generatedAt: string;
+  readouts?: CollectorAlertReadouts;
+}
+
+export interface CollectorAlertReadouts {
+  queueSummary: CollectorQueueSummaryResponse;
+  failureSummary: CollectFailureSummaryResponse;
+  bsrQuality: BsrQualitySummaryResponse;
+  keywordCoverage: KeywordCoverageSummaryResponse;
+  detailCache: DetailCacheStats;
+  reviewCriticalStats: ReviewCriticalPassStatsResponse;
+  keywordSerpCoverage: KeywordSerpCoverageResponse;
 }
 
 export interface CollectorLimitsResponse {

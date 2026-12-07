@@ -41,6 +41,16 @@ import {
   isActionScoreDriverMatch,
   type ActionScoreDriverFilter
 } from "../utils/actionCenterScoreBreakdown";
+import { createResponseSequence } from "../utils/latest-response";
+
+/**
+ * `setTopSummaryFilter` / `clearTopSummaryFilters` refetch the top summary
+ * without an AbortSignal, so picking two filters in a row left two requests in
+ * flight: the late (stale) one repainted the list for the *previous* filter
+ * value, and its `finally` cleared `topSummaryLoading` while the newer request
+ * was still running. Only the newest load may write the summary or the flag.
+ */
+const topSummarySequence = createResponseSequence();
 
 export type InsightEventSort = InsightEventSortKey;
 export type ActionCenterColumnKey = "todo" | "mid" | "closed";
@@ -143,6 +153,7 @@ export const useInsightEventsStore = defineStore("insightEvents", {
       }, signal);
     },
     async loadTopSummary(date: string, signal?: AbortSignal) {
+      const token = topSummarySequence.begin();
       this.topSummaryLoading = true;
       this.error = "";
       try {
@@ -150,16 +161,16 @@ export const useInsightEventsStore = defineStore("insightEvents", {
           insightEventApi.fetchTopInsights(date, this.topSummaryFilters, 5, { signal }),
           insightEventApi.fetchTopInsightFilterOptions(date, { signal })
         ]);
-        if (signal?.aborted) return;
+        if (signal?.aborted || !topSummarySequence.isCurrent(token)) return;
         this.topSummaryDate = date;
         this.topSummary = result;
         this.topSummaryFilterOptions = filterOptions;
       } catch (error) {
-        if (signal?.aborted) return;
+        if (signal?.aborted || !topSummarySequence.isCurrent(token)) return;
         this.error = error instanceof Error ? error.message : String(error);
         this.topSummary = [];
       } finally {
-        if (!signal?.aborted) {
+        if (!signal?.aborted && topSummarySequence.isCurrent(token)) {
           this.topSummaryLoading = false;
         }
       }

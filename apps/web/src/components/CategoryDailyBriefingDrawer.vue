@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { ref } from "vue";
 import { X } from "@lucide/vue";
 import {
   formatCompactCount,
@@ -12,6 +13,7 @@ import { rankPath } from "../utils/category-intelligence";
 import { brandPriceBandLabel, brandRatingSummary } from "../utils/categoryDailyBriefing";
 import type { DrawerState } from "../composables/useCategoryDailyBriefing";
 import { formatMoneyForMarketplace } from "../utils/marketplace-money";
+import { useDialogA11y } from "../composables/useDialogA11y";
 
 const drawer = defineModel<DrawerState | null>("drawer", { default: null });
 
@@ -27,6 +29,13 @@ defineProps<{
 function closeDrawer(): void {
   drawer.value = null;
 }
+
+const drawerRef = ref<HTMLElement | null>(null);
+useDialogA11y({
+  open: () => drawer.value !== null,
+  onClose: closeDrawer,
+  containerRef: drawerRef
+});
 </script>
 
 <template>
@@ -38,7 +47,16 @@ function closeDrawer(): void {
   -->
   <div class="drawer-host" :data-open="drawer ? 'true' : 'false'">
     <div v-if="drawer" class="drawer-backdrop" @click="closeDrawer"></div>
-    <aside v-if="drawer" class="drawer" @click.stop>
+    <aside
+      v-if="drawer"
+      ref="drawerRef"
+      class="drawer"
+      role="dialog"
+      aria-modal="true"
+      aria-label="类目每日简报"
+      tabindex="-1"
+      @click.stop
+    >
       <button
         class="icon-button drawer-close"
         title="关闭"

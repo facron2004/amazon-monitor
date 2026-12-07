@@ -1,6 +1,6 @@
 {
   "name": "@amazon-monitor/api",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "type": "module",
   "private": true,
   "files": [
@@ -8,7 +8,7 @@
   ],
   "scripts": {
     "dev": "cross-env NODE_OPTIONS=--no-warnings tsx watch src/index.ts",
-    "build": "tsc -p tsconfig.json && shx cp src/openapi.json dist/openapi.json",
+    "build": "tsc -p tsconfig.json && shx cp src/openapi.json dist/openapi.json && shx cp src/store/postgres-schema.sql src/store/postgres-query-worker.mjs dist/store/",
     "start": "node --no-warnings dist/index.js",
     "pretest": "npm --workspace @amazon-monitor/shared run build",
     "test": "npm run test:unit",
@@ -17,8 +17,8 @@
     "worker": "cross-env NODE_OPTIONS=--no-warnings tsx src/worker.ts"
   },
   "dependencies": {
-    "@amazon-monitor/agent": "1.23.0",
-    "@amazon-monitor/shared": "1.23.0",
+    "@amazon-monitor/agent": "1.24.0",
+    "@amazon-monitor/shared": "1.24.0",
     "cors": "^2.8.5",
     "csv-parse": "^7.0.1",
     "exceljs": "4.4.0",
@@ -27,6 +27,7 @@
     "helmet": "^8.2.0",
     "node-cron": "^4.2.1",
     "nodemailer": "^10.1.7",
+    "pg": "^8.23.1",
     "playwright": "^1.57.0",
     "zod": "^4.4.3"
   },
@@ -36,6 +37,7 @@
     "@types/node": "^24.13.3",
     "@types/node-cron": "^3.0.11",
     "@types/nodemailer": "^8.0.0",
+    "@types/pg": "^8.23.1",
     "@types/supertest": "^6.0.3",
     "shx": "^0.3.4",
     "supertest": "^7.1.4"

@@ -1,30 +1,63 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type { ReviewEmbeddingCall, ReviewEmbeddingCandidate, ReviewEmbeddingIndexRow, ReviewEmbeddingIndexState } from "@amazon-monitor/shared";
 import type { Store } from "./types.js";
 import { createReviewDocumentStore, reviewDocumentScope } from "./review-document-store.js";
 import { chunkReviewDocument, reviewDocumentText, reviewEmbeddingInputHash } from "../services/review-chunking.js";
-import { buildWhere, whereEq, clampLimit, clampOffset, nowIso, withTransaction } from "./sql-utils.js";
+import { buildWhere, insertRowsInBatches, whereEq, clampLimit, clampOffset, nowIso, withTransaction } from "./sql-utils.js";
 
 type EmbeddingMethods = Pick<Store, keyof import("./types.js").ReviewEmbeddingStore>;
 function validVector(vector: unknown, dimension: number): vector is number[] {
   return Array.isArray(vector) && vector.length === dimension && vector.every((value: unknown) => typeof value === "number" && Number.isFinite(value))
     && vector.some((value) => value !== 0);
 }
+
+/**
+ * Vectors for every chunk of an index, fetched in one statement.
+ *
+ * Pairing `(id, input_hash)` per chunk keeps the exact semantics of the
+ * per-chunk lookup this replaces, but one round trip instead of N — the
+ * PostgreSQL facade charges ~0.2 ms per statement.
+ */
+function readyChunkVectors(
+  db: StoreDatabase,
+  orgId: number,
+  sourceType: string,
+  profile: { provider_id: string; model: string; dimension: number },
+  chunks: ReadonlyArray<{ cacheId: number; inputHash: string }>,
+): Map<number, unknown> {
+  if (chunks.length === 0) return new Map();
+  const groups = chunks.map(() => "(id = ? AND input_hash = ?)");
+  const params = chunks.flatMap((chunk) => [chunk.cacheId, chunk.inputHash]);
+  const rows = db
+    .prepare(`SELECT id, vector_json FROM review_embedding_cache
+      WHERE org_id = ? AND source_type = ? AND provider_id = ? AND model = ? AND dimension = ? AND status = 'ready'
+        AND (${groups.join(" OR ")})`)
+    .all(orgId, sourceType, profile.provider_id, profile.model, profile.dimension, ...params) as Array<{ id: number; vector_json: string }>;
+  const vectors = new Map<number, unknown>();
+  for (const row of rows) {
+    try {
+      vectors.set(row.id, JSON.parse(row.vector_json) as unknown);
+    } catch {
+      // A corrupt row is treated exactly like a missing one by the caller.
+    }
+  }
+  return vectors;
+}
 const callColumns = `id, org_id AS orgId, source_type AS sourceType, provider_id AS providerId, model, dimension, purpose,
   input_count AS inputCount, attempt, status, input_tokens AS inputTokens, total_tokens AS totalTokens,
   usd_per_million_input_tokens AS usdPerMillionInputTokens, estimated_cost_usd AS estimatedCostUsd,
   error_code AS errorCode, started_at AS startedAt, completed_at AS completedAt`;
 
-export function createReviewEmbeddingStore(db: DatabaseSync): EmbeddingMethods {
+export function createReviewEmbeddingStore(db: StoreDatabase): EmbeddingMethods {
   const documents = createReviewDocumentStore(db);
   return {
     claimReviewEmbeddingCache(key, token, expiresAt) {
       let result!: ReturnType<EmbeddingMethods["claimReviewEmbeddingCache"]>;
       withTransaction(db, () => {
         const now = nowIso();
-        const inserted = db.prepare(`INSERT OR IGNORE INTO review_embedding_cache
+        const inserted = db.prepare(`INSERT INTO review_embedding_cache
           (org_id, source_type, provider_id, model, dimension, input_hash, status, lease_token, lease_expires_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, 'processing', ?, ?, ?)`)
+          VALUES (?, ?, ?, ?, ?, ?, 'processing', ?, ?, ?) ON CONFLICT DO NOTHING`)
           .run(key.orgId, key.sourceType, key.providerId, key.model, key.dimension, key.inputHash, token, expiresAt, now);
         const row = db.prepare(`SELECT id, status, vector_json, lease_expires_at FROM review_embedding_cache
           WHERE org_id = ? AND source_type = ? AND provider_id = ? AND model = ? AND dimension = ? AND input_hash = ?`)
@@ -64,9 +97,9 @@ export function createReviewEmbeddingStore(db: DatabaseSync): EmbeddingMethods {
         if (!doc || doc.contentHash !== contentHash) throw Object.assign(new Error("Review changed before indexing"), { code: "document_changed" });
         if (doc.sourceType === "authorized_import" && !doc.authorizationReference?.trim()) throw Object.assign(new Error("Authorization record missing"), { code: "authorization_missing" });
         const now = nowIso();
-        db.prepare(`INSERT OR IGNORE INTO review_embedding_indexes
+        db.prepare(`INSERT INTO review_embedding_indexes
           (org_id, document_id, document_content_hash, provider_id, model, dimension, schema_version, status, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, 'processing', ?, ?)`)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'processing', ?, ?) ON CONFLICT DO NOTHING`)
           .run(orgId, documentId, contentHash, profile.providerId, profile.model, profile.dimension, profile.schemaVersion, now, now);
         const row = db.prepare(`SELECT id, status FROM review_embedding_indexes WHERE org_id = ? AND document_id = ? AND document_content_hash = ?
           AND provider_id = ? AND model = ? AND dimension = ? AND schema_version = ?`)
@@ -90,20 +123,26 @@ export function createReviewEmbeddingStore(db: DatabaseSync): EmbeddingMethods {
         const expected = chunkReviewDocument(doc);
         if (!chunks.length || chunks.length !== expected.length) throw new Error("Cannot publish an incomplete embedding index");
         let end = 0;
+        // Offsets and hashes are pure validation — no database work.
         for (const [position, chunk] of chunks.entries()) {
           if (chunk.chunkIndex !== position || chunk.startOffset < end || chunk.endOffset <= chunk.startOffset || chunk.endOffset > text.length
             || chunk.startOffset !== expected[position]!.startOffset || chunk.endOffset !== expected[position]!.endOffset
             || reviewEmbeddingInputHash(text.slice(chunk.startOffset, chunk.endOffset)) !== chunk.inputHash) throw new Error("Invalid original-text chunk offsets");
-          const cache = db.prepare(`SELECT vector_json FROM review_embedding_cache WHERE id = ? AND org_id = ? AND source_type = ? AND provider_id = ?
-            AND model = ? AND dimension = ? AND input_hash = ? AND status = 'ready'`)
-            .get(chunk.cacheId, orgId, doc.sourceType, index.provider_id, index.model, index.dimension, chunk.inputHash) as { vector_json: string } | undefined;
-          if (!cache || !validVector(JSON.parse(cache.vector_json) as unknown, index.dimension)) throw new Error("Chunk embedding is not ready for this profile");
           end = chunk.endOffset;
         }
+        // One round trip for every chunk's cached vector instead of one per chunk.
+        const readyVectors = readyChunkVectors(db, orgId, doc.sourceType, index, chunks);
+        for (const chunk of chunks) {
+          const vector = readyVectors.get(chunk.cacheId);
+          if (!vector || !validVector(vector, index.dimension)) throw new Error("Chunk embedding is not ready for this profile");
+        }
         db.prepare("DELETE FROM review_embedding_chunks WHERE index_id = ? AND org_id = ?").run(id, orgId);
-        for (const chunk of chunks) db.prepare(`INSERT INTO review_embedding_chunks(org_id, index_id, chunk_index, start_offset, end_offset, input_hash, cache_id)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`)
-          .run(orgId, id, chunk.chunkIndex, chunk.startOffset, chunk.endOffset, chunk.inputHash, chunk.cacheId);
+        insertRowsInBatches(
+          db,
+          `INSERT INTO review_embedding_chunks(org_id, index_id, chunk_index, start_offset, end_offset, input_hash, cache_id)`,
+          chunks,
+          (chunk) => [orgId, id, chunk.chunkIndex, chunk.startOffset, chunk.endOffset, chunk.inputHash, chunk.cacheId],
+        );
         db.prepare("UPDATE review_embedding_indexes SET status = 'indexed', chunk_count = ?, error_code = NULL, updated_at = ? WHERE id = ? AND org_id = ?")
           .run(chunks.length, nowIso(), id, orgId);
         published = true;
@@ -116,7 +155,7 @@ export function createReviewEmbeddingStore(db: DatabaseSync): EmbeddingMethods {
     },
     getReviewEmbeddingIndexStatus(filter, profile) {
       const criteria = reviewDocumentScope(filter);
-      const cte = `WITH profile(providerId, model, dimension, schemaVersion) AS (VALUES (?, ?, ?, ?)), states AS (
+      const cte = `WITH profile(providerId, model, dimension, schemaVersion) AS (VALUES (?, ?, CAST(? AS bigint), CAST(? AS text))), states AS (
         SELECT d.id AS documentId, d.content_hash AS documentContentHash, d.marketplace, d.asin, d.document_type AS documentType,
           d.reviewed_at AS reviewedAt, d.source_type AS sourceType,
           CASE WHEN d.source_type = 'authorized_import' AND NULLIF(TRIM(d.authorization_reference), '') IS NULL THEN 'blocked'

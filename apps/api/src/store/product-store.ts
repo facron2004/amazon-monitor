@@ -1,4 +1,5 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
+import { offsetStoreDate } from "./sql-utils.js";
 import type {
   OwnedProduct,
   OwnedProductDailyMetric,
@@ -9,14 +10,17 @@ import type {
   ProductScoreDimension,
   ProductScoreLevel,
   ProductSyncStatus,
+  SpApiProductEvidence,
   UpdateOwnedProductInput,
   UpsertOwnedProductDailyMetricInput
 } from "@amazon-monitor/shared";
-import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, whereGte, whereLte, type WhereBuilder } from "./sql-utils.js";
+import { buildWhere, clampLimit, clampOffset, jsonArraySql, nowIso, whereEq, whereGte, whereLte, type WhereBuilder } from "./sql-utils.js";
 import {
   getSpApiProductEvidence,
+  getSpApiProductEvidenceForProducts,
   listSpApiOrganizationProductSalesMetrics,
-  listSpApiProductSalesMetrics
+  listSpApiProductSalesMetrics,
+  listSpApiProductSalesMetricsForProducts
 } from "./sp-api-product-evidence.js";
 import {
   MAX_EFFECTIVE_METRIC_ROWS,
@@ -31,6 +35,8 @@ type ProductStoreMethods = Pick<
   | "updateProduct"
   | "getProduct"
   | "getProductBySku"
+  | "getProductsBySkus"
+  | "getStoreProductAsinMappings"
   | "getProductDetail"
   | "listProducts"
   | "upsertProductDailyMetric"
@@ -370,20 +376,169 @@ function buildOpportunityScore(product: OwnedProduct, metrics: OwnedProductDaily
   };
 }
 
-function eventPressure(db: DatabaseSync, asin: string, date: string): EventPressureRow[] {
+function eventPressure(db: StoreDatabase, asin: string, date: string): EventPressureRow[] {
   return db
     .prepare(
       `SELECT event_level, COUNT(*) AS count, MAX(score_total) AS max_score
        FROM insight_events
        WHERE asin = ?
         AND event_date <= ?
-        AND event_date >= date(?, '-14 day')
+        AND event_date >= ?
        GROUP BY event_level`
     )
-    .all(asin, date, date) as unknown as EventPressureRow[];
+    .all(asin, date, offsetStoreDate(date, -14)) as unknown as EventPressureRow[];
 }
 
-function metricRows(db: DatabaseSync, productId: number, filter: {
+/** `listProducts` 每行最多保留的指标天数（与 `buildListItem` 的 30 天窗口一致）。 */
+const LIST_METRIC_LIMIT = 30;
+
+interface ProductListContext {
+  /** productId → 有效指标（manual + SP-API 合并、按日期倒序、≤ 30 条） */
+  metrics: Map<number, OwnedProductDailyMetric[]>;
+  /** `${asin}\0${date}` → 近 14 天事件压力 */
+  pressure: Map<string, EventPressureRow[]>;
+  /** productId → SP-API 证据（含 inventory） */
+  evidence: Map<number, SpApiProductEvidence>;
+}
+
+function eventPressureKey(asin: string, date: string): string {
+  return `${asin}\u0000${date}`;
+}
+
+/**
+ * One batched context for a whole `listProducts` page.
+ *
+ * Before this, `listProducts` called `buildListItem` per row and each row ran
+ * `metricRows` (manual metrics + SP-API metrics + override audits),
+ * `eventPressure` and `getSpApiProductEvidence` (sales + inventory) — 5–6
+ * statements per product, i.e. >1000 worker round trips for the default 200-row
+ * page on PostgreSQL. The batched version issues a fixed handful of statements
+ * and reproduces the per-row queries' filters and ordering exactly:
+ *
+ *  1. manual metrics: `ROW_NUMBER() OVER (PARTITION BY product_id …)` + `<= 30`
+ *     == per-product `ORDER BY metric_date DESC LIMIT 30`;
+ *  2. SP-API metrics: same window per product in
+ *     `listSpApiProductSalesMetricsForProducts`;
+ *  3. override audits: `resolveEffectiveProductMetricsForProducts` (already
+ *     batched, one audit read per 250 product/date pairs) — the single-product
+ *     path goes through the same function, so the merge cannot drift;
+ *  4. event pressure: one `GROUP BY` over the (asin, from, to) windows;
+ *  5. SP-API evidence: two `ROW_NUMBER()` queries (`getSpApiProductEvidenceForProducts`).
+ */
+function loadProductListContext(
+  db: StoreDatabase,
+  products: readonly OwnedProduct[],
+  date?: string
+): ProductListContext {
+  const productIds = [...new Set(products.map((product) => product.id))];
+  const manualByProduct = listProductMetricRowsForProducts(db, productIds, date, LIST_METRIC_LIMIT);
+  const spApiByProduct = listSpApiProductSalesMetricsForProducts(db, productIds, date, LIST_METRIC_LIMIT);
+  const metrics = resolveEffectiveProductMetricsForProducts(
+    db,
+    productIds.map((productId) => ({
+      productId,
+      manualMetrics: manualByProduct.get(productId) ?? [],
+      spApiMetrics: spApiByProduct.get(productId) ?? []
+    })),
+    LIST_METRIC_LIMIT
+  );
+  const pressure = eventPressureForProducts(
+    db,
+    products.map((product) => ({
+      asin: product.asin,
+      date: metrics.get(product.id)?.[0]?.date ?? date ?? todayIsoDate()
+    }))
+  );
+  return {
+    metrics,
+    pressure,
+    evidence: getSpApiProductEvidenceForProducts(db, productIds, date)
+  };
+}
+
+/** Batched equivalent of `metricRows(db, id, { endDate: date, limit })`. */
+function listProductMetricRowsForProducts(
+  db: StoreDatabase,
+  productIds: readonly number[],
+  endDate: string | undefined,
+  limit: number
+): Map<number, OwnedProductDailyMetric[]> {
+  const metrics = new Map<number, OwnedProductDailyMetric[]>();
+  if (productIds.length === 0) {
+    return metrics;
+  }
+  const placeholders = productIds.map(() => "?").join(", ");
+  const rows = db.prepare(
+    `SELECT * FROM (
+       SELECT m.*, ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY metric_date DESC) AS row_rank
+       FROM own_product_daily_metrics m
+       WHERE product_id IN (${placeholders})
+         AND (CAST(? AS TEXT) IS NULL OR metric_date <= ?)
+     ) ranked
+     WHERE row_rank <= ?
+     ORDER BY product_id ASC, metric_date DESC, id DESC`
+  ).all(...productIds, endDate ?? null, endDate ?? null, limit) as unknown as Array<ProductMetricRow & { product_id: number }>;
+  for (const row of rows) {
+    const list = metrics.get(row.product_id) ?? [];
+    list.push(mapMetric(row));
+    metrics.set(row.product_id, list);
+  }
+  return metrics;
+}
+
+/** Batched equivalent of `eventPressure(db, asin, date)` for many asin/date windows. */
+function eventPressureForProducts(
+  db: StoreDatabase,
+  targets: ReadonlyArray<{ asin: string; date: string }>
+): Map<string, EventPressureRow[]> {
+  const pressure = new Map<string, EventPressureRow[]>();
+  const requests = new Map<string, { asin: string; from_date: string; to_date: string }>();
+  for (const { asin, date } of targets) {
+    const key = eventPressureKey(asin, date);
+    if (requests.has(key)) {
+      continue;
+    }
+    const from = offsetStoreDate(date, -14);
+    // `offsetStoreDate` only answers null for a malformed date; the per-row query
+    // passes that null straight into `event_date >= NULL`, i.e. no row matches.
+    if (from === null) {
+      continue;
+    }
+    requests.set(key, { asin, from_date: from, to_date: date });
+  }
+  if (requests.size === 0) {
+    return pressure;
+  }
+  const rows = db.prepare(
+    `WITH targets AS (
+       SELECT value ->> 'asin' AS asin, value ->> 'from_date' AS from_date, value ->> 'to_date' AS to_date
+       FROM ${jsonArraySql(db, "?", true)}
+     )
+     SELECT targets.asin AS asin, targets.to_date AS to_date, events.event_level AS event_level,
+            COUNT(*) AS count, MAX(events.score_total) AS max_score
+     FROM targets
+     INNER JOIN insight_events events
+       ON events.asin = targets.asin
+      AND events.event_date <= targets.to_date
+      AND events.event_date >= targets.from_date
+     GROUP BY targets.asin, targets.from_date, targets.to_date, events.event_level`
+  ).all(JSON.stringify([...requests.values()])) as unknown as Array<{
+    asin: string;
+    to_date: string;
+    event_level: string;
+    count: number;
+    max_score: number | null;
+  }>;
+  for (const row of rows) {
+    const key = eventPressureKey(row.asin, row.to_date);
+    const list = pressure.get(key) ?? [];
+    list.push({ event_level: row.event_level, count: row.count, max_score: row.max_score });
+    pressure.set(key, list);
+  }
+  return pressure;
+}
+
+function metricRows(db: StoreDatabase, productId: number, filter: {
   startDate?: string;
   endDate?: string;
   limit?: number;
@@ -423,20 +578,20 @@ function qWhere(q: string | undefined): WhereBuilder | null {
   };
 }
 
-function buildListItem(db: DatabaseSync, product: OwnedProduct, date?: string): OwnedProductListItem {
-  const metrics = metricRows(db, product.id, { endDate: date, limit: 30 });
+function buildListItem(product: OwnedProduct, context: ProductListContext, date?: string): OwnedProductListItem {
+  const metrics = context.metrics.get(product.id) ?? [];
   const latestDate = metrics[0]?.date ?? date ?? todayIsoDate();
-  const riskScore = buildRiskScore(product, metrics, eventPressure(db, product.asin, latestDate));
+  const riskScore = buildRiskScore(product, metrics, context.pressure.get(eventPressureKey(product.asin, latestDate)) ?? []);
   return {
     ...product,
     latestMetric: metrics[0] ?? null,
-    spApiEvidence: getSpApiProductEvidence(db, product.id, date),
+    spApiEvidence: context.evidence.get(product.id) ?? { sales: null, inventory: null },
     riskScore,
     opportunityScore: buildOpportunityScore(product, metrics)
   };
 }
 
-export function createProductStore(db: DatabaseSync): ProductStoreMethods {
+export function createProductStore(db: StoreDatabase): ProductStoreMethods {
   return {
     createProduct(input) {
       const now = nowIso();
@@ -514,6 +669,22 @@ export function createProductStore(db: DatabaseSync): ProductStoreMethods {
       return row ? mapProduct(row) : null;
     },
 
+    getProductsBySkus(orgId, marketplace, skus) {
+      if (skus.length === 0) return new Map();
+      const rows = db.prepare(`SELECT p.id, p.store_id, p.asin, p.sku
+        FROM ${jsonArraySql(db, "?")} AS requested CROSS JOIN own_products p
+        WHERE p.org_id = ? AND p.marketplace = ? AND p.sku = requested.value`
+      ).all(JSON.stringify([...new Set(skus)]), orgId, marketplace) as Array<Pick<ProductRow, "id" | "store_id" | "asin" | "sku">>;
+      return new Map(rows.map(({ sku, id, store_id, asin }) => [sku, { id, storeId: store_id, asin }]));
+    },
+
+    getStoreProductAsinMappings(orgId, storeId, marketplace) {
+      return db.prepare(`SELECT id, sku, asin FROM own_products
+        WHERE org_id = ? AND store_id = ? AND marketplace = ?
+        ORDER BY updated_at DESC, id DESC LIMIT 1000`
+      ).all(orgId, storeId, marketplace) as Array<Pick<ProductRow, "id" | "sku" | "asin">>;
+    },
+
     getProductDetail(id, date) {
       const product = this.getProduct(id);
       if (!product) return null;
@@ -544,7 +715,11 @@ export function createProductStore(db: DatabaseSync): ProductStoreMethods {
       const rows = db
         .prepare(`SELECT * FROM own_products ${sql} ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?`)
         .all(...params, limit, offset) as unknown as ProductRow[];
-      return rows.map((row) => buildListItem(db, mapProduct(row), filter.date));
+      const products = rows.map(mapProduct);
+      // 整页共用一个批量上下文：每行 3 个子查询（指标 / 事件压力 / SP-API 证据）
+      // 变成固定几条语句（见 loadProductListContext）。
+      const context = loadProductListContext(db, products, filter.date);
+      return products.map((product) => buildListItem(product, context, filter.date));
     },
 
     upsertProductDailyMetric(input: UpsertOwnedProductDailyMetricInput) {

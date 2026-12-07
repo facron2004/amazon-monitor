@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type { NotificationSchedule, NotificationScheduleInput } from "@amazon-monitor/shared";
 import {
   mapNotificationSchedule,
@@ -22,7 +22,7 @@ type NotificationStoreMethods = Pick<
   | "listNotificationSendLogs"
 >;
 
-export function createNotificationStore(db: DatabaseSync): NotificationStoreMethods {
+export function createNotificationStore(db: StoreDatabase): NotificationStoreMethods {
   return {
     createNotificationSchedule(input, orgId = 1) {
       validateNotificationInput(input);
@@ -64,7 +64,7 @@ export function createNotificationStore(db: DatabaseSync): NotificationStoreMeth
       db.prepare(
         `UPDATE amazon_notification_schedule
          SET name = ?, channel = ?, target = ?, send_time = ?, timezone = ?, status = ?, updated_at = ?
-         WHERE id = ? AND (? IS NULL OR org_id = ?)`
+         WHERE id = ? AND (CAST(? AS TEXT) IS NULL OR org_id = ?)`
       ).run(
         next.name.trim(),
         next.channel,
@@ -81,7 +81,7 @@ export function createNotificationStore(db: DatabaseSync): NotificationStoreMeth
     },
 
     deleteNotificationSchedule(id, orgId) {
-      db.prepare("DELETE FROM amazon_notification_schedule WHERE id = ? AND (? IS NULL OR org_id = ?)")
+      db.prepare("DELETE FROM amazon_notification_schedule WHERE id = ? AND (CAST(? AS TEXT) IS NULL OR org_id = ?)")
         .run(id, orgId ?? null, orgId ?? null);
     },
 
@@ -99,9 +99,21 @@ export function createNotificationStore(db: DatabaseSync): NotificationStoreMeth
     markNotificationScheduleSent(id, input, orgId) {
       db.prepare(
         `UPDATE amazon_notification_schedule
-         SET last_sent_at = ?, last_sent_date = ?, last_status = ?, last_error = ?, updated_at = ?
-         WHERE id = ? AND (? IS NULL OR org_id = ?)`
-      ).run(input.sentAt, input.sentDate, input.status, input.errorMessage ?? null, nowIso(), id, orgId ?? null, orgId ?? null);
+         SET last_sent_at = ?,
+             last_sent_date = CASE WHEN ? = 'success' THEN ? ELSE last_sent_date END,
+             last_status = ?, last_error = ?, updated_at = ?
+         WHERE id = ? AND (CAST(? AS TEXT) IS NULL OR org_id = ?)`
+      ).run(
+        input.sentAt,
+        input.status,
+        input.sentDate,
+        input.status,
+        input.errorMessage ?? null,
+        nowIso(),
+        id,
+        orgId ?? null,
+        orgId ?? null
+      );
     },
 
     insertNotificationSendLog(input) {
@@ -139,8 +151,8 @@ export function createNotificationStore(db: DatabaseSync): NotificationStoreMeth
   };
 }
 
-function getNotificationSchedule(db: DatabaseSync, id: number, orgId?: number): NotificationSchedule | null {
-  const row = db.prepare("SELECT * FROM amazon_notification_schedule WHERE id = ? AND (? IS NULL OR org_id = ?)")
+function getNotificationSchedule(db: StoreDatabase, id: number, orgId?: number): NotificationSchedule | null {
+  const row = db.prepare("SELECT * FROM amazon_notification_schedule WHERE id = ? AND (CAST(? AS TEXT) IS NULL OR org_id = ?)")
     .get(id, orgId ?? null, orgId ?? null) as NotificationScheduleRow | undefined;
   return row ? mapNotificationSchedule(row) : null;
 }

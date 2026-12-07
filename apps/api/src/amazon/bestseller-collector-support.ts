@@ -15,7 +15,7 @@ import { closeAmazonContext, createAmazonContext, marketplaceCurrency } from "./
 import { DETAIL_PAGE_BUDGET_MS, hasCollectionBudget, SCROLL_PASS_BUDGET_MS } from "./deadline.js";
 import { collectBestSellerDetailBatch, type DetailCollectOptions } from "./detail-collector.js";
 import { assertCategoryNotBlocked } from "./page-guards.js";
-import { extractBestSellerCards } from "./parsers/bestseller-card-parser.js";
+import { probeBestSellerCards, type BestSellerCardCounts } from "./parsers/bestseller-card-parser.js";
 
 export interface CollectedBestSellerPage {
   pageNo: number;
@@ -33,47 +33,36 @@ export async function extractBestSellerCardsWithScroll(
   seenAsins: ReadonlySet<string>,
   options: AbortableCollectOptions = {}
 ): Promise<BestSellerProductInput[]> {
-  let newProducts: BestSellerProductInput[] = [];
-  let lastCount = -1;
-  let lastNewCount = -1;
+  let previousCounts: BestSellerCardCounts | undefined;
   let stablePasses = 0;
-  const minPasses = Math.min(bestSellerScrollPasses(), bestSellerMinScrollPasses());
+  const maxPasses = bestSellerScrollPasses();
+  const minPasses = Math.min(maxPasses, bestSellerMinScrollPasses());
+  const stableLimit = bestSellerStablePasses();
+  const scope = { topN: category.crawlTopN, seenAsins: [...seenAsins], expectedOnPage };
 
-  for (let pass = 0; pass <= bestSellerScrollPasses(); pass += 1) {
+  for (let pass = 0; ; pass += 1) {
     throwIfAborted(options.signal);
-    if (pass > 0 && !hasCollectionBudget(options.deadlineAt, SCROLL_PASS_BUDGET_MS)) {
-      // Each pass is a layout-forcing extract plus a scroll; stop consuming the
-      // job budget on lazy-load probing once it runs low and keep what we have.
-      break;
-    }
-    const products = await page.evaluate(extractBestSellerCards, {
+    // Read the current cards before returning when the budget prevents another scroll.
+    const finalPass = pass === maxPasses || !hasCollectionBudget(options.deadlineAt, SCROLL_PASS_BUDGET_MS);
+    const result = await page.evaluate(probeBestSellerCards, {
       categoryName: category.name,
-      categoryUrl: category.categoryUrl
+      categoryUrl: category.categoryUrl,
+      probe: {
+        ...scope,
+        previousCounts,
+        finalPass,
+        stopOnStable: pass >= minPasses && stablePasses + 1 >= stableLimit
+      }
     });
-    const inRange = products.filter((product) => product.rank <= category.crawlTopN);
-    newProducts = inRange.filter((product) => !seenAsins.has(product.asin));
-    if (newProducts.length >= expectedOnPage) {
-      return newProducts;
-    }
-
-    const countHasSettled = inRange.length === lastCount && newProducts.length === lastNewCount;
-    // Probe an apparently full page for lazy cards before deciding that overlapping ASINs leave it short.
-    if (countHasSettled && inRange.length >= expectedOnPage) {
-      break;
-    }
+    if (Array.isArray(result)) return result;
+    const countHasSettled = result.inRange === previousCounts?.inRange && result.unseen === previousCounts.unseen;
     stablePasses = countHasSettled ? stablePasses + 1 : 0;
-    lastCount = inRange.length;
-    lastNewCount = newProducts.length;
-    if (pass >= bestSellerScrollPasses() || (pass >= minPasses && stablePasses >= bestSellerStablePasses())) {
-      break;
-    }
+    previousCounts = result;
 
     await scrollBestSellerPage(page, pass);
     await abortableWait(page.waitForTimeout(bestSellerScrollDelayMs()), options.signal);
     await assertCategoryNotBlocked(page, category, pageNo, date);
   }
-
-  return newProducts;
 }
 
 export async function createBestSellerContext(browser: Browser, marketplace: string, signal?: AbortSignal): Promise<BrowserContext> {

@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase, StoreValue } from "./store-database.js";
 import type {
   DataSourceMappingIssue,
   DataSourceMappingIssueStatus,
@@ -6,7 +6,7 @@ import type {
   SpApiSyncDomain,
   UpsertDataSourceMappingIssueInput
 } from "@amazon-monitor/shared";
-import { buildWhere, clampLimit, clampOffset, nowIso, whereEq } from "./sql-utils.js";
+import { buildWhere, clampLimit, clampOffset, insertRowsInBatches, nowIso, whereEq, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
 interface MappingIssueRow {
@@ -34,47 +34,60 @@ interface MappingIssueRow {
 
 type DataSourceMappingStoreMethods = Pick<
   Store,
-  "upsertDataSourceMappingIssue" | "getDataSourceMappingIssue" | "listDataSourceMappingIssues" |
+  "upsertDataSourceMappingIssue" | "upsertDataSourceMappingIssues" | "getDataSourceMappingIssue" | "listDataSourceMappingIssues" |
   "updateDataSourceMappingIssue" | "countOpenDataSourceMappingIssues"
 >;
 
-export function createDataSourceMappingStore(db: DatabaseSync): DataSourceMappingStoreMethods {
+const mappingIssueInsertSql = `INSERT INTO data_source_mapping_issues
+  (org_id, data_source_id, commerce_store_id, marketplace, domain, issue_type, seller_sku, source_asin,
+   candidate_product_ids_json, status, first_seen_run_id, last_seen_run_id, occurrence_count, created_at, updated_at)`;
+
+const mappingIssueConflict = {
+  sql: `ON CONFLICT(data_source_id, commerce_store_id, marketplace, domain, issue_type, seller_sku, source_asin)
+    DO UPDATE SET candidate_product_ids_json = excluded.candidate_product_ids_json,
+      last_seen_run_id = excluded.last_seen_run_id,
+      occurrence_count = data_source_mapping_issues.occurrence_count + 1,
+      updated_at = excluded.updated_at`,
+  key: (input: UpsertDataSourceMappingIssueInput) => JSON.stringify([
+    input.dataSourceId, input.commerceStoreId, input.marketplace, input.domain, input.issueType,
+    input.sellerSku?.trim() ?? "", input.sourceAsin?.trim() ?? ""
+  ])
+};
+
+function mappingIssueValues(input: UpsertDataSourceMappingIssueInput): StoreValue[] {
+  const now = nowIso();
+  return [
+    input.orgId, input.dataSourceId, input.commerceStoreId, input.marketplace, input.domain, input.issueType,
+    input.sellerSku?.trim() ?? "", input.sourceAsin?.trim() ?? "",
+    JSON.stringify(normalizeProductIds(input.candidateProductIds ?? [])), "open", input.runId ?? null, input.runId ?? null,
+    1, now, now
+  ];
+}
+
+export function createDataSourceMappingStore(db: StoreDatabase): DataSourceMappingStoreMethods {
   return {
     upsertDataSourceMappingIssue(input) {
       ensureSourceAndStoreInOrg(db, input);
-      const now = nowIso();
-      const sellerSku = input.sellerSku?.trim() ?? "";
-      const sourceAsin = input.sourceAsin?.trim() ?? "";
-      const candidateProductIds = normalizeProductIds(input.candidateProductIds ?? []);
-      db.prepare(
-        `INSERT INTO data_source_mapping_issues
-         (org_id, data_source_id, commerce_store_id, marketplace, domain, issue_type, seller_sku, source_asin,
-          candidate_product_ids_json, status, first_seen_run_id, last_seen_run_id, occurrence_count, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, 1, ?, ?)
-         ON CONFLICT(data_source_id, commerce_store_id, marketplace, domain, issue_type, seller_sku, source_asin)
-         DO UPDATE SET
-           candidate_product_ids_json = excluded.candidate_product_ids_json,
-           last_seen_run_id = excluded.last_seen_run_id,
-           occurrence_count = data_source_mapping_issues.occurrence_count + 1,
-           updated_at = excluded.updated_at`
-      ).run(
-        input.orgId,
-        input.dataSourceId,
-        input.commerceStoreId,
-        input.marketplace,
-        input.domain,
-        input.issueType,
-        sellerSku,
-        sourceAsin,
-        JSON.stringify(candidateProductIds),
-        input.runId ?? null,
-        input.runId ?? null,
-        now,
-        now
-      );
-      const issue = getByNaturalKey(db, input.dataSourceId, input.commerceStoreId, input.marketplace, input.domain, input.issueType, sellerSku, sourceAsin);
-      if (!issue) throw new Error("Failed to save data source mapping issue");
-      return issue;
+      const row = db.prepare(`${mappingIssueInsertSql} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ${mappingIssueConflict.sql} RETURNING *`
+      ).get(...mappingIssueValues(input)) as unknown as MappingIssueRow | undefined;
+      if (!row) throw new Error("Failed to save data source mapping issue");
+      return mapIssue(row);
+    },
+
+    upsertDataSourceMappingIssues(inputs, ensureActive) {
+      if (inputs.length === 0) return;
+      const checked = new Set<string>();
+      for (const input of inputs) {
+        const scope = JSON.stringify([input.orgId, input.dataSourceId, input.commerceStoreId]);
+        if (checked.has(scope)) continue;
+        ensureSourceAndStoreInOrg(db, input);
+        checked.add(scope);
+      }
+      withTransaction(db, () => {
+        insertRowsInBatches(db, mappingIssueInsertSql, inputs, mappingIssueValues, mappingIssueConflict, undefined, ensureActive);
+        ensureActive?.();
+      });
     },
 
     getDataSourceMappingIssue(id, orgId, dataSourceId) {
@@ -143,7 +156,7 @@ export function createDataSourceMappingStore(db: DatabaseSync): DataSourceMappin
   };
 }
 
-function ensureSourceAndStoreInOrg(db: DatabaseSync, input: UpsertDataSourceMappingIssueInput): void {
+function ensureSourceAndStoreInOrg(db: StoreDatabase, input: UpsertDataSourceMappingIssueInput): void {
   const source = db.prepare(
     "SELECT id FROM data_source_configs WHERE id = ? AND org_id = ?"
   ).get(input.dataSourceId, input.orgId);
@@ -153,24 +166,6 @@ function ensureSourceAndStoreInOrg(db: DatabaseSync, input: UpsertDataSourceMapp
   if (!source || !store) {
     throw Object.assign(new Error("Data source or commerce store not found"), { statusCode: 404 });
   }
-}
-
-function getByNaturalKey(
-  db: DatabaseSync,
-  dataSourceId: number,
-  commerceStoreId: number,
-  marketplace: string,
-  domain: SpApiSyncDomain,
-  issueType: DataSourceMappingIssueType,
-  sellerSku: string,
-  sourceAsin: string
-): DataSourceMappingIssue | null {
-  const row = db.prepare(
-    `SELECT * FROM data_source_mapping_issues
-     WHERE data_source_id = ? AND commerce_store_id = ? AND marketplace = ? AND domain = ? AND issue_type = ?
-       AND seller_sku = ? AND source_asin = ?`
-  ).get(dataSourceId, commerceStoreId, marketplace, domain, issueType, sellerSku, sourceAsin) as unknown as MappingIssueRow | undefined;
-  return row ? mapIssue(row) : null;
 }
 
 function mapIssue(row: MappingIssueRow): DataSourceMappingIssue {

@@ -1,11 +1,9 @@
 import type {
-  CategoryMonitor,
   CollectDurationTrendPoint,
   CollectJob,
+  CollectorTargetCatalog,
   CollectTaskLog,
   CollectionFreshness,
-  KeywordMonitor,
-  OwnedProductListItem,
   WorkerStatus
 } from "@amazon-monitor/shared";
 
@@ -21,7 +19,8 @@ export const collectorJobStatusLabels: Record<CollectJob["status"], string> = {
   pending: "等待中",
   processing: "采集中",
   completed: "已完成",
-  failed: "失败"
+  failed: "失败",
+  cancelled: "已取消"
 };
 
 export const COLLECTOR_MAX_QUEUE_RETRIES = 3;
@@ -119,9 +118,9 @@ export function isReviewVocLog(log: Pick<CollectTaskLog, "taskType">): boolean {
 }
 
 export interface CollectorCatalog {
-  keywords: readonly KeywordMonitor[];
-  categories: readonly CategoryMonitor[];
-  products: readonly OwnedProductListItem[];
+  keywords: Readonly<CollectorTargetCatalog["keywords"]>;
+  categories: Readonly<CollectorTargetCatalog["categories"]>;
+  products: Readonly<CollectorTargetCatalog["products"]>;
 }
 
 export function collectorTargetLabel(

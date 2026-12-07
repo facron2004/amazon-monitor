@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import { buildProductActivityDay, buildProductActivitySummary, resolveProductIdentity } from "./activity-calendar.js";
 import { mapBsrRankHistory, type BsrRankHistoryRow } from "./bsr-mappers.js";
 import { mapActionInsight, type ActionInsightRow } from "./competitor-mappers.js";
@@ -21,7 +21,7 @@ import type { Store } from "./types.js";
 
 type ProductActivityStoreMethods = Pick<Store, "getProductActivityCalendar">;
 
-export function createProductActivityStore(db: DatabaseSync): ProductActivityStoreMethods {
+export function createProductActivityStore(db: StoreDatabase): ProductActivityStoreMethods {
   return {
     getProductActivityCalendar(asin, filter = {}) {
       const limitDays = Math.max(1, Math.min(180, filter.limitDays ?? 90));
@@ -63,7 +63,7 @@ export function createProductActivityStore(db: DatabaseSync): ProductActivitySto
       const categoryRows = db.prepare(
         `SELECT * FROM amazon_bestseller_rank_snapshot
          ${commonWhere}
-         AND (? IS NULL OR EXISTS (
+         AND (CAST(? AS TEXT) IS NULL OR EXISTS (
            SELECT 1 FROM amazon_bestseller_category_monitor m
            WHERE m.id = amazon_bestseller_rank_snapshot.category_id AND m.org_id = ?
          ))
@@ -73,7 +73,7 @@ export function createProductActivityStore(db: DatabaseSync): ProductActivitySto
       const keywordRows = db.prepare(
         `SELECT * FROM amazon_keyword_serp_snapshot
          ${commonWhere}
-         AND (? IS NULL OR EXISTS (
+         AND (CAST(? AS TEXT) IS NULL OR EXISTS (
            SELECT 1 FROM amazon_keyword_monitor m
            WHERE m.id = amazon_keyword_serp_snapshot.keyword_id AND m.org_id = ?
          ))
@@ -83,7 +83,7 @@ export function createProductActivityStore(db: DatabaseSync): ProductActivitySto
       const eventRows = db.prepare(
         `SELECT * FROM amazon_competitor_activity_event
          ${eventWhere}
-         AND (? IS NULL OR EXISTS (
+         AND (CAST(? AS TEXT) IS NULL OR EXISTS (
            SELECT 1 FROM amazon_bestseller_category_monitor m
            WHERE m.id = amazon_competitor_activity_event.category_id AND m.org_id = ?
          ))
@@ -93,7 +93,7 @@ export function createProductActivityStore(db: DatabaseSync): ProductActivitySto
       const actionRows = db.prepare(
         `SELECT * FROM amazon_competitor_action_insight
          ${actionWhere}
-         AND (? IS NULL OR (
+         AND (CAST(? AS TEXT) IS NULL OR (
            (source_type = 'keyword_detail' AND EXISTS (
              SELECT 1 FROM amazon_keyword_monitor m
              WHERE m.id = amazon_competitor_action_insight.source_id AND m.org_id = ?
@@ -111,7 +111,7 @@ export function createProductActivityStore(db: DatabaseSync): ProductActivitySto
       const signalRows = db.prepare(
         `SELECT * FROM amazon_competitor_signal_log
          ${signalWhere}
-         AND (? IS NULL OR EXISTS (
+         AND (CAST(? AS TEXT) IS NULL OR EXISTS (
            SELECT 1 FROM amazon_bestseller_category_monitor m
            WHERE m.id = amazon_competitor_signal_log.category_id AND m.org_id = ?
          ))
@@ -121,7 +121,7 @@ export function createProductActivityStore(db: DatabaseSync): ProductActivitySto
       const bsrRows = db.prepare(
         `SELECT * FROM amazon_bsr_rank_history
          ${bsrWhere}
-         AND (? IS NULL OR (
+         AND (CAST(? AS TEXT) IS NULL OR (
            (source_type = 'keyword_detail' AND EXISTS (
              SELECT 1 FROM amazon_keyword_monitor m
              WHERE m.id = amazon_bsr_rank_history.source_id AND m.org_id = ?
@@ -137,7 +137,7 @@ export function createProductActivityStore(db: DatabaseSync): ProductActivitySto
       const priceRows = db.prepare(
         `SELECT * FROM amazon_product_price_history
          ${commonWhere}
-         AND (? IS NULL OR EXISTS (
+         AND (CAST(? AS TEXT) IS NULL OR EXISTS (
            SELECT 1 FROM amazon_bestseller_category_monitor m
            WHERE m.id = amazon_product_price_history.category_id AND m.org_id = ?
          ))

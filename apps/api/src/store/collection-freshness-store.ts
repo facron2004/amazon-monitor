@@ -1,4 +1,5 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
+import { buildWhere, whereEq } from "./sql-utils.js";
 import type { CollectionFreshness, ProductSyncStatus } from "@amazon-monitor/shared";
 
 type TaskType = CollectionFreshness["taskType"];
@@ -29,7 +30,7 @@ interface SnapshotCandidateRow extends SnapshotFreshnessRow {
 // 因此 COALESCE(last_synced_at, created_at) 的最大值必然出自两个
 // 单列最大值候选之一。按单列 DESC + LIMIT 1 可走索引，避免全表排序。
 function snapshotCandidate(
-  db: DatabaseSync,
+  db: StoreDatabase,
   sql: string,
   scope: number | null
 ): SnapshotCandidateRow | null {
@@ -55,7 +56,7 @@ function latestSnapshotCandidate(
 }
 
 function latestSnapshotFreshness(
-  db: DatabaseSync,
+  db: StoreDatabase,
   taskType: TaskType,
   orgId?: number
 ): SnapshotFreshnessRow | null {
@@ -64,7 +65,7 @@ function latestSnapshotFreshness(
     const bySynced = snapshotCandidate(db, `
         SELECT snapshot.data_source, snapshot.last_synced_at, snapshot.sync_status, snapshot.created_at, snapshot.id
         FROM amazon_keyword_serp_snapshot snapshot
-        WHERE (? IS NULL OR snapshot.keyword_id IN (
+        WHERE (CAST(? AS TEXT) IS NULL OR snapshot.keyword_id IN (
           SELECT id FROM amazon_keyword_monitor WHERE org_id = ?
         ))
         ORDER BY snapshot.last_synced_at DESC, snapshot.id DESC
@@ -73,7 +74,7 @@ function latestSnapshotFreshness(
     const byCreated = snapshotCandidate(db, `
         SELECT snapshot.data_source, snapshot.last_synced_at, snapshot.sync_status, snapshot.created_at, snapshot.id
         FROM amazon_keyword_serp_snapshot snapshot
-        WHERE (? IS NULL OR snapshot.keyword_id IN (
+        WHERE (CAST(? AS TEXT) IS NULL OR snapshot.keyword_id IN (
           SELECT id FROM amazon_keyword_monitor WHERE org_id = ?
         ))
         ORDER BY snapshot.created_at DESC, snapshot.id DESC
@@ -86,7 +87,7 @@ function latestSnapshotFreshness(
         SELECT 'amazon_playwright' AS data_source, state.last_success_at AS last_synced_at, state.sync_status
         FROM own_product_review_sync state
         JOIN own_products product ON product.id = state.product_id
-        WHERE (? IS NULL OR product.org_id = ?) AND state.last_success_at IS NOT NULL
+        WHERE (CAST(? AS TEXT) IS NULL OR product.org_id = ?) AND state.last_success_at IS NOT NULL
         ORDER BY state.last_success_at DESC
         LIMIT 1
       `).get(scope, scope) as SnapshotFreshnessRow | undefined;
@@ -95,7 +96,7 @@ function latestSnapshotFreshness(
   const bySynced = snapshotCandidate(db, `
       SELECT snapshot.data_source, snapshot.last_synced_at, snapshot.sync_status, snapshot.created_at, snapshot.id
       FROM amazon_bestseller_rank_snapshot snapshot
-      WHERE (? IS NULL OR snapshot.category_id IN (
+      WHERE (CAST(? AS TEXT) IS NULL OR snapshot.category_id IN (
         SELECT id FROM amazon_bestseller_category_monitor WHERE org_id = ?
       ))
       ORDER BY snapshot.last_synced_at DESC, snapshot.id DESC
@@ -104,7 +105,7 @@ function latestSnapshotFreshness(
   const byCreated = snapshotCandidate(db, `
       SELECT snapshot.data_source, snapshot.last_synced_at, snapshot.sync_status, snapshot.created_at, snapshot.id
       FROM amazon_bestseller_rank_snapshot snapshot
-      WHERE (? IS NULL OR snapshot.category_id IN (
+      WHERE (CAST(? AS TEXT) IS NULL OR snapshot.category_id IN (
         SELECT id FROM amazon_bestseller_category_monitor WHERE org_id = ?
       ))
       ORDER BY snapshot.created_at DESC, snapshot.id DESC
@@ -124,49 +125,53 @@ function resolveSyncStatus(
 }
 
 export function getCollectionFreshness(
-  db: DatabaseSync,
+  db: StoreDatabase,
   orgId?: number
 ): CollectionFreshness[] {
-  const scope = orgId ?? null;
-  // 每个聚合单独按 (task_type, org_id, id DESC) / (task_type, status) 索引取数，
-  // 避免原「GROUP BY 全表 + 每行 2 个相关子查询」对大表的全扫。
-  // 队列表由 runtime-pruner 修剪终态行，这里只需扫每个 task_type 的少量行。
   const taskTypes = ["category", "keyword", "review_voc"] as const;
-  const queueByType = new Map<TaskType, QueueFreshnessRow>();
-  for (const taskType of taskTypes) {
-    const agg = db.prepare(`
-      SELECT COUNT(*) AS total_jobs,
-        SUM(CASE WHEN q.status = 'failed' THEN 1 ELSE 0 END) AS failed_jobs,
-        MAX(q.completed_at) AS last_completed_at,
-        MAX(q.started_at) AS last_started_at
-      FROM amazon_collect_job_queue q
-      WHERE q.task_type = ? AND (? IS NULL OR q.org_id = ?)
-    `).get(taskType, scope, scope) as
-      | { total_jobs: number; failed_jobs: number | null; last_completed_at: string | null; last_started_at: string | null }
-      | undefined;
-    const last = db.prepare(`
-      SELECT status AS last_status, error_message AS last_error_message
-      FROM amazon_collect_job_queue q2
-      WHERE q2.task_type = ? AND (? IS NULL OR q2.org_id = ?)
-      ORDER BY q2.id DESC LIMIT 1
-    `).get(taskType, scope, scope) as
-      | { last_status: JobStatus; last_error_message: string | null }
-      | undefined;
-    // COUNT(*) 聚合即使无行也恒返回一行（total_jobs=0），必须按 total_jobs
-    // 判断是否真的有任务；否则空队列也会生成 lastStatus='pending' 的伪条目，
-    // 顶栏会误报"采集中"。
-    if (agg && agg.total_jobs > 0) {
-      queueByType.set(taskType, {
-        task_type: taskType,
-        total_jobs: agg.total_jobs,
-        failed_jobs: agg.failed_jobs ?? 0,
-        last_completed_at: agg.last_completed_at,
-        last_started_at: agg.last_started_at,
-        last_status: last?.last_status ?? "pending",
-        last_error_message: last?.last_error_message ?? null
-      });
-    }
-  }
+  const where = buildWhere({ clause: "q.task_type = ?" }, whereEq("q.org_id", orgId));
+  // Materialize each single-row aggregate so PostgreSQL can plan each type
+  // independently without scheduling parallel workers for the union.
+  const byTypeSql = `
+    SELECT ? AS task_type, COUNT(*) AS total_jobs,
+      SUM(CASE WHEN q.status = 'failed' THEN 1 ELSE 0 END) AS failed_jobs,
+      MAX(q.completed_at) AS last_completed_at,
+      MAX(q.started_at) AS last_started_at,
+      MAX(q.id) AS latest_id
+    FROM amazon_collect_job_queue q
+    ${where.sql}
+    HAVING COUNT(*) > 0
+  `;
+  const rows = db.prepare(`
+    WITH category AS MATERIALIZED (${byTypeSql}),
+      keyword AS MATERIALIZED (${byTypeSql}),
+      review_voc AS MATERIALIZED (${byTypeSql}),
+      by_type AS (
+        SELECT * FROM category
+        UNION ALL SELECT * FROM keyword
+        UNION ALL SELECT * FROM review_voc
+      )
+    SELECT by_type.task_type, by_type.total_jobs, by_type.failed_jobs,
+      by_type.last_completed_at, by_type.last_started_at,
+      latest.status AS last_status, latest.error_message AS last_error_message
+    FROM by_type
+    JOIN amazon_collect_job_queue latest ON latest.id = by_type.latest_id
+  `).all(...taskTypes.flatMap((taskType) => [taskType, taskType, ...where.params])) as unknown as QueueFreshnessRow[];
+  const queueByType = new Map(rows.map((row) => [row.task_type, row]));
+  const configured = db.prepare(`
+    SELECT
+      (SELECT COUNT(*) FROM amazon_keyword_monitor
+        WHERE (CAST(? AS TEXT) IS NULL OR org_id = ?)) AS keyword_count,
+      (SELECT COUNT(*) FROM amazon_bestseller_category_monitor
+        WHERE (CAST(? AS TEXT) IS NULL OR org_id = ?)) AS category_count,
+      (SELECT COUNT(*) FROM own_products
+        WHERE status = 'active' AND asin IS NOT NULL AND TRIM(asin) <> ''
+          AND (CAST(? AS TEXT) IS NULL OR org_id = ?)) AS review_voc_count
+  `).get(orgId ?? null, orgId ?? null, orgId ?? null, orgId ?? null, orgId ?? null, orgId ?? null) as {
+    keyword_count: number;
+    category_count: number;
+    review_voc_count: number;
+  };
 
   return taskTypes.map((taskType) => {
     const queue = queueByType.get(taskType);
@@ -182,6 +187,7 @@ export function getCollectionFreshness(
       lastSyncedAt: snapshot?.last_synced_at ?? queue?.last_completed_at ?? null,
       syncStatus,
       syncError: syncStatus === "failed" ? queue?.last_error_message ?? "采集失败" : null,
+      configured: Number(configured[`${taskType}_count`]) > 0,
       totalJobs: queue?.total_jobs ?? 0,
       failedJobs: queue?.failed_jobs ?? 0
     };

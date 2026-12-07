@@ -1,4 +1,4 @@
-import { computed, onUnmounted, ref, watch, type Ref } from "vue";
+import { computed, nextTick, onUnmounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { isoDate } from "@amazon-monitor/shared";
 import type { CollectionFreshness, InsightEvent, QueueStats, WorkerStatus } from "@amazon-monitor/shared";
@@ -14,6 +14,7 @@ import { useCategoryIntelligence } from "./useCategoryIntelligence";
 import { useCompetitors } from "./useCompetitors";
 import { useKeywords } from "./useKeywords";
 import { useStatusMessages } from "./useStatusMessages";
+import { useViewLoading } from "./useViewLoading";
 import { useToast } from "./useToast";
 import { useKeywordChart } from "./useKeywordChart";
 import { useNotifications } from "./useNotifications";
@@ -21,22 +22,35 @@ import { useDashboardData } from "./useDashboardData";
 import { useReportsStore } from "../stores/reports";
 import { useSessionStore } from "../stores/session";
 import { tabs, type TabKey } from "../constants/tabs";
-import type { InsightReportPeriod } from "../api-types";
 import { toErrorMessage } from "../utils/error-message";
 import { useOverviewWorkflowActions } from "./useOverviewWorkflowActions";
 import { useOverviewActivityStore } from "../stores/overviewActivity";
 import { registerSessionBoundaryListener } from "../session-boundary";
 import { createNotificationForm } from "../types/notification";
-import { readTabFromLocation, tabLocationSearch } from "./app-view-location";
+import { dateLocationSearch, readDateFromLocation, readTabFromLocation, tabLocationSearch } from "./app-view-location";
+import { useReportPeriodSwitch } from "./useReportPeriodSwitch";
 
 function currentTabFromLocation(): TabKey {
   if (typeof window === "undefined") return "overview";
   return readTabFromLocation(window.location);
 }
 
-function writeTabToLocation(tab: TabKey): void {
+function currentDateFromLocation(): string {
+  if (typeof window === "undefined") return isoDate();
+  return readDateFromLocation(window.location) ?? isoDate();
+}
+
+function writeTabToLocation(tab: TabKey, date: string): void {
   if (typeof window === "undefined") return;
-  const search = tabLocationSearch(tab, window.location.search);
+  const search = dateLocationSearch(date, tabLocationSearch(tab, window.location.search));
+  const next = `${window.location.pathname}${search}`;
+  const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (next !== current) window.history.pushState(window.history.state, "", next);
+}
+
+function writeDateToLocation(date: string): void {
+  if (typeof window === "undefined") return;
+  const search = dateLocationSearch(date, window.location.search);
   const next = `${window.location.pathname}${search}`;
   const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   if (next !== current) window.history.replaceState(window.history.state, "", next);
@@ -49,70 +63,30 @@ export function useAppController() {
 
   const activeTab = ref<TabKey>(currentTabFromLocation());
   const sidebarOpen = ref(false);
-  const date = ref(isoDate());
-  const reportPeriod = ref<InsightReportPeriod>("weekly");
+  const date = ref(currentDateFromLocation());
 
-  // Per-domain loading states — each tab has its own loading ref
-  const overviewLoading = ref(false);
-  const categoriesLoading = ref(false);
-  const keywordsLoading = ref(false);
-  const competitorsLoading = ref(false);
-  const productsLoading = ref(false);
-  const inventoryLoading = ref(false);
-  const profitLoading = ref(false);
-  const listingHealthLoading = ref(false);
-  const adsLoading = ref(false);
-  const reviewVocLoading = ref(false);
-  const actionCenterLoading = ref(false);
-  const agentOsLoading = ref(false);
-  const aiAgentsLoading = ref(false);
-  const tasksLoading = ref(false);
-  const promotionsLoading = ref(false);
-  const sopsLoading = ref(false);
-  const rulesLoading = ref(false);
-  const dataSourcesLoading = ref(false);
-  const alertsLoading = ref(false);
-  const reportsLoading = ref(false);
-  const notificationsLoading = ref(false);
-  const logsLoading = ref(false);
-  const collecting = ref(false);
+  // Per-domain loading states — each tab has its own loading ref. `loading` is
+  // the aggregate over all of them (see `useViewLoading`), so the topbar status
+  // and the refresh/collect buttons cover every tab, Tasks and SOP included.
+  const {
+    views: viewLoading,
+    collecting,
+    loading,
+    reset: resetViewLoading
+  } = useViewLoading();
+  /** Reports-tab loading; also used by the period switch below. */
+  const reportsLoading = viewLoading.reports;
   const freshness = ref<CollectionFreshness[]>([]);
   const queueStats = ref<QueueStats | null>(null);
   const workerStatus = ref<WorkerStatus | null>(null);
+  const freshnessUnavailable = ref(false);
+  const queueStatusUnavailable = ref(false);
+  const workerStatusUnavailable = ref(false);
+  const freshnessLastSuccessAt = ref<string | null>(null);
+  const workerStatusLastSuccessAt = ref<string | null>(null);
 
-  const loadingMap: Record<TabKey, Ref<boolean>> = {
-    overview: overviewLoading,
-    categories: categoriesLoading,
-    keywords: keywordsLoading,
-    competitors: competitorsLoading,
-    products: productsLoading,
-    inventory: inventoryLoading,
-    profit: profitLoading,
-    "listing-health": listingHealthLoading,
-    ads: adsLoading,
-    "review-voc": reviewVocLoading,
-    "action-center": actionCenterLoading,
-    "agent-os": agentOsLoading,
-    "ai-agents": aiAgentsLoading,
-    tasks: tasksLoading,
-    promotions: promotionsLoading,
-    sops: sopsLoading,
-    rules: rulesLoading,
-    "data-sources": dataSourcesLoading,
-    alerts: alertsLoading,
-    reports: reportsLoading,
-    notifications: notificationsLoading,
-    logs: logsLoading,
-  };
-
-  const activeViewLoading = computed(() => loadingMap[activeTab.value].value);
+  const activeViewLoading = computed(() => viewLoading[activeTab.value].value);
   const viewErrorMessage = ref("");
-
-  const loading = computed(() =>
-    overviewLoading.value || categoriesLoading.value || keywordsLoading.value ||
-    competitorsLoading.value || productsLoading.value || inventoryLoading.value || profitLoading.value || listingHealthLoading.value || adsLoading.value || reviewVocLoading.value || actionCenterLoading.value || agentOsLoading.value || aiAgentsLoading.value || promotionsLoading.value || rulesLoading.value || dataSourcesLoading.value || alertsLoading.value || reportsLoading.value ||
-    notificationsLoading.value || logsLoading.value || collecting.value
-  );
 
   const { actionMessage, errorMessage, setAction, setError, clearMessages } = useStatusMessages({ showToast });
   const activeTabLabel = computed(() => tabs.find((tab) => tab.key === activeTab.value)?.label ?? "总览");
@@ -126,6 +100,17 @@ export function useAppController() {
   });
   const reportsStore = useReportsStore();
   const reports = storeToRefs(reportsStore);
+  // The weekly/monthly selector and its race guard (see `useReportPeriodSwitch`).
+  const { reportPeriod, setReportPeriod } = useReportPeriodSwitch({
+    date,
+    activeTab,
+    loading: reportsLoading,
+    setErrorMessage: (message) => {
+      errorMessage.value = message;
+      viewErrorMessage.value = message;
+    },
+    loadPeriodWorkspace: (targetDate, period) => reportsStore.loadPeriodWorkspace(targetDate, period)
+  });
   const categoryStore = useCategoryStore();
   const insightEventsStore = useInsightEventsStore();
   const overviewActivityStore = useOverviewActivityStore();
@@ -150,7 +135,8 @@ export function useAppController() {
     setError,
     renderKeywordChart,
     loadCurrentView,
-    collectAllCategories: () => categoryApi.collectAllCategories({ date: date.value, forceRefresh: true }),
+    collectAllCategories: (targetDate: string, confirmHistoricalDate: boolean) =>
+      categoryApi.collectAllCategories({ date: targetDate, forceRefresh: true, confirmHistoricalDate }),
     refreshCollectionStatus
   });
 
@@ -237,7 +223,7 @@ export function useAppController() {
       const { useDataSourcesStore } = await import("../stores/dataSources.js");
       await useDataSourcesStore().fetchSources();
     },
-    alerts: dashboard.loadAlerts,
+    alerts: dashboard.loadAlertsPage,
     reports: (signal?: AbortSignal) => reportsStore.loadWorkspace(date.value, reportPeriod.value, signal),
     notifications: notifications.loadNotifications,
     logs: async () => {
@@ -267,13 +253,16 @@ export function useAppController() {
   const unregisterSessionBoundary = registerSessionBoundaryListener(() => {
     loadSignalController?.abort();
     loadSignalController = null;
-    for (const viewLoading of Object.values(loadingMap)) {
-      viewLoading.value = false;
-    }
+    resetViewLoading();
     collecting.value = false;
     freshness.value = [];
     queueStats.value = null;
     workerStatus.value = null;
+    freshnessUnavailable.value = false;
+    queueStatusUnavailable.value = false;
+    workerStatusUnavailable.value = false;
+    freshnessLastSuccessAt.value = null;
+    workerStatusLastSuccessAt.value = null;
     viewErrorMessage.value = "";
     notifications.notificationSchedules.value = [];
     notifications.notificationLogs.value = [];
@@ -293,10 +282,8 @@ export function useAppController() {
     loadSignalController?.abort();
     const controller = new AbortController();
     loadSignalController = controller;
-    for (const viewLoading of Object.values(loadingMap)) {
-      viewLoading.value = false;
-    }
-    const tabLoading = loadingMap[activeTab.value];
+    resetViewLoading();
+    const tabLoading = viewLoading[activeTab.value];
     tabLoading.value = force || !isAppViewCached(activeTab.value, date.value);
     errorMessage.value = "";
     viewErrorMessage.value = "";
@@ -311,8 +298,7 @@ export function useAppController() {
         // Errors are swallowed here — `defineAppView` owns the retry/reload UI.
         preloadAppView(activeTab.value).catch(() => undefined),
         loadFreshness(),
-        loadQueueStats(),
-        loadWorkerStatus()
+        pollCollectionStatus()
       ]);
     } catch (error) {
       // Swallow AbortError — the next load supersedes this one intentionally.
@@ -355,25 +341,6 @@ export function useAppController() {
     }
   }
 
-  async function setReportPeriod(period: InsightReportPeriod) {
-    if (reportPeriod.value === period) return;
-    reportPeriod.value = period;
-    if (activeTab.value !== "reports") return;
-
-    reportsLoading.value = true;
-    errorMessage.value = "";
-    viewErrorMessage.value = "";
-    try {
-      await reportsStore.loadPeriodWorkspace(date.value, reportPeriod.value);
-    } catch (error) {
-      const message = toErrorMessage(error);
-      errorMessage.value = message;
-      viewErrorMessage.value = message;
-    } finally {
-      reportsLoading.value = false;
-    }
-  }
-
   /**
    * Fetch the latest collection queue snapshot for the dashboard freshness badge.
    * Independent of the active tab — the badge should always reflect reality,
@@ -383,8 +350,10 @@ export function useAppController() {
   async function loadFreshness() {
     try {
       freshness.value = await collectApi.fetchFreshness();
+      freshnessUnavailable.value = false;
+      freshnessLastSuccessAt.value = new Date().toISOString();
     } catch {
-      // Keep previous value; badge will simply not refresh this round.
+      freshnessUnavailable.value = true;
     }
   }
 
@@ -396,8 +365,9 @@ export function useAppController() {
   async function loadQueueStats() {
     try {
       queueStats.value = await collectApi.fetchQueueStats();
+      queueStatusUnavailable.value = false;
     } catch {
-      // Keep previous value.
+      queueStatusUnavailable.value = true;
     }
   }
 
@@ -410,26 +380,37 @@ export function useAppController() {
   async function loadWorkerStatus() {
     try {
       workerStatus.value = await collectApi.fetchWorkerStatus();
+      workerStatusUnavailable.value = false;
+      workerStatusLastSuccessAt.value = new Date().toISOString();
     } catch {
-      // Keep previous value.
+      workerStatusUnavailable.value = true;
     }
+  }
+
+  /** Keep the topbar queue and Worker indicators on the same poll tick. */
+  async function pollCollectionStatus() {
+    await Promise.all([loadQueueStats(), loadWorkerStatus()]);
   }
 
   async function restartWorker() {
     try {
       await collectApi.restartWorker();
-      await loadWorkerStatus();
+      await pollCollectionStatus();
     } catch (error) {
       setError(toErrorMessage(error));
     }
   }
 
   async function refreshCollectionStatus() {
-    await Promise.all([loadQueueStats(), loadWorkerStatus()]);
+    await pollCollectionStatus();
   }
 
+  let syncingLocation = false;
   watch(activeTab, (tab) => {
-    writeTabToLocation(tab);
+    if (!syncingLocation) writeTabToLocation(tab, date.value);
+  });
+  watch(date, (value) => {
+    if (!syncingLocation) writeDateToLocation(value);
   });
 
   if (typeof window !== "undefined") {
@@ -443,7 +424,12 @@ export function useAppController() {
 
   function syncTabFromLocation() {
     const tab = currentTabFromLocation();
-    if (tab !== activeTab.value) activeTab.value = tab;
+    const nextDate = currentDateFromLocation();
+    if (tab === activeTab.value && nextDate === date.value) return;
+    syncingLocation = true;
+    activeTab.value = tab;
+    date.value = nextDate;
+    void nextTick(() => { syncingLocation = false; });
   }
 
   function toggleSidebar() {
@@ -468,13 +454,29 @@ export function useAppController() {
     }
   }
 
-  const { showAuthModal, mode, usernameInput, passwordInput, authError, handleUnauthorized, handleAuthSubmit, switchMode } = useAuthGuard(loadCurrentView);
+  const {
+    showAuthModal,
+    mode,
+    usernameInput,
+    passwordInput,
+    setupTokenInput,
+    authError,
+    submitting: authSubmitting,
+    bootstrapStatusLoaded,
+    bootstrapAvailable,
+    setupTokenRequired,
+    setupTokenConfigured,
+    loadBootstrapStatus,
+    handleUnauthorized,
+    handleAuthSubmit,
+    switchMode
+  } = useAuthGuard(loadCurrentView);
 
   useAppViewEffects({
     canLoad: () => session.isAuthenticated,
     activeTab,
     date,
-    categoriesLoading,
+    categoriesLoading: viewLoading.categories,
     selectedKeywordId: keywords.selectedKeywordId,
     selectedCategoryId,
     competitorSourceFilter: competitors.competitorSourceFilter,
@@ -506,9 +508,15 @@ export function useAppController() {
     freshness,
     queueStats,
     workerStatus,
+    freshnessUnavailable,
+    queueStatusUnavailable,
+    workerStatusUnavailable,
+    freshnessLastSuccessAt,
+    workerStatusLastSuccessAt,
     loadFreshness,
     loadQueueStats,
-    loadWorkerStatus,
+    // The topbar's 5 s poll refreshes both Worker and queue state.
+    loadWorkerStatus: pollCollectionStatus,
     restartWorker,
     actionMessage,
     errorMessage,
@@ -544,7 +552,14 @@ export function useAppController() {
     mode,
     usernameInput,
     passwordInput,
+    setupTokenInput,
     authError,
+    authSubmitting,
+    bootstrapStatusLoaded,
+    bootstrapAvailable,
+    setupTokenRequired,
+    setupTokenConfigured,
+    loadBootstrapStatus,
     handleAuthSubmit,
     switchMode
   };

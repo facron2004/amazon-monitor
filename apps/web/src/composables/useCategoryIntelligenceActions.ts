@@ -7,7 +7,13 @@ import { reportsApi } from "../api-reports";
 import type { CategoryReportResponse } from "../api-types";
 import { toErrorMessage } from "../utils/error-message";
 import { runErrorHandledTask } from "../utils/run-error-handled-task";
-import { waitForCollectJobs } from "./collect-jobs";
+import {
+  collectionDateError,
+  confirmHistoricalCollection,
+  isCollectJobsWaitTimeoutError,
+  isHistoricalCollectionDate,
+  waitForCollectJobs
+} from "./collect-jobs";
 import { clearViewCache } from "./app-view-loader";
 
 interface CategoryIntelligenceStore {
@@ -63,9 +69,12 @@ export function useCategoryIntelligenceActions(options: UseCategoryIntelligenceA
   }
 
   async function runCategoryCollection(categoryId?: number) {
-    const id = categoryId ?? options.store.selectedCategoryId;
-    if (!id) {
-      options.setError("请先选择类目");
+    if (options.collecting.value) return;
+
+    const targetDate = options.date.value;
+    const dateError = collectionDateError(targetDate);
+    if (dateError) {
+      options.setError(dateError);
       return;
     }
 
@@ -73,15 +82,50 @@ export function useCategoryIntelligenceActions(options: UseCategoryIntelligenceA
     const t0 = Date.now();
 
     try {
-      const job = await categoryApi.collectCategory(id, { date: options.date.value, forceRefresh: true });
-      await options.refreshCollectionStatus();
-      await waitForCollectJobs([job], {
-        getJobStatus: (jobId) => collectApi.collectJob(jobId),
-        onPoll: options.refreshCollectionStatus
+      if (!(await confirmHistoricalCollection(targetDate))) return;
+      const confirmHistoricalDate = isHistoricalCollectionDate(targetDate);
+
+      // Undefined means the header's "全量采集" action. A concrete id means the
+      // single-category action; never fall back to the selected category here.
+      if (categoryId === undefined) {
+        const jobs = await categoryApi.collectAllCategories({
+          date: targetDate,
+          forceRefresh: true,
+          confirmHistoricalDate
+        });
+        await options.refreshCollectionStatus();
+        options.setAction(
+          jobs.length > 0
+            ? `${jobs.length} 个类目采集任务已入队，将在后台执行；可在采集中心查看进度。`
+            : "当前没有启用的类目，未创建采集任务。"
+        );
+        return;
+      }
+
+      const job = await categoryApi.collectCategory(categoryId, {
+        date: targetDate,
+        forceRefresh: true,
+        confirmHistoricalDate
       });
+      await options.refreshCollectionStatus();
+
+      try {
+        await waitForCollectJobs([job], {
+          getJobStatus: (jobId) => collectApi.collectJob(jobId),
+          onPoll: options.refreshCollectionStatus
+        });
+      } catch (error) {
+        if (isCollectJobsWaitTimeoutError(error)) {
+          const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
+          options.setAction(`已等待 ${elapsed}s，任务仍在后台执行；请前往采集中心查看进度。`);
+          return;
+        }
+        throw error;
+      }
+
       clearRequestCache();
       clearViewCache();
-      await options.store.loadCategories(options.date.value);
+      await options.store.loadCategories(targetDate);
       await syncReport();
       const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
       options.setAction(`类目榜单采集已完成 (耗时 ${elapsed}s)`);

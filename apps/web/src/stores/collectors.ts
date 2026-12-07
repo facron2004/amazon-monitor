@@ -1,7 +1,6 @@
 import { computed, ref } from "vue";
 import { defineStore } from "pinia";
 import type {
-  CategoryMonitor,
   CollectDurationTrendPoint,
   DetailRetryState,
   ReviewCriticalPassStat,
@@ -11,15 +10,15 @@ import type {
   KeywordCoverageSummaryResponse,
   KeywordSerpCoverageResponse,
   CollectJob,
+  CollectorTargetCatalog,
   CollectTaskLog,
   CollectionFreshness,
-  KeywordMonitor,
-  OwnedProductListItem,
   QueueStats,
   WorkerStatus
 } from "@amazon-monitor/shared";
 import type {
   BrowserPoolStats,
+  CollectorAlertReadouts,
   CollectorAlertsResponse,
   CollectorLimitsResponse,
   CollectorQueueSummaryResponse,
@@ -31,7 +30,6 @@ import { categoryApi } from "../api-categories";
 import { collectApi, type CollectorRunPayload } from "../api-collect";
 import { keywordApi } from "../api-keywords";
 import { productApi } from "../api-products";
-import { collectorTargetLabel, type CollectorCatalog } from "../utils/collector-display";
 
 export type CollectorJobStatusFilter = CollectJob["status"] | "all";
 export type CollectorTaskTypeFilter = CollectJob["taskType"] | "all";
@@ -39,6 +37,10 @@ export type CollectorJobSort = "newest" | "oldest" | "failures";
 
 export const useCollectorsStore = defineStore("collectors", () => {
   const jobs = ref<CollectJob[]>([]);
+  const jobsTotal = ref(0);
+  const jobsLimit = ref(50);
+  const jobsOffset = ref(0);
+  const jobActionBusyId = ref<number | null>(null);
   const logs = ref<CollectTaskLog[]>([]);
   const durationTrend = ref<CollectDurationTrendPoint[]>([]);
   const detailRetries = ref<DetailRetryState[]>([]);
@@ -72,42 +74,79 @@ export const useCollectorsStore = defineStore("collectors", () => {
   const error = ref<string | null>(null);
   const loadedAt = ref<string | null>(null);
   const refreshFailed = ref(false);
-  const keywords = ref<KeywordMonitor[]>([]);
-  const categories = ref<CategoryMonitor[]>([]);
-  const products = ref<OwnedProductListItem[]>([]);
+  const keywords = ref<CollectorTargetCatalog["keywords"]>([]);
+  const categories = ref<CollectorTargetCatalog["categories"]>([]);
+  const products = ref<CollectorTargetCatalog["products"]>([]);
+  let jobsRequestSequence = 0;
   let refreshPromise: Promise<void> | null = null;
   let runPromise: Promise<CollectJob[]> | null = null;
 
-  const filteredJobs = computed(() => {
-    const normalizedQuery = query.value.trim().toLowerCase();
-    const catalog: CollectorCatalog = {
-      keywords: keywords.value,
-      categories: categories.value,
-      products: products.value
-    };
-    const filtered = jobs.value.filter((job) => {
-      if (taskTypeFilter.value !== "all" && job.taskType !== taskTypeFilter.value) return false;
-      if (statusFilter.value !== "all" && job.status !== statusFilter.value) return false;
-      if (!normalizedQuery) return true;
-      // 搜索框承诺「任务 ID、目标或错误」：目标必须解析成名称（关键词文本、
-      // 类目名、SKU），否则按数字 targetId 匹配永远搜不到。
-      const target = collectorTargetLabel(job, catalog);
-      return [job.id, job.targetId, job.date, job.errorMessage, target.label, target.detail]
-        .some((value) => String(value ?? "").toLowerCase().includes(normalizedQuery));
-    });
-    return [...filtered].sort((left, right) => {
-      if (sort.value === "oldest") return left.id - right.id;
-      if (sort.value === "failures") {
-        const failureDifference = Number(right.status === "failed") - Number(left.status === "failed");
-        return failureDifference || right.id - left.id;
-      }
-      return right.id - left.id;
-    });
-  });
+  // Filtering, sorting and pagination are performed by the API. The old client
+  // filtered only the first 200 rows and hid older failures from the operator.
+  const filteredJobs = computed(() => jobs.value);
 
   const failedJobs = computed(() => jobs.value.filter((job) => job.status === "failed"));
+  const failedJobCount = computed(() => queueSummary.value?.totals.failed ?? failedJobs.value.length);
   const logsCurrentPage = computed(() => Math.floor(logsOffset.value / logsLimit.value) + 1);
   const logsPageCount = computed(() => Math.max(1, Math.ceil(logsTotal.value / logsLimit.value)));
+  const jobsPageCount = computed(() => Math.max(1, Math.ceil(jobsTotal.value / jobsLimit.value)));
+
+  async function fetchJobsPage(): Promise<void> {
+    const sequence = ++jobsRequestSequence;
+    try {
+      const response = await collectApi.listJobsPage({
+        limit: jobsLimit.value,
+        offset: jobsOffset.value,
+        status: statusFilter.value === "all" ? undefined : statusFilter.value,
+        taskType: taskTypeFilter.value === "all" ? undefined : taskTypeFilter.value,
+        query: query.value.trim() || undefined,
+        sort: sort.value,
+        include: "targets"
+      });
+      if (sequence !== jobsRequestSequence) return;
+      jobs.value = response.jobs;
+      jobsTotal.value = response.total;
+      jobsLimit.value = response.limit;
+      jobsOffset.value = response.offset;
+
+      const targets = response.targets ?? await loadTargets();
+      if (sequence !== jobsRequestSequence) return;
+      keywords.value = targets.keywords;
+      categories.value = targets.categories;
+      products.value = targets.products;
+    } catch (cause) {
+      if (sequence === jobsRequestSequence) throw cause;
+    }
+  }
+
+  async function goToJobsPage(page: number): Promise<void> {
+    jobsOffset.value = Math.max(0, Math.min(page, jobsPageCount.value) - 1) * jobsLimit.value;
+    try {
+      await fetchJobsPage();
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : String(cause);
+      throw cause;
+    }
+  }
+
+  async function mutateJob(id: number, action: "cancel" | "retry"): Promise<CollectJob> {
+    if (jobActionBusyId.value !== null) throw new Error("另一个队列操作仍在执行");
+    jobActionBusyId.value = id;
+    error.value = null;
+    try {
+      const result = action === "cancel" ? await collectApi.cancelJob(id) : await collectApi.retryJob(id);
+      await goToJobsPage(Math.floor(jobsOffset.value / jobsLimit.value) + 1);
+      return result.job;
+    } catch (cause) {
+      error.value = cause instanceof Error ? cause.message : String(cause);
+      throw cause;
+    } finally {
+      jobActionBusyId.value = null;
+    }
+  }
+
+  function cancelJob(id: number): Promise<CollectJob> { return mutateJob(id, "cancel"); }
+  function retryJob(id: number): Promise<CollectJob> { return mutateJob(id, "retry"); }
 
   async function fetchCenter(): Promise<void> {
     if (refreshPromise) return refreshPromise;
@@ -126,29 +165,36 @@ export const useCollectorsStore = defineStore("collectors", () => {
 
   async function loadCenter(initialLoad: boolean): Promise<void> {
     try {
-      const [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextDetailCache, nextThroughput, nextQueueSummary, nextLimits, nextAlerts, nextBsrQuality, nextBsrIssues, nextKeywordCoverage, nextSerpCoverage, nextQueueStats, nextWorkerStatus, nextTargets] = await Promise.allSettled([
-        collectApi.listJobs(200, 0),
-        collectApi.listLogsPage(logsLimit.value, logsOffset.value),
-        collectApi.fetchFreshness(),
-        collectApi.reviewCriticalStats(30),
-        collectApi.failureSummary(failureDays.value),
+      const jobsRequest = fetchJobsPage();
+      const logsRequest = collectApi.listLogsPage(logsLimit.value, logsOffset.value);
+      const freshnessRequest = collectApi.fetchFreshness();
+      const alertsRequest = collectApi.alerts(true);
+      const failureWindow = failureDays.value;
+      function readout<K extends keyof CollectorAlertReadouts>(key: K, load: () => Promise<CollectorAlertReadouts[K]>) {
+        return alertsRequest.then((response) => response.readouts?.[key] ?? load(), () => load());
+      }
+
+      const [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextDetailCache, nextThroughput, nextQueueSummary, nextLimits, nextAlerts, nextBsrQuality, nextBsrIssues, nextKeywordCoverage, nextSerpCoverage, nextQueueStats, nextWorkerStatus] = await Promise.allSettled([
+        jobsRequest,
+        logsRequest,
+        freshnessRequest,
+        readout("reviewCriticalStats", () => collectApi.reviewCriticalStats(30)),
+        failureWindow === 7 ? readout("failureSummary", () => collectApi.failureSummary(7)) : collectApi.failureSummary(failureWindow),
         collectApi.detailRetries({ limit: 20 }),
         collectApi.browserPool(),
-        collectApi.detailCache(),
+        readout("detailCache", () => collectApi.detailCache()),
         collectApi.throughput(7),
-        collectApi.queueSummary(),
+        readout("queueSummary", () => collectApi.queueSummary()),
         collectApi.limits(),
-        collectApi.alerts(),
-        collectApi.bsrQualitySummary(7),
+        alertsRequest,
+        readout("bsrQuality", () => collectApi.bsrQualitySummary(7)),
         collectApi.bsrQualityIssues(7),
-        collectApi.keywordCoverage(7),
-        collectApi.keywordSerpCoverage(7),
+        readout("keywordCoverage", () => collectApi.keywordCoverage(7)),
+        readout("keywordSerpCoverage", () => collectApi.keywordSerpCoverage(7)),
         collectApi.fetchQueueStats(),
-        collectApi.fetchWorkerStatus(),
-        loadTargets()
+        collectApi.fetchWorkerStatus()
       ]);
 
-      if (nextJobs.status === "fulfilled") jobs.value = nextJobs.value;
       if (nextLogs.status === "fulfilled") {
         logs.value = nextLogs.value.logs;
         logsTotal.value = nextLogs.value.total;
@@ -163,7 +209,9 @@ export const useCollectorsStore = defineStore("collectors", () => {
       throughput.value = nextThroughput.status === "fulfilled" ? nextThroughput.value : null;
       queueSummary.value = nextQueueSummary.status === "fulfilled" ? nextQueueSummary.value : null;
       limits.value = nextLimits.status === "fulfilled" ? nextLimits.value : null;
-      alerts.value = nextAlerts.status === "fulfilled" ? nextAlerts.value : null;
+      alerts.value = nextAlerts.status === "fulfilled"
+        ? { alerts: nextAlerts.value.alerts, generatedAt: nextAlerts.value.generatedAt }
+        : null;
       bsrQuality.value = nextBsrQuality.status === "fulfilled" ? nextBsrQuality.value : null;
       bsrQualityIssues.value = nextBsrIssues.status === "fulfilled" ? nextBsrIssues.value.rows : [];
       keywordCoverage.value = nextKeywordCoverage.status === "fulfilled" ? nextKeywordCoverage.value : null;
@@ -171,7 +219,7 @@ export const useCollectorsStore = defineStore("collectors", () => {
       if (nextQueueStats.status === "fulfilled") queueStats.value = nextQueueStats.value;
       if (nextWorkerStatus.status === "fulfilled") workerStatus.value = nextWorkerStatus.value;
 
-      const failures = [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextDetailCache, nextThroughput, nextQueueSummary, nextLimits, nextAlerts, nextBsrQuality, nextBsrIssues, nextKeywordCoverage, nextSerpCoverage, nextQueueStats, nextWorkerStatus, nextTargets]
+      const failures = [nextJobs, nextLogs, nextFreshness, nextReviewStats, nextFailures, nextDetailRetries, nextBrowserPool, nextDetailCache, nextThroughput, nextQueueSummary, nextLimits, nextAlerts, nextBsrQuality, nextBsrIssues, nextKeywordCoverage, nextSerpCoverage, nextQueueStats, nextWorkerStatus]
         .filter((item) => item.status === "rejected");
       if (failures.length > 0) {
         const first = failures[0] as PromiseRejectedResult;
@@ -187,15 +235,13 @@ export const useCollectorsStore = defineStore("collectors", () => {
     }
   }
 
-  async function loadTargets(): Promise<void> {
+  async function loadTargets(): Promise<CollectorTargetCatalog> {
     const [nextKeywords, nextCategories, nextProducts] = await Promise.all([
       keywordApi.keywords(),
       categoryApi.categories(),
       productApi.listProducts({ status: "active", limit: 1000 })
     ]);
-    keywords.value = nextKeywords;
-    categories.value = nextCategories;
-    products.value = nextProducts;
+    return { keywords: nextKeywords, categories: nextCategories, products: nextProducts };
   }
 
   async function restartWorker(): Promise<void> {
@@ -301,6 +347,11 @@ export const useCollectorsStore = defineStore("collectors", () => {
 
   return {
     jobs,
+    jobsTotal,
+    jobsLimit,
+    jobsOffset,
+    jobsPageCount,
+    jobActionBusyId,
     logs,
     durationTrend,
     detailRetries,
@@ -339,11 +390,15 @@ export const useCollectorsStore = defineStore("collectors", () => {
     products,
     filteredJobs,
     failedJobs,
+    failedJobCount,
     logsCurrentPage,
     logsPageCount,
     fetchCenter,
     runCollection,
     restartWorker,
+    goToJobsPage,
+    cancelJob,
+    retryJob,
     goToLogsPage,
     loadDurationTrend,
     loadDetailRetries,

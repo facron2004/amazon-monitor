@@ -8,6 +8,11 @@ import type {
 import { request } from "./api-base";
 import type { DatePayload, KeywordCollectPayload, KeywordDetail } from "./api-types";
 
+export type KeywordCollectRequest = KeywordCollectPayload & {
+  /** Required by the API when `date` is before today. */
+  confirmHistoricalDate?: boolean;
+};
+
 export const keywordApi = {
   keywords: () => request<KeywordMonitor[]>("/keywords"),
   createKeyword: (payload: KeywordMonitorInput) =>
@@ -28,7 +33,7 @@ export const keywordApi = {
   marketSize: (id: number, date: DatePayload["date"], days = 30) =>
     request<KeywordMarketSizeResponse>(`/keywords/${id}/market-size?date=${encodeURIComponent(date)}&days=${days}`),
   rankMatrix: (date: DatePayload["date"]) => request<KeywordRankMatrixResponse>(`/keywords/rank-matrix?date=${encodeURIComponent(date)}`),
-  collect: (payload: KeywordCollectPayload) =>
+  collect: (payload: KeywordCollectRequest) =>
     request<CollectJob | CollectJob[]>("/collect/run", {
       method: "POST",
       body: JSON.stringify(payload)

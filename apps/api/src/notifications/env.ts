@@ -18,6 +18,13 @@ export const ALLOWED_ENV_KEYS = new Set([
   "ALLOWED_ORIGINS", "EXPOSE_API_DOCS",
   // Server / database
   "PORT", "DB_PATH", "SQLITE_BUSY_TIMEOUT_MS", "ENABLE_CRON", "RUN_WORKER", "WEB_DIST_PATH",
+  // Readiness gate and one-time first-run admin bootstrap.
+  "WORKER_REQUIRED", "AMAZON_MONITOR_SETUP_TOKEN", "DESKTOP_SETUP_TOKEN", "ADMIN_INITIAL_PASSWORD",
+  // Reverse-proxy deployments must opt in explicitly, otherwise rate limiting and
+  // logs only ever see the proxy's address (see server.ts#trust proxy).
+  "TRUST_PROXY",
+  "DATABASE_URL", "DATABASE_SCHEMA", "POSTGRES_PASSWORD",
+  "PGHOST", "PGPORT", "PGDATABASE", "PGUSER", "PGPASSWORD", "PGPASSFILE", "PGSSLMODE",
   // Agent runtime — model switches, names and keys
   "AGENT_SDK_ENABLED", "AGENT_PRIMARY_MODEL", "AGENT_FALLBACK_MODEL", "AGENT_REASONING_EFFORT",
   "AGENT_MAX_TURNS", "AGENT_RUN_TIMEOUT_MS", "AGENT_MODEL_PRICING_JSON", "OPENAI_API_KEY",

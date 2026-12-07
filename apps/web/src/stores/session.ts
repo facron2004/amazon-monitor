@@ -2,12 +2,17 @@ import type { Organization, SessionContext, User } from "@amazon-monitor/shared"
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import { login as apiLogin, logout as apiLogout, fetchMe, registerBootstrapAdmin as apiRegisterBootstrapAdmin } from "../api-auth";
+import { requestErrorStatus } from "../api-base";
 import { beginSessionBoundary } from "../session-boundary";
+import { toErrorMessage } from "../utils/error-message";
+
+export type AuthState = "checking" | "authenticated" | "anonymous" | "unavailable";
 
 export const useSessionStore = defineStore("session", () => {
   const user = ref<User | null>(null);
   const organization = ref<Organization | null>(null);
   const expiresAt = ref<string | null>(null);
+  const authState = ref<AuthState>("checking");
   const loading = ref(false);
   const error = ref<string | null>(null);
 
@@ -23,6 +28,8 @@ export const useSessionStore = defineStore("session", () => {
     user.value = ctx.user;
     organization.value = ctx.organization;
     expiresAt.value = ctx.expiresAt;
+    authState.value = "authenticated";
+    error.value = null;
   }
 
   function setContext(ctx: SessionContext) {
@@ -34,6 +41,7 @@ export const useSessionStore = defineStore("session", () => {
     user.value = null;
     organization.value = null;
     expiresAt.value = null;
+    authState.value = "anonymous";
   }
 
   async function login(username: string, password: string): Promise<boolean> {
@@ -51,11 +59,11 @@ export const useSessionStore = defineStore("session", () => {
     }
   }
 
-  async function registerBootstrapAdmin(username: string, password: string): Promise<boolean> {
+  async function registerBootstrapAdmin(username: string, password: string, setupToken?: string): Promise<boolean> {
     loading.value = true;
     error.value = null;
     try {
-      const result = await apiRegisterBootstrapAdmin(username, password);
+      const result = await apiRegisterBootstrapAdmin(username, password, setupToken);
       setContext(result.context);
       return true;
     } catch (err) {
@@ -67,13 +75,23 @@ export const useSessionStore = defineStore("session", () => {
   }
 
   async function refreshMe(): Promise<boolean> {
+    loading.value = true;
+    authState.value = "checking";
+    error.value = null;
     try {
       const ctx = await fetchMe();
       applyContext(ctx);
       return true;
-    } catch {
+    } catch (cause) {
+      const status = requestErrorStatus(cause);
       clearContext();
+      if (status !== 401) {
+        authState.value = "unavailable";
+        error.value = toErrorMessage(cause);
+      }
       return false;
+    } finally {
+      loading.value = false;
     }
   }
 
@@ -90,6 +108,7 @@ export const useSessionStore = defineStore("session", () => {
     user,
     organization,
     expiresAt,
+    authState,
     loading,
     error,
     isAuthenticated,

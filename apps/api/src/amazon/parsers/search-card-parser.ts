@@ -110,7 +110,24 @@ export function extractSearchResultMeta(): SearchResultMeta | null {
   return null;
 }
 
-export function extractSearchCards(): SerpProductInput[] {
+interface SearchCardProbe {
+  targetCount: number;
+  settledAtOrBelow?: number;
+}
+
+export function extractSearchCards(probe: SearchCardProbe): number | SerpProductInput[];
+export function extractSearchCards(): SerpProductInput[];
+export function extractSearchCards(probe?: SearchCardProbe): number | SerpProductInput[] {
+  const cards = document.querySelectorAll<HTMLElement>('[data-component-type="s-search-result"][data-asin]');
+  if (probe) {
+    let count = 0;
+    for (const card of cards) {
+      if (card.getAttribute("data-asin")?.trim()) count += 1;
+    }
+    if (count < probe.targetCount && (probe.settledAtOrBelow === undefined || count > probe.settledAtOrBelow)) {
+      return count;
+    }
+  }
   // Inlined from parser-utils.ts for page.evaluate serialization
   // ── DOM helpers inlined here so Playwright's page.evaluate() serialization includes them ──
   const h = {
@@ -163,22 +180,22 @@ export function extractSearchCards(): SerpProductInput[] {
       ]);
     },
     findPromoText(root: HTMLElement, patterns: RegExp[], selectors: string[]): string | null {
-      const candidates: string[] = [];
-      for (const element of Array.from(root.querySelectorAll<HTMLElement>(selectors.join(", ")))) {
-        candidates.push(
+      let previous = "";
+      for (const element of root.querySelectorAll<HTMLElement>(selectors.join(", "))) {
+        for (const raw of [
           element.getAttribute("aria-label") ?? "",
           element.getAttribute("title") ?? "",
           element.innerText ?? "",
           element.textContent ?? ""
-        );
-      }
-      const compactCandidates = candidates.map((candidate) => candidate.trim()).filter(Boolean);
-      const promoCandidates = compactCandidates.flatMap((candidate, index) =>
-        compactCandidates[index + 1] ? [candidate, `${candidate}\n${compactCandidates[index + 1]}`] : [candidate]
-      );
-      for (const candidate of promoCandidates) {
-        const value = h.promoMatch(candidate, patterns);
-        if (value) return value;
+        ]) {
+          const candidate = raw.trim();
+          if (!candidate) continue;
+          // Adjacent fragments can form a coupon and take priority over the next fragment alone.
+          const combined = previous ? h.promoMatch(`${previous}\n${candidate}`, patterns) : null;
+          const value = combined ?? h.promoMatch(candidate, patterns);
+          if (value) return value;
+          previous = candidate;
+        }
       }
       return null;
     },
@@ -315,32 +332,26 @@ export function extractSearchCards(): SerpProductInput[] {
       const match = value.replace(/,/g, "").match(/([0-9]+)/);
       return match ? Number(match[1]) : null;
     },
-    findReviewText(root: HTMLElement): string {
-      const candidates: string[] = [];
-      const reviewElements = h.uniqueElements(
-        Array.from(
-          root.querySelectorAll<HTMLElement>(
-            'a[href*="customerReviews"], a[href*="product-reviews"], a[href*="#customerReviews"], a[href*="cm_cr"], [aria-label*="rating" i], [aria-label*="review" i], [title*="rating" i], [title*="review" i]'
-          )
-        )
+    findReviewText(root: HTMLElement, cardText: string): string {
+      const reviewElements = root.querySelectorAll<HTMLElement>(
+        'a[href*="customerReviews"], a[href*="product-reviews"], a[href*="#customerReviews"], a[href*="cm_cr"], [aria-label*="rating" i], [aria-label*="review" i], [title*="rating" i], [title*="review" i]'
       );
 
       for (const element of reviewElements) {
-        const ariaLabel = element.getAttribute("aria-label") ?? "";
-        const title = element.getAttribute("title") ?? "";
-        const text = `${ariaLabel} ${title} ${element.innerText ?? ""} ${element.textContent ?? ""}`;
-        if (!/\b(?:ratings?|reviews?)\b/i.test(text)) {
-          continue;
+        const candidates = [
+          element.getAttribute("aria-label") ?? "",
+          element.getAttribute("title") ?? "",
+          element.innerText ?? "",
+          element.textContent ?? ""
+        ];
+        if (!/\b(?:ratings?|reviews?)\b/i.test(candidates.join(" "))) continue;
+        for (const candidate of candidates) {
+          const value = h.reviewCandidate(candidate);
+          if (value) return value;
         }
-        candidates.push(ariaLabel, title, element.innerText ?? "", element.textContent ?? "");
       }
 
-      for (const candidate of candidates) {
-        const value = h.reviewCandidate(candidate);
-        if (value) return value;
-      }
-
-      const lines = root.innerText.split("\n").map((line) => line.trim()).filter(Boolean);
+      const lines = cardText.split("\n").map((line) => line.trim()).filter(Boolean);
       for (const line of lines) {
         const value = h.reviewCandidate(line);
         if (value && /\b(?:ratings?|reviews?)\b/i.test(line)) return value;
@@ -402,15 +413,15 @@ export function extractSearchCards(): SerpProductInput[] {
       if (/new\s+release/i.test(text)) return "New Release";
       return null;
     },
-    findBoughtInPastMonth(root: HTMLElement): number | null {
-      const lines = (root.innerText || "").split(/\r?\n/);
+    findBoughtInPastMonth(cardText: string): number | null {
+      const lines = cardText.split(/\r?\n/);
       for (const line of lines) {
         const value = h.parseBoughtInPastMonth(line);
         if (value !== null) return value;
       }
       return null;
     },
-    findCardBadge(root: HTMLElement): string | null {
+    findCardBadge(root: HTMLElement, cardText: string): string | null {
       const badgeSelector = '[data-cy="badge-recipe"], [data-a-badge-type], .a-badge, .a-badge-label, .a-badge-label-inner, .s-label-popover-default';
       for (const element of Array.from(root.querySelectorAll<HTMLElement>(badgeSelector))) {
         const badge = h.normalizeCardBadge(
@@ -421,21 +432,17 @@ export function extractSearchCards(): SerpProductInput[] {
       // Some variants paint the badge as the first token of the card text. Only
       // the two unambiguous badges may be taken from free text: product titles
       // routinely contain the words "best seller".
-      const firstLine = ((root.innerText || "").split(/\r?\n/)[0] ?? "").slice(0, 80);
+      const firstLine = (cardText.split(/\r?\n/)[0] ?? "").slice(0, 80);
       const fallback = h.normalizeCardBadge(firstLine);
       return fallback === "Amazon's Choice" || fallback === "Overall Pick" ? fallback : null;
     },
-    uniqueElements(elements: HTMLElement[]): HTMLElement[] {
-      return Array.from(new Set(elements));
-    },
-    extractPriceFromInstructions(card: HTMLElement): string {
+    extractPriceFromInstructions(card: HTMLElement, cardText: string): string {
       const priceDiv = card.querySelector(".puis-price-instructions-style .a-row.a-size-base.a-color-base");
       if (priceDiv) {
         const text = (priceDiv as HTMLElement).innerText || "";
         const match = text.match(/(?:HKD|USD|GBP|EUR|CAD|AUD)?\s*[\$£€¥]?\s*([\d,]+(?:\.\d{1,2})?)/);
         if (match) return match[0].trim();
       }
-      const cardText = card.innerText || "";
       const noFeaturedMatch = cardText.match(/(?:HKD|USD|GBP|EUR|CAD|AUD)?\s*[\$£€¥]?\s*([\d,]+(?:\.\d{1,2})?)\s*\(\d+\s*(?:used|offer)/i);
       if (noFeaturedMatch) return noFeaturedMatch[0].replace(/\(.*$/, "").trim();
       return "";
@@ -450,8 +457,7 @@ export function extractSearchCards(): SerpProductInput[] {
       return "";
     }
   };
-  const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-component-type="s-search-result"][data-asin]'));
-  return cards
+  return Array.from(cards)
     .map<SerpProductInput | null>((card) => {
       const asin = card.getAttribute("data-asin")?.trim() ?? "";
       if (!asin) {
@@ -466,14 +472,15 @@ export function extractSearchCards(): SerpProductInput[] {
         ".a-size-base-plus.a-color-base.a-text-normal"
       ]);
       const link = h.firstHref(card, ['a[href*="/dp/"]', "h2 a", "a.a-link-normal.s-no-outline"]);
-      const priceText = h.textOf(card, [".a-price .a-offscreen"]) || h.extractPriceFromInstructions(card);
+      const cardText = card.innerText || "";
+      const priceText = h.textOf(card, [".a-price .a-offscreen"]) || h.extractPriceFromInstructions(card, cardText);
       const originalPriceText = h.textOf(card, [".a-price.a-text-price .a-offscreen", ".a-text-price .a-offscreen"]) || h.extractListPriceFromInstructions(card);
       const couponText = h.findCouponText(card);
       const dealBadge = h.findDealBadge(card);
       const ratingText = h.textOf(card, ["i.a-icon-star-small span.a-icon-alt", "i.a-icon-star span.a-icon-alt", '[aria-label*="out of 5 stars"]']);
-      const reviewText = h.findReviewText(card);
+      const reviewText = h.findReviewText(card, cardText);
       const imageUrl = card.querySelector<HTMLImageElement>("img.s-image")?.src ?? "";
-      const isSponsored = /Sponsored/i.test(card.innerText) || Boolean(card.querySelector('[aria-label="Sponsored"]'));
+      const isSponsored = /Sponsored/i.test(cardText) || Boolean(card.querySelector('[aria-label="Sponsored"]'));
 
       return {
         asin,
@@ -491,9 +498,11 @@ export function extractSearchCards(): SerpProductInput[] {
         isPrime: Boolean(card.querySelector('[aria-label*="Prime"], .s-prime, i.a-icon-prime')),
         dealBadge,
         deliveryText: h.textOf(card, ['[data-cy="delivery-recipe"]', '[data-cy="delivery-block"]', ".a-color-base.a-text-bold"]),
-        cardBadge: h.findCardBadge(card),
-        boughtInPastMonth: h.findBoughtInPastMonth(card)
+        cardBadge: h.findCardBadge(card, cardText),
+        boughtInPastMonth: h.findBoughtInPastMonth(cardText)
       };
     })
     .filter((item): item is SerpProductInput => item !== null);
 }
+
+export const probeSearchCards: (probe: SearchCardProbe) => number | SerpProductInput[] = extractSearchCards;

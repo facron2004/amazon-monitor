@@ -49,6 +49,7 @@ const {
   categoryReport,
   periodHistory,
   periodHistoryTotal,
+  workspaceWarnings,
   history,
   historyTotal
 } = storeToRefs(reportsStore);
@@ -247,6 +248,18 @@ function selectPane(value: string): void {
     />
 
     <ReadOnlyNotice v-if="!canWrite" />
+
+    <ElAlert
+      v-if="workspaceWarnings.length"
+      type="warning"
+      show-icon
+      :closable="false"
+      :title="`${workspaceWarnings.length} 个报告面板暂时不可用，已保留其他可用内容`"
+    >
+      <ul class="report-load-warnings">
+        <li v-for="warning in workspaceWarnings" :key="warning">{{ warning }}</li>
+      </ul>
+    </ElAlert>
 
     <ElAlert
       v-if="archiveError || exportError"

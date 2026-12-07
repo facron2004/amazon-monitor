@@ -47,8 +47,11 @@ const health = computed(() => spApiHealthSourceId.value === props.source.id ? sp
 const connectorEnabled = computed(() => health.value?.connectorEnabled ?? true);
 const issues = computed(() => mappingIssuesSourceId.value === props.source.id ? mappingIssues.value : []);
 const selectedStoreIds = computed(() => health.value?.linkedStoreIds.length ? health.value.linkedStoreIds : form.commerceStoreIds);
-const marketplaces = computed(() => stores.value
-  .filter((item) => selectedStoreIds.value.includes(item.id))
+/** The SP-API connector itself only supports these marketplaces today. */
+const SP_API_MARKETPLACE_CODES = new Set(["US", "UK", "DE", "JP"]);
+const linkedStores = computed(() => stores.value.filter((item) => selectedStoreIds.value.includes(item.id)));
+const unsupportedStores = computed(() => linkedStores.value.filter((item) => !SP_API_MARKETPLACE_CODES.has(marketplaceCode(item.marketplace) ?? "")));
+const marketplaces = computed(() => linkedStores.value
   .map((item) => marketplaceCode(item.marketplace))
   .filter((item): item is string => Boolean(item)));
 
@@ -152,6 +155,11 @@ function marketplaceCode(value: string): string | null {
     </div>
 
     <p v-if="health && !connectorEnabled" class="sp-api-panel__notice"><TriangleAlert :size="14" />SP-API 连接器当前已关闭；保存凭据、连接测试和同步操作都会被阻止。</p>
+    <p v-if="unsupportedStores.length" class="sp-api-panel__notice" role="status">
+      <TriangleAlert :size="14" />
+      SP-API 只支持 US / UK / DE / JP；已绑定的 {{ unsupportedStores.map((item) => item.marketplace).join("、") }} 店铺不会参与 SP-API 同步，
+      这些站点请使用页面采集或 CSV/XLSX 导入。
+    </p>
 
     <div class="sp-api-panel__steps">
       <div class="sp-api-panel__step">

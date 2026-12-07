@@ -327,6 +327,15 @@ export const agentOsApi = {
     `/agent-os/goals${queryString({ limit: options.limit, offset: options.offset })}`,
     options.signal,
   ),
+  createGoal: (input: {
+    type: string;
+    metric: string;
+    targetValue: JsonValue;
+    currentValue?: JsonValue | null;
+    deadline?: string | null;
+    priority?: number;
+    idempotencyKey?: string;
+  }, signal?: AbortSignal) => mutate<AgentOsGoal>("/agent-os/goals", "POST", input, signal),
   listMemory: (options: ListOptions = {}) => read<AgentOsMemoryEntry[]>(
     `/agent-os/memory${queryString({ limit: options.limit, offset: options.offset })}`,
     options.signal,

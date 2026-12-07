@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type {
   CommerceStore,
   CommerceStoreAuthStatus,
@@ -24,7 +24,7 @@ interface CommerceStoreRow {
   updated_at: string;
 }
 
-export function createCommerceStoreStore(db: DatabaseSync): CommerceStoreMethods {
+export function createCommerceStoreStore(db: StoreDatabase): CommerceStoreMethods {
   return {
     createCommerceStore(input) {
       const now = nowIso();
@@ -99,7 +99,7 @@ function qWhere(q: string | undefined): WhereBuilder | null {
   };
 }
 
-function getRequiredStore(db: DatabaseSync, id: number): CommerceStore {
+function getRequiredStore(db: StoreDatabase, id: number): CommerceStore {
   const row = db.prepare("SELECT * FROM commerce_stores WHERE id = ?").get(id) as unknown as CommerceStoreRow;
   return mapCommerceStore(row);
 }

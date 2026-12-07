@@ -12,6 +12,15 @@ import type {
   InsightReportPeriod,
   PeriodInsightReportResponse
 } from "../api-types";
+import { createResponseSequence } from "../utils/latest-response";
+
+/**
+ * The weekly/monthly switch refetches three period-scoped reads. Two switches in
+ * quick succession leave two responses in flight, and the late (stale) one used
+ * to win — the whole period block (insight report + archive + history) rolled
+ * one period back. Only the newest `loadPeriodWorkspace` may commit state.
+ */
+const periodWorkspaceSequence = createResponseSequence();
 
 export const useReportsStore = defineStore("reports", {
   state: () => ({
@@ -29,7 +38,8 @@ export const useReportsStore = defineStore("reports", {
     periodGenerating: false,
     selectingArchive: false,
     selectingPeriodArchive: false,
-    readinessLoading: false
+    readinessLoading: false,
+    workspaceWarnings: [] as string[]
   }),
   actions: {
     async loadArchive(date: string, signal?: AbortSignal) {
@@ -39,16 +49,8 @@ export const useReportsStore = defineStore("reports", {
     async loadWorkspace(date: string, period: InsightReportPeriod = "weekly", signal?: AbortSignal) {
       this.readinessLoading = true;
       try {
-        const [
-          dailyReport,
-          categoryReport,
-          periodInsightReport,
-          archive,
-          readiness,
-          history,
-          periodArchive,
-          periodHistory
-        ] = await Promise.all([
+        const labels = ["关键词日报", "类目报告", "周期洞察", "日报归档", "数据就绪度", "日报历史", "周期归档", "周期历史"];
+        const results = await Promise.allSettled([
           reportsApi.daily(date, undefined, signal),
           reportsApi.category(date, undefined, signal),
           reportsApi.periodInsight({ date, period }, signal),
@@ -58,16 +60,27 @@ export const useReportsStore = defineStore("reports", {
           reportsApi.periodArchive(date, period, signal),
           reportsApi.periodHistory(period, 30, 0, signal)
         ]);
-        this.dailyReport = dailyReport;
-        this.categoryReport = categoryReport;
-        this.periodInsightReport = periodInsightReport;
-        this.archive = archive;
-        this.readiness = readiness;
-        this.history = history.items;
-        this.historyTotal = history.total;
-        this.periodArchive = periodArchive;
-        this.periodHistory = periodHistory.items;
-        this.periodHistoryTotal = periodHistory.total;
+        const [dailyReport, categoryReport, periodInsightReport, archive, readiness, history, periodArchive, periodHistory] = results;
+        const coreResults = [dailyReport, categoryReport, periodInsightReport, archive, periodArchive];
+        if (coreResults.every((result) => result.status === "rejected")) {
+          const first = coreResults[0] as PromiseRejectedResult;
+          throw first.reason instanceof Error ? first.reason : new Error(String(first.reason));
+        }
+        this.workspaceWarnings = results.flatMap((result, index) => {
+          if (result.status === "fulfilled") return [];
+          const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
+          return [`${labels[index]}加载失败：${reason}`];
+        });
+        this.dailyReport = dailyReport.status === "fulfilled" ? dailyReport.value : null;
+        this.categoryReport = categoryReport.status === "fulfilled" ? categoryReport.value : null;
+        this.periodInsightReport = periodInsightReport.status === "fulfilled" ? periodInsightReport.value : null;
+        this.archive = archive.status === "fulfilled" ? archive.value : null;
+        this.readiness = readiness.status === "fulfilled" ? readiness.value : null;
+        this.history = history.status === "fulfilled" ? history.value.items : [];
+        this.historyTotal = history.status === "fulfilled" ? history.value.total : 0;
+        this.periodArchive = periodArchive.status === "fulfilled" ? periodArchive.value : null;
+        this.periodHistory = periodHistory.status === "fulfilled" ? periodHistory.value.items : [];
+        this.periodHistoryTotal = periodHistory.status === "fulfilled" ? periodHistory.value.total : 0;
       } finally {
         this.readinessLoading = false;
       }
@@ -78,15 +91,27 @@ export const useReportsStore = defineStore("reports", {
     },
 
     async loadPeriodWorkspace(date: string, period: WorkflowReportPeriod) {
-      const [periodInsightReport, archive, history] = await Promise.all([
+      const token = periodWorkspaceSequence.begin();
+      const [periodInsightReport, archive, history] = await Promise.allSettled([
         reportsApi.periodInsight({ date, period }),
         reportsApi.periodArchive(date, period),
         reportsApi.periodHistory(period)
       ]);
-      this.periodInsightReport = periodInsightReport;
-      this.periodArchive = archive;
-      this.periodHistory = history.items;
-      this.periodHistoryTotal = history.total;
+      if (periodInsightReport.status === "rejected") {
+        throw periodInsightReport.reason instanceof Error ? periodInsightReport.reason : new Error(String(periodInsightReport.reason));
+      }
+      // A newer switch already owns the panel; drop this whole response instead
+      // of rolling archive/history back to a period the user has left.
+      if (!periodWorkspaceSequence.isCurrent(token)) return;
+      this.workspaceWarnings = [archive, history].flatMap((result, index) => {
+        if (result.status === "fulfilled") return [];
+        const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
+        return [`${index === 0 ? "周期归档" : "周期历史"}加载失败：${reason}`];
+      });
+      this.periodInsightReport = periodInsightReport.value;
+      this.periodArchive = archive.status === "fulfilled" ? archive.value : null;
+      this.periodHistory = history.status === "fulfilled" ? history.value.items : [];
+      this.periodHistoryTotal = history.status === "fulfilled" ? history.value.total : 0;
     },
 
     async generateDaily(date: string) {

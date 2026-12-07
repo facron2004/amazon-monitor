@@ -7,7 +7,8 @@ import type {
   AlertLog,
   DashboardOverviewResponse,
   InsightEvent,
-  KeywordMonitor
+  KeywordMonitor,
+  WorkerStatus
 } from "@amazon-monitor/shared";
 import OverviewAlertsPanel from "./OverviewAlertsPanel.vue";
 import OverviewKeywordHealthPanel from "./OverviewKeywordHealthPanel.vue";
@@ -28,6 +29,7 @@ interface Props {
   eventBusyId: string | null;
   dailyReportGenerating: boolean;
   dailyReportReady: boolean;
+  workerStatus: WorkerStatus | null;
 }
 
 interface Emits {
@@ -39,6 +41,7 @@ interface Emits {
   (e: "generate-daily-brief"): void;
   (e: "daily-brief-feedback", actionIndex: number, value: AiActionFeedbackValue): void;
   (e: "generate-daily-report"): void;
+  (e: "open-monitoring-setup"): void;
 }
 
 const props = defineProps<Props>();
@@ -76,6 +79,7 @@ function handleUpdateEventStatus(event: InsightEvent, status: "FOLLOWED" | "IGNO
       <span class="overview-context-strip__title">今日运营态势</span>
       <span class="overview-context-strip__meta">实时汇总经营指标、风险与待办动作</span>
       <span class="overview-context-strip__spacer"></span>
+      <button v-if="keywords.length === 0" class="overview-setup-button" type="button" @click="emit('open-monitoring-setup')">开始监控配置</button>
       <span class="overview-context-strip__metric">
         <BellRing :size="13" aria-hidden="true" />
         关注事件 <strong>{{ topSummary.length }}</strong>
@@ -118,3 +122,7 @@ function handleUpdateEventStatus(event: InsightEvent, status: "FOLLOWED" | "IGNO
     <OverviewActivityFeed @open-event="handleOpenActionCenter" />
   </section>
 </template>
+
+<style scoped>
+.overview-setup-button { background: var(--apple-blue); border: 0; border-radius: var(--radius-control); color: var(--apple-canvas-raised); cursor: pointer; font-size: 12px; min-height: var(--density-button-h); padding: 0 10px; }
+</style>

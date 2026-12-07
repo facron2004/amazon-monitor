@@ -1,27 +1,36 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { nextAuthMode, nextAuthTabTarget } from "./auth-dialog-a11y";
-import { Activity, ArrowRight, Database, Layers, LockKeyhole, ShieldCheck, UserRound } from "@lucide/vue";
+import { Activity, ArrowRight, Database, Layers, KeyRound, LockKeyhole, ShieldCheck, TriangleAlert, UserRound } from "@lucide/vue";
 
 interface Props {
   visible: boolean;
   usernameInput: string;
   passwordInput: string;
+  setupTokenInput?: string;
   authError: string;
   loading?: boolean;
   mode?: "login" | "register";
+  registrationAvailable?: boolean;
+  setupTokenRequired?: boolean;
+  setupTokenConfigured?: boolean;
 }
 
 interface Emits {
   (e: "update:username-input", value: string): void;
   (e: "update:password-input", value: string): void;
+  (e: "update:setup-token-input", value: string): void;
   (e: "submit"): void;
   (e: "switch-mode", value: "login" | "register"): void;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   loading: false,
-  mode: "login"
+  mode: "login",
+  registrationAvailable: true,
+  setupTokenRequired: false,
+  setupTokenConfigured: false,
+  setupTokenInput: ""
 });
 const emit = defineEmits<Emits>();
 
@@ -41,6 +50,9 @@ const submitLabel = computed(() => {
   if (props.loading) return props.mode === "register" ? "正在创建" : "正在登录";
   return props.mode === "register" ? "创建并登录" : "登录";
 });
+const submitDisabled = computed(() => props.loading || (props.mode === "register"
+  && props.setupTokenRequired
+  && (!props.setupTokenConfigured || props.setupTokenInput.trim().length === 0)));
 
 const FOCUSABLE = [
   "a[href]",
@@ -209,6 +221,7 @@ onBeforeUnmount(() => {
             登录
           </button>
           <button
+            v-if="registrationAvailable"
             type="button"
             :class="{ active: mode === 'register' }"
             role="tab"
@@ -264,6 +277,28 @@ onBeforeUnmount(() => {
             </div>
           </label>
 
+          <label v-if="mode === 'register' && setupTokenRequired" class="auth-field" for="auth-setup-token">
+            <span>初始化令牌</span>
+            <div class="auth-input-wrap">
+              <KeyRound :size="17" aria-hidden="true" />
+              <input
+                id="auth-setup-token"
+                :value="setupTokenInput"
+                type="password"
+                placeholder="部署提供的一次性初始化令牌"
+                class="auth-input"
+                autocomplete="off"
+                :disabled="loading || !setupTokenConfigured"
+                @input="emit('update:setup-token-input', ($event.target as HTMLInputElement).value)"
+              />
+            </div>
+          </label>
+
+          <p v-if="mode === 'register' && setupTokenRequired && !setupTokenConfigured" class="auth-error-msg" role="status">
+            <TriangleAlert :size="14" aria-hidden="true" />
+            部署未配置 DESKTOP_SETUP_TOKEN；请在服务环境设置一次性令牌后重试，或联系部署方完成初始化。
+          </p>
+
           <p
             v-if="authError"
             id="auth-error"
@@ -276,7 +311,7 @@ onBeforeUnmount(() => {
           <button
             type="submit"
             class="primary auth-submit-btn"
-            :disabled="loading"
+            :disabled="submitDisabled"
             :aria-busy="loading"
           >
             <span>{{ submitLabel }}</span>
@@ -285,7 +320,9 @@ onBeforeUnmount(() => {
         </form>
 
         <p class="auth-footnote">
-          {{ mode === 'register' ? '已有账号时请切回登录，新增成员由管理员在系统内创建。' : '首次使用请先初始化管理员账号。' }}
+          {{ mode === 'register'
+            ? '已有账号时请切回登录，新增成员由管理员在系统内创建。'
+            : registrationAvailable ? '首次使用请先初始化管理员账号。' : '环境已初始化；新增成员请联系管理员。' }}
         </p>
       </section>
     </div>

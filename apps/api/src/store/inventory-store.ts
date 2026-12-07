@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type {
   InventoryPlanListFilter,
   InventoryReplenishmentPlan,
@@ -87,7 +87,7 @@ interface ProductMetricRow {
   created_at: string;
 }
 
-export function createInventoryStore(db: DatabaseSync): InventoryStoreMethods {
+export function createInventoryStore(db: StoreDatabase): InventoryStoreMethods {
   return {
     upsertInventorySetting(input) {
       const now = nowIso();
@@ -163,7 +163,7 @@ export function createInventoryStore(db: DatabaseSync): InventoryStoreMethods {
   };
 }
 
-function buildPlan(db: DatabaseSync, product: InventoryProductRow, filter: InventoryPlanListFilter): InventoryReplenishmentPlan {
+function buildPlan(db: StoreDatabase, product: InventoryProductRow, filter: InventoryPlanListFilter): InventoryReplenishmentPlan {
   return buildInventoryReplenishmentPlan({
     product: {
       productId: product.product_id,
@@ -182,7 +182,7 @@ function buildPlan(db: DatabaseSync, product: InventoryProductRow, filter: Inven
   });
 }
 
-function listProductRows(db: DatabaseSync, filter: InventoryPlanListFilter): InventoryProductRow[] {
+function listProductRows(db: StoreDatabase, filter: InventoryPlanListFilter): InventoryProductRow[] {
   const { sql, params } = buildWhere(
     whereEq("p.org_id", filter.orgId),
     whereEq("p.id", filter.productId),
@@ -202,7 +202,7 @@ function listProductRows(db: DatabaseSync, filter: InventoryPlanListFilter): Inv
   ).all(...params, limit, offset) as unknown as InventoryProductRow[];
 }
 
-function getProductRow(db: DatabaseSync, productId: number, orgId: number | undefined): InventoryProductRow | null {
+function getProductRow(db: StoreDatabase, productId: number, orgId: number | undefined): InventoryProductRow | null {
   const { sql, params } = buildWhere(whereEq("p.id", productId), whereEq("p.org_id", orgId));
   const row = db.prepare(
     `SELECT p.id AS product_id, p.org_id, p.sku, p.asin, p.marketplace, p.brand,
@@ -216,7 +216,7 @@ function getProductRow(db: DatabaseSync, productId: number, orgId: number | unde
   return row ?? null;
 }
 
-function listMetrics(db: DatabaseSync, productId: number, date: string | undefined): OwnedProductDailyMetric[] {
+function listMetrics(db: StoreDatabase, productId: number, date: string | undefined): OwnedProductDailyMetric[] {
   const { sql, params } = buildWhere(
     whereEq("product_id", productId),
     date ? { clause: "metric_date <= ?", param: date } : null
@@ -237,7 +237,7 @@ function listMetrics(db: DatabaseSync, productId: number, date: string | undefin
   );
 }
 
-function getSetting(db: DatabaseSync, productId: number): InventoryReplenishmentSetting | null {
+function getSetting(db: StoreDatabase, productId: number): InventoryReplenishmentSetting | null {
   const row = db
     .prepare("SELECT * FROM product_inventory_settings WHERE product_id = ?")
     .get(productId) as unknown as InventorySettingRow | undefined;

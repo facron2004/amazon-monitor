@@ -387,13 +387,27 @@ export interface CollectJob {
   targetId: number;
   date: string;
   forceRefresh: boolean;
-  status: "pending" | "processing" | "completed" | "failed";
+  status: "pending" | "processing" | "completed" | "failed" | "cancelled";
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;
   errorMessage: string | null;
   retryCount: number;
   nextAttemptAt: string | null;
+}
+
+export interface CollectorTargetCatalog {
+  keywords: Array<{ id: number; keyword: string; marketplace: string }>;
+  categories: Array<{ id: number; name: string; marketplace: string }>;
+  products: Array<{ id: number; sku: string; asin: string; marketplace: string }>;
+}
+
+export interface CollectorJobPage {
+  jobs: CollectJob[];
+  total: number;
+  limit: number;
+  offset: number;
+  targets?: CollectorTargetCatalog;
 }
 
 /**
@@ -409,6 +423,8 @@ export interface CollectionFreshness {
   lastSyncedAt: string | null;
   syncStatus: "pending" | "success" | "partial" | "failed" | "manual" | null;
   syncError: string | null;
+  /** Whether the organization has configured this source; unconfigured sources do not lower the aggregate badge. */
+  configured?: boolean;
   totalJobs: number;
   failedJobs: number;
 }
@@ -423,8 +439,11 @@ export interface QueueStats {
   processingCount: number;
   completedRecentCount: number;
   failedRecentCount: number;
-  /** Milliseconds since the oldest pending job was queued. 0 when none pending. */
+  /** Milliseconds since the oldest due pending job was queued. 0 when none are due. */
   oldestPendingAgeMs: number;
+  /** Pending jobs still in a future retry backoff; not included in oldestPendingAgeMs. */
+  retryBackoffCount?: number;
+  nextRetryAt?: string | null;
 }
 
 /**

@@ -809,6 +809,16 @@
         "responses": { "204": { "description": "Session revoked and cookie cleared" } }
       }
     },
+    "/auth/bootstrap-status": {
+      "get": {
+        "summary": "Report whether one-time admin initialization is available and how it is protected",
+        "responses": {
+          "200": {
+            "description": "available, setupTokenRequired, and setupTokenConfigured booleans; never returns token material"
+          }
+        }
+      }
+    },
     "/auth/me": {
       "get": {
         "summary": "Get the current session context",
@@ -823,6 +833,18 @@
       "post": {
         "summary": "Create an organization user",
         "responses": { "201": { "description": "User created" }, "403": { "description": "Administrator role required" } }
+      }
+    },
+    "/users/{id}": {
+      "patch": {
+        "summary": "Update an organization member's role, status, profile, or password",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": { "description": "Member updated; disabled accounts and password resets revoke existing sessions" },
+          "403": { "description": "Administrator role required" },
+          "404": { "description": "User not found in the current organization" },
+          "409": { "description": "The change would remove the current or last active administrator" }
+        }
       }
     },
     "/data-sources/{id}/health": {
@@ -5545,6 +5567,24 @@
         }
       }
     },
+    "/alerts/page": {
+      "get": {
+        "summary": "List alerts with filters and pagination metadata",
+        "parameters": [
+          { "name": "date", "in": "query", "schema": { "type": "string", "format": "date" } },
+          { "name": "status", "in": "query", "schema": { "type": "string" } },
+          { "name": "level", "in": "query", "schema": { "type": "string", "enum": ["critical", "high", "medium", "low"] } },
+          { "name": "alertType", "in": "query", "schema": { "type": "string" } },
+          { "name": "keyword", "in": "query", "schema": { "type": "string" } },
+          { "name": "asin", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 50 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } }
+        ],
+        "responses": {
+          "200": { "description": "Alert page with items, total, limit, and offset" }
+        }
+      }
+    },
     "/alerts": {
       "get": {
         "summary": "List alerts logs",
@@ -6038,8 +6078,16 @@
     "/collectors/alerts": {
       "get": {
         "summary": "Derived operational alerts (queue stuck, failure rate, quality, partial, retention)",
+        "parameters": [
+          {
+            "name": "include",
+            "in": "query",
+            "description": "Also return the queue summary, failure summary, BSR quality, keyword coverage, detail cache, review stats and keyword SERP coverage used to calculate the alerts",
+            "schema": { "type": "string", "enum": ["readouts"] }
+          }
+        ],
         "responses": {
-          "200": { "description": "alerts array plus generatedAt" }
+          "200": { "description": "alerts array plus generatedAt and optional readouts" }
         }
       }
     },
@@ -6247,6 +6295,21 @@
         }
       }
     },
+    "/collectors/jobs/page": {
+      "get": {
+        "summary": "List collector queue jobs with filters and real pagination",
+        "parameters": [
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["pending", "processing", "completed", "failed", "cancelled"] } },
+          { "name": "taskType", "in": "query", "schema": { "type": "string", "enum": ["keyword", "category", "data_source_sync", "review_voc", "competitor_voc"] } },
+          { "name": "query", "in": "query", "schema": { "type": "string", "maxLength": 200 } },
+          { "name": "sort", "in": "query", "schema": { "type": "string", "enum": ["newest", "oldest", "failures"] } },
+          { "name": "include", "in": "query", "schema": { "type": "string", "enum": ["targets"] } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 50 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "minimum": 0, "default": 0 } }
+        ],
+        "responses": { "200": { "description": "Collector job page with jobs, total, limit, offset, and optional target labels for this page" } }
+      }
+    },
     "/collectors/jobs/{id}": {
       "get": {
         "summary": "Get one collector queue job",
@@ -6261,6 +6324,30 @@
         "responses": {
           "200": { "description": "Collector queue job; pending retries expose nextAttemptAt when a Retry-After or backoff delay is active" },
           "404": { "description": "Collector job not found" }
+        }
+      }
+    },
+    "/collectors/jobs/{id}/cancel": {
+      "post": {
+        "summary": "Cancel a pending or processing collection job and revoke its lease",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "200": { "description": "Job cancelled or already cancelled" },
+          "403": { "description": "Collection management capability required" },
+          "404": { "description": "Job not found in the current organization" },
+          "409": { "description": "Job already completed or failed" }
+        }
+      }
+    },
+    "/collectors/jobs/{id}/retry": {
+      "post": {
+        "summary": "Queue a fresh attempt for a failed or cancelled job while preserving its history",
+        "parameters": [{ "$ref": "#/components/parameters/Id" }],
+        "responses": {
+          "202": { "description": "New retry job queued" },
+          "403": { "description": "Collection management capability required" },
+          "404": { "description": "Job not found in the current organization" },
+          "409": { "description": "Job is not in a retryable state" }
         }
       }
     },

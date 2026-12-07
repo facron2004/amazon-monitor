@@ -1,7 +1,7 @@
 import type { CollectTaskLog } from "@amazon-monitor/shared";
 import { describe, expect, it, vi } from "vitest";
-import { openAppStore } from "./store.js";
-import { retryDelayMs, retryDelayMsWithJitter, runJobWithTimeout, startWorker, stopWorker } from "./worker.js";
+import { openAppStore, type ClaimedCollectJob } from "./store.js";
+import { retryDelayMs, retryDelayMsWithJitter, restartWorkerInProcess, runJobWithTimeout, startWorker, stopWorker } from "./worker.js";
 
 describe("worker job timeout", () => {
   it("prefers Retry-After and otherwise uses bounded exponential backoff", () => {
@@ -47,6 +47,22 @@ describe("worker job timeout", () => {
     expect(store.getJobStatus(queued.id)?.status).toBe("processing");
   });
 
+  it("restarts an embedded worker on a new worker id without terminating the API process", async () => {
+    const store = openAppStore(":memory:");
+    try {
+      const restarted = await restartWorkerInProcess(store);
+
+      expect(restarted.interruptedJobIds).toEqual([]);
+      expect(store.getWorkerStatus()).toMatchObject({
+        workerId: restarted.workerId,
+        pid: process.pid,
+        offline: false
+      });
+    } finally {
+      await stopWorker();
+    }
+  });
+
   it("stops claiming work, aborts the active runner, and drains on shutdown", async () => {
     const store = openAppStore(":memory:");
     store.reset();
@@ -81,6 +97,102 @@ describe("worker job timeout", () => {
     expect(runnerSignal?.aborted).toBe(true);
     expect(store.getJobStatus(first.id)?.status).toBe("pending");
     expect(store.getJobStatus(second.id)?.status).toBe("pending");
+  });
+
+  it("renews active lanes together and cancels only the runner that lost its lease", async () => {
+    const store = openAppStore(":memory:");
+    const first = store.pushJob("keyword", 1, "2026-05-17");
+    const second = store.pushJob("keyword", 2, "2026-05-17");
+    const renew = vi.spyOn(store, "renewJobLeases");
+    const runners = new Map<number, { job: ClaimedCollectJob; signal?: AbortSignal }>();
+    const worker = startWorker(store, {
+      workerId: "batch-renewal-test-worker",
+      concurrency: 2,
+      pollIntervalMs: 1,
+      heartbeatIntervalMs: 5,
+      leaseDurationMs: 60_000,
+      handleSignals: false,
+      runner: async (_store, job, options) => {
+        runners.set(job.id, { job, signal: options?.signal });
+        return new Promise<CollectTaskLog>(() => undefined);
+      }
+    });
+    try {
+      await vi.waitFor(() => expect(renew).toHaveBeenCalledWith(
+        "batch-renewal-test-worker",
+        expect.arrayContaining([expect.objectContaining({ id: first.id }), expect.objectContaining({ id: second.id })]),
+        60_000
+      ));
+      const { job, signal } = runners.get(first.id)!;
+      expect(store.completeJob(job.id, job.leaseOwner, job.leaseToken)).toBe(true);
+      await vi.waitFor(() => expect(signal?.aborted).toBe(true));
+      expect(runners.get(second.id)?.signal?.aborted).toBe(false);
+      expect(store.getJobStatus(second.id)?.status).toBe("processing");
+    } finally {
+      await stopWorker();
+      await worker;
+    }
+  });
+
+  it("keeps claiming jobs when a heartbeat lease renewal throws", async () => {
+    const store = openAppStore(":memory:");
+    store.reset();
+    const queued = store.pushJob("keyword", 1, "2026-05-17");
+    // The service store is a networked PostgreSQL database behind a synchronous
+    // shim, so a heartbeat renewal can fail transiently. It runs on setInterval:
+    // an escaping throw is an uncaught exception, and the copy issued before the
+    // lane loop starts would leave `activeWorker` set with no lane claiming work
+    // — the queue then sits still until someone restarts the process.
+    const renew = vi.spyOn(store, "renewJobLeases").mockImplementation(() => {
+      throw new Error("connection terminated unexpectedly");
+    });
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let runnerCalls = 0;
+    const worker = startWorker(store, {
+      workerId: "heartbeat-failure-test-worker",
+      concurrency: 1,
+      pollIntervalMs: 1,
+      heartbeatIntervalMs: 5,
+      reaperIntervalMs: 5,
+      leaseDurationMs: 60_000,
+      handleSignals: false,
+      runner: async (_store, job) => {
+        runnerCalls += 1;
+        return {
+          id: 1,
+          orgId: job.orgId,
+          taskType: job.taskType,
+          keywordId: job.targetId,
+          keyword: null,
+          marketplace: null,
+          status: "success" as const,
+          startTime: "2026-05-17T00:00:00.000Z",
+          endTime: "2026-05-17T00:00:01.000Z",
+          pageCount: 1,
+          successCount: 1,
+          failCount: 0,
+          errorMessage: null,
+          retryCount: 0,
+          createdAt: "2026-05-17T00:00:00.000Z"
+        };
+      }
+    });
+
+    try {
+      await vi.waitFor(() => expect(runnerCalls).toBe(1));
+      await vi.waitFor(() => expect(store.getJobStatus(queued.id)?.status).toBe("completed"));
+      expect(errorLog).toHaveBeenCalledWith(
+        expect.stringContaining("renewJobLeases failed"),
+        expect.any(Error)
+      );
+    } finally {
+      renew.mockRestore();
+      errorLog.mockRestore();
+      await stopWorker();
+      // A regression rejects startWorker instead of running the lanes; keep that
+      // failure on the assertions above rather than on an unhandled rejection.
+      await worker.catch(() => undefined);
+    }
   });
 
   it("dispatches Agent recovery after completion and drains ready jobs without waiting for an idle poll", async () => {

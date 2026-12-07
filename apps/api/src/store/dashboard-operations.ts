@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import {
   isoDateOffset,
   type DashboardMarketplaceOperations,
@@ -24,7 +24,7 @@ export type DashboardMetricLoader = (
 
 /** Combines independent sales, inventory, and manual domains without overwriting fact ownership. */
 export function getDashboardOperationsSummary(
-  db: DatabaseSync,
+  db: StoreDatabase,
   orgId: number,
   date: string,
   metricLoader?: DashboardMetricLoader
@@ -65,7 +65,7 @@ export function getDashboardOperationsSummary(
   };
 }
 
-function loadOperationsStats(db: DatabaseSync, orgId: number, date: string): OperationsStatsRow {
+function loadOperationsStats(db: StoreDatabase, orgId: number, date: string): OperationsStatsRow {
   return db.prepare(
     `SELECT
       (SELECT COUNT(*) FROM own_products WHERE org_id = ? AND status = 'active') AS active_product_count,

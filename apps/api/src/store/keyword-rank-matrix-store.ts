@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import { buildKeywordRankMatrix } from "@amazon-monitor/shared";
 import type {
   KeywordMonitor,
@@ -20,7 +20,7 @@ interface ProductReferenceRow {
 }
 
 export function getKeywordRankMatrix(
-  db: DatabaseSync,
+  db: StoreDatabase,
   organizationId: number,
   requestedDate: string,
   keywords: KeywordMonitor[]
@@ -45,7 +45,7 @@ export function getKeywordRankMatrix(
   });
 }
 
-function latestSnapshotDate(db: DatabaseSync, organizationId: number, requestedDate: string): string | null {
+function latestSnapshotDate(db: StoreDatabase, organizationId: number, requestedDate: string): string | null {
   const row = db.prepare(
     `SELECT MAX(snapshot_date) AS snapshot_date
      FROM amazon_keyword_serp_snapshot s
@@ -55,7 +55,7 @@ function latestSnapshotDate(db: DatabaseSync, organizationId: number, requestedD
   return row.snapshot_date;
 }
 
-function snapshotsForDates(db: DatabaseSync, organizationId: number, dates: [string, string, string]): SerpSnapshot[] {
+function snapshotsForDates(db: StoreDatabase, organizationId: number, dates: [string, string, string]): SerpSnapshot[] {
   const rows = db.prepare(
     `SELECT s.* FROM amazon_keyword_serp_snapshot s
      INNER JOIN amazon_keyword_monitor m ON m.id = s.keyword_id
@@ -65,7 +65,7 @@ function snapshotsForDates(db: DatabaseSync, organizationId: number, dates: [str
   return rows.map(mapSnapshot);
 }
 
-function productReferences(db: DatabaseSync, organizationId: number): KeywordRankMatrixProductReference[] {
+function productReferences(db: StoreDatabase, organizationId: number): KeywordRankMatrixProductReference[] {
   const rows = db.prepare(
     `SELECT asin, marketplace, 'owned' AS kind, 0 AS is_key_competitor
      FROM own_products

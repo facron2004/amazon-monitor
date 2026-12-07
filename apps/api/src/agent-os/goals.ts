@@ -1,4 +1,4 @@
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { StoreDatabase, StoreValue } from "../store/store-database.js";
 import {
   buildWhere,
   clampLimit,
@@ -24,7 +24,7 @@ import type {
 
 type GoalStore = Pick<AgentOsPersistenceAdapter, "createGoal" | "getGoal" | "listGoals" | "updateGoal">;
 
-export function createGoalStore(db: DatabaseSync): GoalStore {
+export function createGoalStore(db: StoreDatabase): GoalStore {
   function getRow(id: number, organizationId: number): GoalRow | undefined {
     return db.prepare(
       "SELECT * FROM agent_os_goals WHERE id = ? AND organization_id = ?",
@@ -110,7 +110,7 @@ export function createGoalStore(db: DatabaseSync): GoalStore {
       let goal: Goal | null = null;
       withTransaction(db, () => {
         const sets: string[] = [];
-        const params: SQLInputValue[] = [];
+        const params: StoreValue[] = [];
         if (input.storeId !== undefined) {
           sets.push("store_id_json = ?");
           params.push(serializeResourceId(input.storeId));

@@ -1,6 +1,6 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type { AiActionFeedback, AiAgentOutput, AiRun, AiRunListFilter, AiRunStatus } from "@amazon-monitor/shared";
-import { buildWhere, clampLimit, clampOffset, nowIso, whereEq } from "./sql-utils.js";
+import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, jsonArraySql } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
 type AiRunStoreMethods = Pick<
@@ -36,7 +36,7 @@ interface AiActionFeedbackRow {
   updated_at: string;
 }
 
-export function createAiRunStore(db: DatabaseSync): AiRunStoreMethods {
+export function createAiRunStore(db: StoreDatabase): AiRunStoreMethods {
   return {
     createAiRun(input) {
       const outputJson = input.output ? JSON.stringify(input.output) : null;
@@ -113,7 +113,7 @@ export function createAiRunStore(db: DatabaseSync): AiRunStoreMethods {
       const rows = db.prepare(
         `SELECT * FROM ai_action_feedback
          WHERE org_id = ? AND user_id = ?
-           AND run_id IN (SELECT value FROM json_each(?))
+           AND run_id IN (SELECT CAST(value AS bigint) FROM ${jsonArraySql(db, "?")})
          ORDER BY run_id DESC, action_index ASC`
       ).all(input.orgId, input.userId, runIdsJson) as unknown as AiActionFeedbackRow[];
       return rows.map(mapAiActionFeedback);
@@ -125,7 +125,7 @@ export function createAiRunStore(db: DatabaseSync): AiRunStoreMethods {
       const rows = db.prepare(
         `SELECT * FROM ai_action_feedback
          WHERE org_id = ?
-           AND run_id IN (SELECT value FROM json_each(?))
+           AND run_id IN (SELECT CAST(value AS bigint) FROM ${jsonArraySql(db, "?")})
          ORDER BY run_id DESC, action_index ASC, user_id ASC`
       ).all(input.orgId, runIdsJson) as unknown as AiActionFeedbackRow[];
       return rows.map(mapAiActionFeedback);

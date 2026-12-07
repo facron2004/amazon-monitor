@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStore, initSchema } from "../store.js";
 import type { Store } from "../store/types.js";
 import { encryptSpApiCredentials } from "./sp-api-credentials.js";
@@ -66,26 +66,60 @@ describe("SP-API scheduler", () => {
     ]);
     expect(queueCount()).toBe(2);
   });
+
+  it("counts linked stores while queuing each marketplace once in business-date order", () => {
+    setupConnectedSource(["amazon.com", "amazon.de", "US", "amazon.co.jp", "DE"]);
+    const now = new Date("2026-07-28T03:00:00.000Z");
+
+    expect(enqueueScheduledSpApiSyncs(store, "sales_daily", now)).toBe(5);
+    expect(enqueueScheduledSpApiSyncs(store, "sales_daily", now)).toBe(5);
+
+    expect(db.prepare(`SELECT q.date, r.marketplaces_json FROM amazon_collect_job_queue q
+      JOIN data_source_sync_runs r ON r.id = q.target_id
+      WHERE q.task_type = 'data_source_sync' ORDER BY q.id`).all()).toEqual([
+      { date: "2026-07-26", marketplaces_json: '["US"]' },
+      { date: "2026-07-27", marketplaces_json: '["DE"]' },
+      { date: "2026-07-27", marketplaces_json: '["JP"]' }
+    ]);
+  });
+
+  it("reuses saved run IDs when a schedule is retried after queue insertion fails", () => {
+    const source = setupConnectedSource(["amazon.com", "amazon.de"]);
+    const now = new Date("2026-07-28T12:10:00.000Z");
+    const enqueue = vi.spyOn(store, "pushJobs").mockImplementationOnce(() => { throw new Error("queue unavailable"); });
+
+    expect(() => enqueueScheduledSpApiSyncs(store, "sales_daily", now)).toThrow("queue unavailable");
+    expect(queueCount()).toBe(0);
+    const ids = store.listDataSourceSyncRuns({ orgId: 1, dataSourceId: source.id }).map((run) => run.id);
+    expect(ids).toHaveLength(2);
+    enqueue.mockRestore();
+
+    expect(enqueueScheduledSpApiSyncs(store, "sales_daily", now)).toBe(2);
+    expect(store.listDataSourceSyncRuns({ orgId: 1, dataSourceId: source.id }).map((run) => run.id)).toEqual(ids);
+    expect(db.prepare("SELECT target_id FROM amazon_collect_job_queue ORDER BY target_id DESC").all())
+      .toEqual(ids.map((id) => ({ target_id: id })));
+    expect(store.getDataSource(source.id)?.syncStatus).toBe("pending");
+  });
 });
 
-function setupConnectedSource() {
+function setupConnectedSource(marketplaces = ["amazon.com"]) {
   const source = store.createDataSource({
     orgId: 1,
     name: `Scheduled source ${Date.now()}`,
     sourceType: "amazon_sp_api",
     status: "connected"
   });
-  const commerceStore = store.createCommerceStore({
+  const commerceStores = marketplaces.map((marketplace, index) => store.createCommerceStore({
     orgId: 1,
-    name: "Scheduled US store",
-    marketplace: "amazon.com",
-    sellerId: "SCHEDULED-SELLER"
-  });
+    name: `Scheduled store ${index}`,
+    marketplace,
+    sellerId: `SCHEDULED-SELLER-${index}`
+  }));
   store.replaceSpApiConnection({
     orgId: 1,
     dataSourceId: source.id,
     region: "NA",
-    commerceStoreIds: [commerceStore.id],
+    commerceStoreIds: commerceStores.map((item) => item.id),
     encryptedCredentials: encryptSpApiCredentials({
       lwaClientId: "scheduler-client",
       lwaClientSecret: "scheduler-secret",

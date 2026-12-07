@@ -7,11 +7,14 @@ import {
   snapshotSyncStatusLabel
 } from "../utils/snapshotProvenance";
 import { summarizeCollectorError } from "../utils/collector-error-display";
+import { isConfiguredFreshness } from "../utils/freshness";
 
-type Severity = "fresh" | "aging" | "stale" | "failed" | "empty";
+type Severity = "fresh" | "aging" | "stale" | "failed" | "empty" | "unknown";
 
 const props = defineProps<{
   freshness: CollectionFreshness[];
+  unavailable?: boolean;
+  lastSuccessAt?: string | null;
 }>();
 
 function ageHours(iso: string | null): number | null {
@@ -43,7 +46,7 @@ function severity(item: CollectionFreshness | null, staleHours: number): Severit
 }
 
 function iconFor(value: Severity) {
-  if (value === "failed" || value === "stale") return AlertTriangle;
+  if (value === "failed" || value === "stale" || value === "unknown") return AlertTriangle;
   if (value === "empty") return Clock4;
   return CheckCircle2;
 }
@@ -73,7 +76,7 @@ const entries = computed<FreshnessEntry[]>(() => [
   buildEntry("keyword", "关键词", 72),
   buildEntry("category", "类目", 12),
   buildEntry("review_voc", "VOC", 72)
-]);
+].filter((entry) => isConfiguredFreshness(entry.item)));
 
 function buildEntry(
   kind: CollectionFreshness["taskType"],
@@ -94,7 +97,8 @@ const SEVERITY_RANK: Record<Severity, number> = {
   aging: 1,
   empty: 2,
   stale: 3,
-  failed: 4
+  failed: 4,
+  unknown: 5
 };
 
 const aggregate = computed<FreshnessEntry | null>(() => {
@@ -116,9 +120,11 @@ const aggregate = computed<FreshnessEntry | null>(() => {
   return worst;
 });
 
-const aggregateSeverity = computed<Severity>(() => aggregate.value?.severity ?? "empty");
+const aggregateSeverity = computed<Severity>(() => props.unavailable ? "unknown" : aggregate.value?.severity ?? "empty");
 
 const aggregateAge = computed(() => {
+  if (props.unavailable) return "读取失败";
+  if (entries.value.length === 0) return "未配置";
   const entry = aggregate.value;
   if (!entry) return "暂无数据";
   const time = evidenceTime(entry.item);
@@ -126,7 +132,14 @@ const aggregateAge = computed(() => {
   return ageLabel(time);
 });
 
-const aggregateDetail = computed(() => entries.value.map((entry) => details(entry)).join("\n"));
+const aggregateDetail = computed(() => {
+  const lastKnown = entries.value.length
+    ? entries.value.map((entry) => details(entry)).join("\n")
+    : "尚未配置关键词、类目或 VOC 采集目标";
+  return props.unavailable
+    ? `当前状态读取失败；最后成功检查：${props.lastSuccessAt ?? "从未成功"}\n${lastKnown}`
+    : lastKnown;
+});
 </script>
 
 <template>
@@ -188,7 +201,8 @@ const aggregateDetail = computed(() => entries.value.map((entry) => details(entr
 }
 
 .is-stale,
-.is-failed {
+.is-failed,
+.is-unknown {
   background: var(--color-danger-bg);
   border-color: var(--border-danger);
   color: var(--color-danger-text);

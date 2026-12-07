@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { KeywordMonitor } from "@amazon-monitor/shared";
 import { statusText } from "../utils/formatters";
+import { activateRowOnKey } from "../utils/interactive-row";
 
 interface Props {
   keywords: KeywordMonitor[];
@@ -32,7 +33,15 @@ const emit = defineEmits<Emits>();
           </tr>
         </thead>
         <tbody>
-          <tr v-for="keyword in keywords" :key="keyword.id" @click="emit('select-keyword', keyword.id)">
+          <!-- Focusable row: Enter/Space select the keyword. Kept without a
+               role override so the table keeps its row semantics. -->
+          <tr
+            v-for="keyword in keywords"
+            :key="keyword.id"
+            tabindex="0"
+            @click="emit('select-keyword', keyword.id)"
+            @keydown="activateRowOnKey($event, () => emit('select-keyword', keyword.id))"
+          >
             <td class="ap-cell--stack">
               <strong>{{ keyword.keyword }}</strong>
               <small>{{ keyword.marketplace }} · {{ keyword.crawlPages }} 页</small>

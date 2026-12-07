@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { ExternalLink, X } from "@lucide/vue";
 import { useCategoryStore } from "../../stores/category";
@@ -8,6 +8,7 @@ import ListingAssetChips from "../ListingAssetChips.vue";
 import PriceTimelineCard from "../action-center/PriceTimelineCard.vue";
 import type { BestsellerRankSnapshot, RatingDistribution } from "@amazon-monitor/shared";
 import { formatMoneyForMarketplace } from "../../utils/marketplace-money";
+import { useDialogA11y } from "../../composables/useDialogA11y";
 
 const props = defineProps<{
   asin: string | null;
@@ -37,6 +38,13 @@ const productUrl = computed(() => {
   return snapshot.value?.productUrl ?? null;
 });
 
+const drawerRef = ref<HTMLElement | null>(null);
+useDialogA11y({
+  open: () => Boolean(props.asin && snapshot.value),
+  onClose: () => emit("close"),
+  containerRef: drawerRef
+});
+
 function openProduct(): void {
   if (productUrl.value) {
     window.open(productUrl.value, "_blank", "noopener,noreferrer");
@@ -46,7 +54,8 @@ function openProduct(): void {
 function couponLabel(item: BestsellerRankSnapshot): string {
   const parts: string[] = [];
   if (item.couponText) parts.push(item.couponText);
-  if (item.couponValue && item.couponValue > 0) parts.push(`-$ ${item.couponValue.toFixed(2)}`);
+  // Coupon amounts are marketplace money: `-$ 12.00` is wrong on amazon.de.
+  if (item.couponValue && item.couponValue > 0) parts.push(`-${formatMoneyForMarketplace(item.couponValue, item.marketplace)}`);
   if (item.couponRate && item.couponRate > 0) parts.push(`-${(item.couponRate * 100).toFixed(0)}%`);
   return parts.length ? parts.join(" / ") : "-";
 }
@@ -65,7 +74,16 @@ function ratingRows(distribution: RatingDistribution): Array<{ star: number; per
 
 <template>
   <div v-if="asin && snapshot" class="drawer-backdrop" @click="emit('close')"></div>
-  <aside v-if="asin && snapshot" class="product-drawer" @click.stop>
+  <aside
+    v-if="asin && snapshot"
+    ref="drawerRef"
+    class="product-drawer"
+    role="dialog"
+    aria-modal="true"
+    aria-label="商品详情"
+    tabindex="-1"
+    @click.stop
+  >
     <button class="icon-button drawer-close" type="button" aria-label="关闭" @click="emit('close')">
       <X :size="18" />
     </button>

@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type {
   InsightEventTaskLink,
   Sop,
@@ -147,7 +147,7 @@ export function mapEventTaskLink(row: EventTaskLinkRow): InsightEventTaskLink {
   };
 }
 
-export function insertTask(db: DatabaseSync, input: {
+export function insertTask(db: StoreDatabase, input: {
   orgId: number;
   sourceType: string;
   sourceId: string | null;
@@ -195,7 +195,7 @@ export function insertTask(db: DatabaseSync, input: {
   return db.prepare("SELECT * FROM tasks WHERE id = ?").get(Number(result.lastInsertRowid)) as unknown as TaskRow;
 }
 
-export function insertSop(db: DatabaseSync, input: {
+export function insertSop(db: StoreDatabase, input: {
   orgId: number;
   title: string;
   category: string;

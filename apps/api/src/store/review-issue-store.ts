@@ -1,8 +1,8 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type { ReviewIssueAnnotation, ReviewIssueAnnotationSummary } from "@amazon-monitor/shared";
 import type { Store } from "./types.js";
 import { createReviewDocumentStore } from "./review-document-store.js";
-import { buildWhere, whereEq, clampLimit, clampOffset, nowIso, withTransaction } from "./sql-utils.js";
+import { buildWhere, whereEq, clampLimit, clampOffset, nowIso, withTransaction, jsonPropertySql } from "./sql-utils.js";
 
 const columns = `a.id, a.org_id AS orgId, a.document_id AS documentId, a.document_content_hash AS documentContentHash,
   a.taxonomy_version AS taxonomyVersion, a.issue_code AS issueCode, a.polarity, a.evidence_quote AS evidenceQuote,
@@ -10,7 +10,7 @@ const columns = `a.id, a.org_id AS orgId, a.document_id AS documentId, a.documen
   a.revision, a.created_at AS createdAt`;
 export const reviewLabelPriority = { rule: 1, model: 2, human: 3 } as const;
 
-export function createReviewIssueStore(db: DatabaseSync): Pick<Store, "saveReviewIssueAnnotations" | "listReviewIssueAnnotations" | "getReviewIssueAnnotation"> {
+export function createReviewIssueStore(db: StoreDatabase): Pick<Store, "saveReviewIssueAnnotations" | "listReviewIssueAnnotations" | "getReviewIssueAnnotation"> {
   const documents = createReviewDocumentStore(db);
   return {
     saveReviewIssueAnnotations(input) {
@@ -37,8 +37,8 @@ export function createReviewIssueStore(db: DatabaseSync): Pick<Store, "saveRevie
           const criteria = buildWhere(whereEq("a.org_id", input.orgId), whereEq("a.document_id", input.documentId),
             whereEq("a.document_content_hash", input.documentContentHash), whereEq("a.taxonomy_version", input.taxonomyVersion), whereEq("a.issue_code", label.issueCode));
           const versionCriteria = buildWhere({ clause: criteria.sql.replace(/^WHERE /u, ""), params: criteria.params },
-            whereEq("json_extract(a.archived_document_json, '$.sourceReference')", document.sourceReference),
-            { clause: "json_extract(a.archived_document_json, '$.authorizationReference') IS ?", param: document.authorizationReference });
+            whereEq(jsonPropertySql(db, "a.archived_document_json", "sourceReference"), document.sourceReference),
+            { clause: `${jsonPropertySql(db, "a.archived_document_json", "authorizationReference")} IS NOT DISTINCT FROM ?`, param: document.authorizationReference });
           const previous = db.prepare(`SELECT ${columns} FROM review_issue_annotations a ${versionCriteria.sql}
             ORDER BY CASE a.labeling_method WHEN 'human' THEN 3 WHEN 'model' THEN 2 ELSE 1 END DESC, a.id DESC LIMIT 1`)
             .get(...versionCriteria.params) as unknown as ReviewIssueAnnotationSummary | undefined;
@@ -65,8 +65,8 @@ export function createReviewIssueStore(db: DatabaseSync): Pick<Store, "saveRevie
     listReviewIssueAnnotations(filter) {
       const criteria = buildWhere(whereEq("a.org_id", filter.orgId), whereEq("a.document_id", filter.documentId), whereEq("a.taxonomy_version", filter.taxonomyVersion),
         filter.includeHistory ? null : { clause: `a.document_content_hash = d.content_hash
-          AND json_extract(a.archived_document_json, '$.sourceReference') = d.source_reference
-          AND json_extract(a.archived_document_json, '$.authorizationReference') IS d.authorization_reference` });
+          AND ${jsonPropertySql(db, "a.archived_document_json", "sourceReference")} = d.source_reference
+          AND ${jsonPropertySql(db, "a.archived_document_json", "authorizationReference")} IS NOT DISTINCT FROM d.authorization_reference` });
       const select = `SELECT ${columns}, ROW_NUMBER() OVER (
         PARTITION BY a.document_content_hash, a.taxonomy_version, a.issue_code
         ORDER BY CASE a.labeling_method WHEN 'human' THEN 3 WHEN 'model' THEN 2 ELSE 1 END DESC, a.id DESC) AS priority

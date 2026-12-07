@@ -1,5 +1,5 @@
 import type { Organization, Session, User, UserRole } from "@amazon-monitor/shared";
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import { nowIso, withTransaction } from "./sql-utils.js";
 
 export interface UserRow {
@@ -76,7 +76,7 @@ export function mapSession(row: SessionRow): Session {
 }
 
 export function insertOrganization(
-  db: DatabaseSync,
+  db: StoreDatabase,
   input: { name: string; plan?: string }
 ): OrganizationRow {
   const now = nowIso();
@@ -92,7 +92,7 @@ export function insertOrganization(
 }
 
 export function insertUser(
-  db: DatabaseSync,
+  db: StoreDatabase,
   input: {
     orgId: number;
     username: string;

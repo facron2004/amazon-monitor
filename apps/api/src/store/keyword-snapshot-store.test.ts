@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
-import { expect, it } from "vitest";
+import type { SerpSnapshot } from "@amazon-monitor/shared";
+import { expect, it, vi } from "vitest";
 import { createKeywordSnapshotStore, serpKeywordCountsByAsinMarket } from "./keyword-snapshot-store.js";
 import { keywordSchemaSql } from "./schema/keyword-schema.js";
 import { monitorSchemaSql } from "./schema/monitor-schema.js";
@@ -92,7 +93,7 @@ it("counts stored keyword texts across dates and renamed monitors within each or
   }
 });
 
-it("stores the search-card merchandising signals with the snapshot", () => {
+it("stores search-card merchandising signals and rolls back failed snapshot batches", () => {
   const db = new DatabaseSync(":memory:");
   try {
     db.exec(monitorSchemaSql);
@@ -101,7 +102,7 @@ it("stores the search-card merchandising signals with the snapshot", () => {
       VALUES (1, 1, 'ice maker', 'amazon.com', 1)`).run();
 
     const store = createKeywordSnapshotStore(db);
-    store.insertSnapshots([
+    const items: SerpSnapshot[] = [
       {
         keywordId: 1,
         keyword: "ice maker",
@@ -177,7 +178,8 @@ it("stores the search-card merchandising signals with the snapshot", () => {
         bestsellerRanks: [],
         detailCollectedAt: null
       }
-    ]);
+    ];
+    store.insertSnapshots(items);
 
     const snapshots = store.listSnapshots({ keywordId: 1, date: "2026-12-01" });
     expect(snapshots.map((item) => ({
@@ -195,6 +197,28 @@ it("stores the search-card merchandising signals with the snapshot", () => {
       { asin: "B0CHOICE01", cardBadge: "Amazon's Choice", boughtInPastMonth: 2000, sellerText: "Sold by Acme and Fulfilled by Amazon.", availabilityText: "In Stock", ratingDistribution: { fiveStar: 70, fourStar: 20, threeStar: 6, twoStar: 2, oneStar: 2 }, hasAplusContent: true, hasVideo: false, hasBrandStory: true, dateFirstAvailable: "2024-06-21" },
       { asin: "B0PLAIN01", cardBadge: null, boughtInPastMonth: null, sellerText: null, availabilityText: null, ratingDistribution: null, hasAplusContent: null, hasVideo: null, hasBrandStory: null, dateFirstAvailable: null }
     ]);
+
+    const batch = Array.from({ length: 41 }, (_, index) => ({
+      ...items[0],
+      snapshotDate: "2026-12-02",
+      asin: `B0BATCH${String(index).padStart(3, "0")}`,
+      positionInPage: index + 1,
+      absoluteRank: index + 1,
+      organicRank: index + 1
+    }));
+    const prepare = vi.spyOn(db, "prepare");
+    store.insertSnapshots(batch);
+    // The two full batches share a statement, and the remainder uses one more.
+    const inserts = prepare.mock.calls.filter(([sql]) => sql.includes("INSERT INTO amazon_keyword_serp_snapshot"));
+    expect(inserts).toHaveLength(2);
+    const readAsins = db.prepare("SELECT asin FROM amazon_keyword_serp_snapshot WHERE snapshot_date = ? ORDER BY id");
+    expect(readAsins.all("2026-12-02").map((row) => row.asin)).toEqual(batch.map((item) => item.asin));
+
+    db.exec(`CREATE TRIGGER reject_snapshot_fixture BEFORE INSERT ON amazon_keyword_serp_snapshot
+      WHEN NEW.asin = 'B0BATCH040' BEGIN SELECT RAISE(ABORT, 'Invalid snapshot fixture'); END;`);
+    expect(() => store.insertSnapshots(batch.map((item) => ({ ...item, snapshotDate: "2026-12-03" })))).toThrow("Invalid snapshot fixture");
+    expect(readAsins.all("2026-12-03")).toEqual([]);
+    expect(readAsins.all("2026-12-02")).toHaveLength(batch.length);
   } finally {
     db.close();
   }
@@ -207,6 +231,8 @@ it("round-trips per-page SERP result headers and replaces them on rerun", () => 
     db.exec(keywordSchemaSql);
     db.prepare(`INSERT INTO amazon_keyword_monitor (id, org_id, keyword, marketplace, status)
       VALUES (1, 1, 'ice maker', 'amazon.com', 1)`).run();
+    db.prepare(`INSERT INTO amazon_keyword_serp_snapshot (keyword_id, keyword, marketplace, snapshot_date, asin)
+      VALUES (1, 'ice maker', 'amazon.com', '2026-12-05', 'B0ORIGINAL')`).run();
     const store = createKeywordSnapshotStore(db);
     const summary = (pageNo: number, resultStart: number, resultEnd: number, resultTotal: number) => ({
       keywordId: 1,
@@ -230,11 +256,48 @@ it("round-trips per-page SERP result headers and replaces them on rerun", () => 
     ]);
     expect(rows[0].resultText).toContain("over 20000 results");
 
-    // Rerunning the same day replaces the header rows instead of duplicating them.
-    store.replaceKeywordSerpSummaries(1, "2026-12-05", [summary(1, 1, 16, 21000)]);
-    expect(store.listKeywordSerpSummaries({ keywordId: 1, date: "2026-12-05" })).toMatchObject([
+    const scope = { keywordId: 1, date: "2026-12-05" };
+    const [snapshot] = store.listSnapshots(scope);
+    const rerun = { ...snapshot, asin: "B0REPEATED" };
+    store.replaceKeywordSerpForDate(1, scope.date, [rerun], [summary(1, 1, 16, 20500), summary(1, 1, 16, 21000)]);
+    const saved = store.listKeywordSerpSummaries(scope);
+    expect(saved).toMatchObject([
       { pageNo: 1, resultTotal: 21000 }
     ]);
+    expect(store.listSnapshots(scope)).toMatchObject([{ asin: rerun.asin }]);
+
+    db.exec(`CREATE TRIGGER reject_serp_summary BEFORE INSERT ON amazon_keyword_serp_summary
+      WHEN NEW.result_total = 999 BEGIN SELECT RAISE(ABORT, 'Invalid SERP summary'); END`);
+    expect(() => store.replaceKeywordSerpForDate(1, scope.date, [snapshot], [summary(1, 1, 16, 999)]))
+      .toThrow("Invalid SERP summary");
+    expect(store.listKeywordSerpSummaries(scope)).toEqual(saved);
+    expect(store.listSnapshots(scope)).toMatchObject([{ asin: rerun.asin }]);
+  } finally {
+    db.close();
+  }
+});
+
+it("reads the last available keyword snapshot before a date in one statement", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(monitorSchemaSql);
+    db.exec(keywordSchemaSql);
+    db.exec(`INSERT INTO amazon_keyword_monitor(id, org_id, keyword, marketplace) VALUES
+      (1, 1, 'ice maker', 'amazon.com'), (2, 2, 'countertop machine', 'amazon.com')`);
+    const add = db.prepare(`INSERT INTO amazon_keyword_serp_snapshot
+      (keyword_id, keyword, marketplace, snapshot_date, asin, absolute_rank)
+      VALUES (?, 'ice maker', 'amazon.com', ?, ?, ?)`);
+    add.run(1, "2026-11-28", "B0OLD", 1);
+    add.run(1, "2026-11-30", "B0RANK2", 2);
+    add.run(2, "2026-12-01", "B0OTHER", 1);
+    add.run(1, "2026-11-30", "B0RANK1", 1);
+    add.run(1, "2026-12-02", "B0CURRENT", 1);
+    const store = createKeywordSnapshotStore(db);
+    const prepare = vi.spyOn(db, "prepare");
+
+    expect(store.getPreviousSnapshots(1, "2026-12-02").map(({ asin }) => asin)).toEqual(["B0RANK1", "B0RANK2"]);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    expect(store.getPreviousSnapshots(1, "2026-11-28")).toEqual([]);
   } finally {
     db.close();
   }

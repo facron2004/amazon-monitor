@@ -6,7 +6,7 @@
 <p>从关键词与类目采集，到竞品洞察、SKU 经营与人工确认的 AI 行动。</p>
 
 <p>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.22.0-2563eb?style=flat-square" alt="版本 1.22.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.24.0-2563eb?style=flat-square" alt="版本 1.24.0"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/Node.js-22.12%2B-339933?style=flat-square&amp;logo=nodedotjs&amp;logoColor=white" alt="Node.js 22.12.0 及以上"></a>
   <a href="apps/web/package.json"><img src="https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&amp;logo=vuedotjs&amp;logoColor=white" alt="Vue 3"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&amp;logo=typescript&amp;logoColor=white" alt="TypeScript 5.9"></a>
@@ -195,14 +195,16 @@ npm run worker
 
 `npm run dev` 启动 API 与 Web，Worker 独立消费队列。Windows 完成依赖与浏览器准备后，也可使用 `start.bat` 启动 API、Web 和 Worker，使用 `stop.bat` 停止。
 
+`start.bat` 启动前会先检查 PostgreSQL：按 `.env` 的 `DATABASE_URL` / `PGHOST`+`PGPORT` 探测端口，连不上时自动启动本机 PostgreSQL（Windows 服务或 WSL 发行版），再用真实登录探针确认可用后才拉起 API；不可达或登录失败会直接给出排查提示并退出，而不是等到 API 超时。数据库跑在 WSL 里时，脚本会额外挂一个后台 `wsl.exe` 客户端保持该发行版存活——WSL 在最后一个客户端退出约一分钟后会关停整个发行版，PostgreSQL 与已建立的连接会一起断开且不会自动重连；`stop.bat` 会一并清理这个后台客户端。手动执行 `wsl --shutdown` 或系统休眠唤醒后若虚拟机被关停，需要重新运行 `start.bat`。
+
 API 文档只在开发模式或设置 `EXPOSE_API_DOCS=true` 时暴露；生产构建（`NODE_ENV=production`）默认返回 404。
 
 ### 4. 完成首次使用
 
-1. 打开 Web 页面，按初始化提示创建首个管理员并登录。
-2. 在关键词或类目页添加监控配置。
-3. 点击“采集当前”或“采集全部”，在采集中心查看任务与 Worker 状态。
-4. 查看快照、趋势和异动，将需要跟进的事件转成任务。
+1. 打开 Web 页面，按初始化提示创建首个管理员并登录。生产空库部署需先在 API 环境设置一次性 `AMAZON_MONITOR_SETUP_TOKEN`，初始化页会要求提交该令牌；完成初始化后入口自动关闭。
+2. 使用“开始监控配置”向导检查 Worker、批量添加关键词并启动首轮基线采集，也可在关键词或类目页添加监控配置。
+3. 点击“采集当前”或“采集全部”，在采集中心查看任务与 Worker 状态；采集任务支持取消、失败重试和真实分页。
+4. 查看快照、趋势和异动，将需要跟进的事件转成任务。管理员可从侧栏账号区进入“成员与权限”，创建成员、调整角色、停用账号或重置密码。
 5. 按需导入 SKU 指标，配置报告和通知计划。
 
 系统不会自动填充演示数据；首次采集前的空状态属于正常情况。
@@ -261,10 +263,13 @@ API 文档只在开发模式或设置 `EXPOSE_API_DOCS=true` 时暴露；生产�
 
 ```bash
 npm run build
+# 服务端 API / Worker / 采集 CLI 连 PostgreSQL：先配置 DATABASE_URL（或 PGHOST/PGPORT/PGDATABASE/PGUSER/PGPASSWORD）
 npm start
 ```
 
-访问 [http://127.0.0.1:4000](http://127.0.0.1:4000)。需要处理队列时，另开终端运行 `node --no-warnings apps/api/dist/worker.js`。
+访问 [http://127.0.0.1:4000](http://127.0.0.1:4000)。需要处理队列时，另开终端运行 `node --no-warnings apps/api/dist/worker.js`（同样需要数据库配置）。
+
+> **数据库**：独立 API / Worker / 采集 CLI 使用 PostgreSQL——启动时会建 schema（`store/postgres-schema.sql`）并补索引，缺 `DATABASE_URL` / `PGDATABASE` 会直接报错退出。只有 Electron 桌面版与单元测试用内置 SQLite，无需任何数据库配置。改动 SQL 或表结构后先跑两道闸门：`npm run verify:db:postgres-sql`（方言 / 非 sargable / 逐行往返）、`npm run verify:db:postgres-schema`（表结构漂移，需可达 PG）；端到端回归用 `npm run verify:db:postgres` 与 `npm run verify:db:postgres-routes`（真实 PG + 全路由冒烟）。
 
 | 目标 | 命令 |
 | --- | --- |
@@ -338,6 +343,7 @@ amazon-monitor/
 | 日报与信号 | 1.10–1.13、1.20 | 关键词竞争强度、类目促销密度、品牌集中度与价格带、覆盖缺口、广告位挤压与品牌集中度事件 |
 | 界面与设计系统 | 1.3–1.5 | Apple 极简 + Pro 密度重排、设计令牌单一真源、色值闸门与视觉审计、全站无障碍 100 |
 | 运维保障 | 1.17、1.21 | Worker 自动保留期清理、运行阈值可配置、健康评分给出可执行建议 |
+| 可信与闭环 | 1.24 | 采集日期契约（历史需确认、未来拒绝）、告警处置保留、类目全量语义、队列取消/重试/真分页、预警收件箱、成员与权限管理、首启令牌与独立 Worker、上线向导、可分享导航、安全 Markdown 报告、多站点外链与键盘可访问性 |
 
 完整变更见 [CHANGELOG.md](CHANGELOG.md)。
 

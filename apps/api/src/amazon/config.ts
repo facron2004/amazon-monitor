@@ -354,6 +354,18 @@ export function reviewTopStarPositiveShareThreshold(): number {
   return intEnv("AMAZON_REVIEW_TOP_STAR_POSITIVE_SHARE", 60, 1, 100);
 }
 
+/** Days of SERP snapshots to keep (0 keeps everything). */
+export function retentionSnapshotDays(): number {
+  const days = intEnv("AMAZON_RETENTION_SNAPSHOT_DAYS", 0, 0, 3650);
+  return days > 0 && days < 7 ? 7 : days;
+}
+
+/** Days of category BSR snapshots to keep (0 keeps everything). */
+export function retentionCategorySnapshotDays(): number {
+  const days = intEnv("AMAZON_RETENTION_CATEGORY_SNAPSHOT_DAYS", 0, 0, 3650);
+  return days > 0 && days < 7 ? 7 : days;
+}
+
 /** Queue age that raises the "queue stuck" operational alert. */
 export function queueStuckMinutes(): number {
   return intEnv("AMAZON_QUEUE_STUCK_MINUTES", 60, 1, 1440);

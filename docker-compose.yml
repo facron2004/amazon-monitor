@@ -1,4 +1,20 @@
 services:
+  postgres:
+    image: postgres:16
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_DB: amazon_monitor
+      POSTGRES_USER: amazon_monitor
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U amazon_monitor -d amazon_monitor"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
   amazon-monitor:
     build:
       context: .
@@ -11,4 +27,42 @@ services:
       - ./data/collector-screenshots:/app/data/collector-screenshots
     env_file:
       - .env
+    environment:
+      PGHOST: postgres
+      PGDATABASE: amazon_monitor
+      PGUSER: amazon_monitor
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      # Production readiness requires a separate Worker unless WORKER_REQUIRED=false is explicitly chosen.
+      WORKER_REQUIRED: "true"
+      # Production empty databases require this one-time token before an admin can be created.
+      DESKTOP_SETUP_TOKEN: ${AMAZON_MONITOR_SETUP_TOKEN:-}
+      RUN_WORKER: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
+  amazon-monitor-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: amazon-monitor-worker
+    command: ["node", "--no-warnings", "apps/api/dist/worker.js"]
+    volumes:
+      - ./data:/app/data
+      - ./data/collector-screenshots:/app/data/collector-screenshots
+    env_file:
+      - .env
+    environment:
+      PGHOST: postgres
+      PGDATABASE: amazon_monitor
+      PGUSER: amazon_monitor
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      ENABLE_CRON: "false"
+      RUN_WORKER: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

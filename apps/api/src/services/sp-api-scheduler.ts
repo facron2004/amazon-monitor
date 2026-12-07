@@ -12,23 +12,48 @@ export function enqueueScheduledSpApiSyncs(
 ): number {
   if (!isSpApiConnectorEnabled()) return 0;
 
+  const sources = store.listDataSources({ sourceType: "amazon_sp_api", limit: 1_000 })
+    .filter((source) => source.status !== "disabled" && source.status !== "not_connected");
+  const connections = store.getSpApiSchedulingConnections(sources.map((source) => source.id));
+  const datesByMarketplace = new Map<string, { salesDate: string | null; window: string }>();
+  const scheduledRuns: Array<ReturnType<typeof scheduledRunDetails>> = [];
+  const pendingSourceIds: number[] = [];
   let count = 0;
-  for (const source of store.listDataSources({ sourceType: "amazon_sp_api", limit: 1_000 })) {
-    if (source.status === "disabled" || source.status === "not_connected") continue;
-    const connection = store.getSpApiConnection(source.id, source.orgId);
-    if (!connection?.credentialsConfigured) continue;
-    for (const commerceStoreId of connection.linkedStoreIds) {
-      const commerceStore = store.getCommerceStore(commerceStoreId);
-      if (!commerceStore || commerceStore.orgId !== source.orgId) continue;
-      const marketplace = marketplaceCode(commerceStore.marketplace);
+  for (const source of sources) {
+    const connection = connections.get(source.id);
+    if (!connection || connection.orgId !== source.orgId) continue;
+    const scheduledMarketplaces = new Set<string>();
+    for (const linkedMarketplace of connection.marketplaces) {
+      const marketplace = marketplaceCode(linkedMarketplace);
       if (!marketplace) continue;
-      const details = scheduledRunDetails(source, marketplace, connection.credentialVersion, kind, now);
-      const run = store.createDataSourceSyncRun(details);
-      store.pushJob("data_source_sync", run.id, details.requestedToDate ?? now.toISOString().slice(0, 10), source.orgId);
       count += 1;
+      if (scheduledMarketplaces.has(marketplace)) continue;
+      scheduledMarketplaces.add(marketplace);
+      let dates = datesByMarketplace.get(marketplace);
+      if (!dates) {
+        const salesDate = kind === "sales_daily" ? marketplaceBusinessDateOffset(marketplace, -1, now) : null;
+        const window = kind === "fba_incremental" ? halfHourWindow(now) : salesDate ?? marketplaceBusinessDateOffset(marketplace, 0, now);
+        dates = { salesDate, window };
+        datesByMarketplace.set(marketplace, dates);
+      }
+      scheduledRuns.push(scheduledRunDetails(source, marketplace, connection.credentialVersion, kind, dates));
     }
-    store.updateDataSource(source.id, { syncStatus: "pending", syncError: null });
+    pendingSourceIds.push(source.id);
   }
+
+  const runIds = store.createScheduledDataSourceSyncRuns(scheduledRuns);
+  const today = now.toISOString().slice(0, 10);
+  let batch: { date: string; targets: Array<{ id: number; orgId: number }> } | undefined;
+  for (const [index, run] of scheduledRuns.entries()) {
+    const date = run.requestedToDate ?? today;
+    if (!batch || date !== batch.date) {
+      if (batch) store.pushJobs("data_source_sync", batch.targets, batch.date);
+      batch = { date, targets: [] };
+    }
+    batch.targets.push({ id: runIds[index], orgId: run.orgId });
+  }
+  if (batch) store.pushJobs("data_source_sync", batch.targets, batch.date);
+  store.markDataSourcesPending(pendingSourceIds);
   return count;
 }
 
@@ -37,12 +62,10 @@ function scheduledRunDetails(
   marketplace: "US" | "UK" | "DE" | "JP",
   credentialVersion: number,
   kind: ScheduledSpApiSyncKind,
-  now: Date
+  { salesDate, window }: { salesDate: string | null; window: string }
 ) {
   const domain: SpApiSyncDomain = kind === "sales_daily" ? "sales_traffic" : "fba_inventory";
   const mode: SpApiSyncMode = kind === "fba_full" ? "full" : "incremental";
-  const salesDate = domain === "sales_traffic" ? marketplaceBusinessDateOffset(marketplace, -1, now) : null;
-  const window = kind === "fba_incremental" ? halfHourWindow(now) : salesDate ?? marketplaceBusinessDateOffset(marketplace, 0, now);
   return {
     orgId: source.orgId,
     dataSourceId: source.id,

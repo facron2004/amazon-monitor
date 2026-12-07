@@ -1,8 +1,48 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createDetailRetryHooks } from "../amazon/detail-retry.js";
 import { createStore, initSchema } from "../store.js";
 
 describe("detail retry store", () => {
+  it("records each failure in one statement and checks for a recovery row before writing in SQLite", () => {
+    const db = new DatabaseSync(":memory:");
+    vi.stubEnv("AMAZON_DETAIL_RETRY_FAILURES", "2");
+    vi.stubEnv("AMAZON_DETAIL_RETRY_COOLDOWN_HOURS", "1");
+    try {
+      initSchema(db);
+      const store = createStore(db);
+      const hooks = createDetailRetryHooks(store, { orgId: 1 });
+      const marketplace = "amazon.com";
+      const asin = "B0RETRY004";
+      const prepare = vi.spyOn(db, "prepare");
+
+      hooks.recordFailure(asin, marketplace, "first failure");
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(store.getDetailRetryState(1, marketplace, asin)).toMatchObject({
+        consecutiveFailures: 1, nextRetryAt: null, lastError: "first failure"
+      });
+      prepare.mockClear();
+      hooks.recordFailure(asin, marketplace, "second failure");
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(hooks.shouldSkip(asin, marketplace)).toContain("after 2 failure(s)");
+      expect(createDetailRetryHooks(store, { orgId: 1, forceRefresh: true }).shouldSkip(asin, marketplace)).toBeNull();
+
+      prepare.mockClear();
+      hooks.recordSuccess(asin, marketplace);
+      expect(store.getDetailRetryState(1, marketplace, asin)).toMatchObject({
+        consecutiveFailures: 0, nextRetryAt: null, lastError: null, recoveredCount: 1
+      });
+      prepare.mockClear();
+      hooks.recordSuccess("B0MISSING1", marketplace);
+      expect(prepare).toHaveBeenCalledTimes(1);
+      expect(prepare.mock.calls[0][0]).toContain("SELECT 1");
+      expect(store.getDetailRetryState(1, marketplace, "B0MISSING1")).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+      db.close();
+    }
+  });
+
   it("counts failures, stores the cooldown and clears on success", () => {
     const db = new DatabaseSync(":memory:");
     initSchema(db);

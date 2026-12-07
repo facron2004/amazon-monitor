@@ -31,6 +31,8 @@ export interface GenerateInsightEventsOptions {
   categoryId?: number;
   orgId?: number;
   collectionEvidence?: {
+    snapshots: BestsellerRankSnapshot[];
+    brands: BrandMatrixSnapshot[];
     rankChanges: BsrRankChange[];
     previousSnapshots: BestsellerRankSnapshot[];
   };
@@ -63,14 +65,17 @@ export function generateInsightEvents(store: Store, date: string, options: Gener
   const sharedProductLookups = categories.length > 1 ? loadInsightProductLookups(store, orgId) : null;
 
   for (const category of categories) {
-    const snapshots = store.listCategorySnapshots({ orgId, date, categoryId: category.id, limit: category.crawlTopN || INSIGHT_EVENT_LOOKUP_LIMIT });
+    const collectionEvidence = category.id === options.categoryId ? options.collectionEvidence : undefined;
+    const limit = category.crawlTopN || INSIGHT_EVENT_LOOKUP_LIMIT;
+    const snapshots = collectionEvidence && collectionEvidence.snapshots.length <= limit
+      ? collectionEvidence.snapshots
+      : store.listCategorySnapshots({ orgId, date, categoryId: category.id, limit });
     if (snapshots.length === 0) {
       continue;
     }
 
     const priceHistory = store.listProductPriceHistory({ orgId, date, categoryId: category.id, limit: INSIGHT_EVENT_LOOKUP_LIMIT });
     const activityEvents = store.listCategoryActivityEvents({ orgId, date, categoryId: category.id, limit: INSIGHT_EVENT_LOOKUP_LIMIT });
-    const collectionEvidence = category.id === options.categoryId ? options.collectionEvidence : undefined;
     const rankChanges = collectionEvidence
       ? collectionEvidence.rankChanges.filter((change) => change.changeType !== "unchanged").slice(0, INSIGHT_EVENT_LOOKUP_LIMIT)
       : store.listBsrRankChanges({
@@ -80,7 +85,7 @@ export function generateInsightEvents(store: Store, date: string, options: Gener
         includeUnchanged: false,
         limit: INSIGHT_EVENT_LOOKUP_LIMIT
       });
-    const brandMatrix = store.listBrandMatrix({ orgId, date, categoryId: category.id });
+    const brandMatrix = collectionEvidence?.brands ?? store.listBrandMatrix({ orgId, date, categoryId: category.id });
     const previousSnapshots = collectionEvidence?.previousSnapshots ?? store.getPreviousCategorySnapshots(category.id, date, orgId);
     const categorySignals = store.listCategorySignals({ orgId, date, categoryId: category.id, limit: INSIGHT_EVENT_LOOKUP_LIMIT });
     const productLookups = sharedProductLookups ?? loadInsightProductLookups(store, orgId, [
@@ -164,12 +169,9 @@ export function generateInsightEvents(store: Store, date: string, options: Gener
   }
 
   const matches = findExistingSnapshotDiffEvents(store, orgId, date, [...changedAsins]);
-  const persisted: InsightEvent[] = [];
-  store.runInTransaction(() => {
-    for (const [key, event] of generated) {
-      persisted.push(store.upsertInsightEvent({ ...event, id: matches.get(key)?.id ?? event.id, orgId }));
-    }
-  });
+  const persisted = store.upsertInsightEvents(Array.from(generated, ([key, event]) => ({
+    ...event, id: matches.get(key)?.id ?? event.id, orgId
+  })));
   return persisted.sort((left, right) => right.scoreTotal - left.scoreTotal || left.id.localeCompare(right.id));
 }
 

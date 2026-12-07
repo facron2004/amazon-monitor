@@ -977,6 +977,7 @@ function createDetailPayload(
 function createCategoryMonitor(): CategoryMonitor {
   return {
     id: 1,
+    orgId: 1,
     name: "Ice makers",
     marketplace: "amazon.com",
     categoryUrl: "https://www.amazon.com/Best-Sellers-Home-Kitchen-Ice-Makers/zgbs/home-garden/2399939011",
@@ -1031,6 +1032,13 @@ function createBestSellerProduct(overrides: Partial<BestSellerProductInput> = {}
   };
 }
 
+async function createVerifiedCategoryContext(page: ReturnType<typeof createMockDetailPage>): Promise<BrowserContext> {
+  const context = createMockContext([createMockDetailPage(createDetailPayload()), page]);
+  return createAmazonContext({ newContext: async () => context } as unknown as Browser, {
+    locale: "en-US", acceptLanguage: "en-US", marketplace: "amazon.com"
+  });
+}
+
 function createSerpProduct(overrides: Partial<SerpProductInput> = {}): SerpProductInput {
   return {
     asin: "B0TESTSERP1",
@@ -1053,6 +1061,87 @@ function createSerpProduct(overrides: Partial<SerpProductInput> = {}): SerpProdu
 }
 
 describe("category detail cache sharing", () => {
+  it("shares a concurrent detail read while preserving each category card", async () => {
+    const firstPage = createMockDetailPage(createDetailPayload({ currentPrice: 45, originalPrice: 70, reviewCount: 123 }));
+    const secondPage = createMockDetailPage(createDetailPayload({ reviewCount: 999 }));
+    const firstContext = await createVerifiedCategoryContext(firstPage);
+    const secondContext = await createVerifiedCategoryContext(secondPage);
+    const cache = new Map<string, BestSellerDetailCacheValue>();
+    const category = createCategoryMonitor();
+    const firstCard = createBestSellerProduct({ title: "First card", brand: "First brand", currentPrice: 60 });
+    const secondCard = { ...firstCard, rank: 7, title: "Second card", brand: "Second brand", currentPrice: null, isPrime: false };
+    const [first, second] = await Promise.all([
+      collectMissingBestSellerDetails(firstContext, category, [firstCard], 1, "2026-12-02", cache),
+      collectMissingBestSellerDetails(secondContext, { ...category, id: 2 }, [secondCard], 2, "2026-12-02", cache)
+    ]);
+
+    expect(firstPage.goto).toHaveBeenCalledOnce();
+    expect(secondPage.goto).not.toHaveBeenCalled();
+    expect(first[0]).toMatchObject({ ...firstCard, originalPrice: 70, reviewCount: 123 });
+    expect(second[0]).toMatchObject({ ...secondCard, currentPrice: 45, originalPrice: 70, reviewCount: 123 });
+    expect(second[0].detailCollectedAt).toBe(first[0].detailCollectedAt);
+  });
+
+  it.each(["forced refresh", "unverified delivery", "another organization", "another product option"] as const)(
+    "opens an independent detail page for %s", async (scenario) => {
+      const firstPage = createMockDetailPage(createDetailPayload({ reviewCount: 123 }));
+      const secondPage = createMockDetailPage(createDetailPayload({ reviewCount: 456 }));
+      const firstContext = await createVerifiedCategoryContext(firstPage);
+      const secondContext = scenario === "unverified delivery"
+        ? createMockContext([secondPage])
+        : await createVerifiedCategoryContext(secondPage);
+      const resume = pauseDetailNavigation(firstPage);
+      const cache = new Map<string, BestSellerDetailCacheValue>();
+      const category = createCategoryMonitor();
+      const card = createBestSellerProduct();
+      const secondCategory = { ...category, id: 2, orgId: scenario === "another organization" ? 2 : 1 };
+      const secondCard = scenario === "another product option" ? { ...card, productUrl: `${card.productUrl}?th=1` } : card;
+      const first = collectMissingBestSellerDetails(firstContext, category, [card], 1, "2026-12-02", cache);
+      await vi.waitFor(() => expect(firstPage.goto).toHaveBeenCalledOnce());
+      const second = collectMissingBestSellerDetails(secondContext, secondCategory, [secondCard], 1, "2026-12-02", cache, {
+        forceRefresh: scenario === "forced refresh"
+      });
+      try {
+        await vi.waitFor(() => expect(secondPage.goto).toHaveBeenCalledOnce());
+        expect((await second)[0].reviewCount).toBe(456);
+      } finally {
+        resume();
+        await Promise.allSettled([first, second]);
+      }
+    }
+  );
+
+  it.each(["owner", "waiter"] as const)("keeps the other category job running when the %s is canceled", async (canceledJob) => {
+    const firstPage = createMockDetailPage(createDetailPayload({ reviewCount: 123 }));
+    const secondPage = createMockDetailPage(createDetailPayload({ reviewCount: 456 }));
+    const firstContext = await createVerifiedCategoryContext(firstPage);
+    const secondContext = await createVerifiedCategoryContext(secondPage);
+    const resume = pauseDetailNavigation(firstPage);
+    const owner = new AbortController();
+    const waiter = new AbortController();
+    const cache = new Map<string, BestSellerDetailCacheValue>();
+    const category = createCategoryMonitor();
+    const card = createBestSellerProduct();
+    const first = collectMissingBestSellerDetails(firstContext, category, [card], 1, "2026-12-02", cache, { signal: owner.signal });
+    await vi.waitFor(() => expect(firstPage.goto).toHaveBeenCalledOnce());
+    const second = collectMissingBestSellerDetails(secondContext, { ...category, id: 2 }, [card], 1, "2026-12-02", cache, { signal: waiter.signal });
+    try {
+      expect(secondPage.goto).not.toHaveBeenCalled();
+      const canceled = canceledJob === "owner" ? first : second;
+      const rejected = expect(canceled).rejects.toMatchObject({ name: "AbortError" });
+      (canceledJob === "owner" ? owner : waiter).abort();
+      if (canceledJob === "waiter") await rejected;
+      resume();
+      await rejected;
+      const remaining = await (canceledJob === "owner" ? second : first);
+      expect(remaining[0].reviewCount).toBe(canceledJob === "owner" ? 456 : 123);
+      expect(secondPage.goto).toHaveBeenCalledTimes(canceledJob === "owner" ? 1 : 0);
+    } finally {
+      resume();
+      await Promise.allSettled([first, second]);
+    }
+  });
+
   it("keeps different delivery variants in separate cache entries", () => {
     const base = detailCacheKey("2026-12-02", "amazon.com", "B0CACHE001");
     const portland = detailCacheKey("2026-12-02", "amazon.com", "B0CACHE001", "97201");

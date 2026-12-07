@@ -9,6 +9,7 @@ import type {
   MarketplacePerformance,
   PeriodWorkflowEvidence
 } from "./period-workflow-report.js";
+import { escapeMarkdownText, escapeMarkdownTextOr } from "./markdown-text.js";
 
 export function buildPeriodWorkflowMarkdown(
   period: WorkflowReportPeriod,
@@ -38,12 +39,12 @@ export function buildPeriodWorkflowMarkdown(
     "",
     "## 3. 竞品动作时间线",
     ...linesOrFallback(evidence.insightReport.topEvents.slice(0, 10).map((event) =>
-      `- ${event.eventDate} [${event.eventLevel}] ${[event.brand, event.asin].filter(Boolean).join(" ") || "竞品"}：${event.eventTitle}。${event.suggestedAction}`
+      `- ${escapeMarkdownText(event.eventDate)} [${escapeMarkdownText(event.eventLevel)}] ${escapeMarkdownText([event.brand, event.asin].filter(Boolean).join(" ") || "竞品")}：${escapeMarkdownText(event.eventTitle)}。${escapeMarkdownText(event.suggestedAction)}`
     ), "- 本期没有结构化竞品动作事件。"),
     "",
     "## 4. 类目格局变化",
     ...linesOrFallback(evidence.insightReport.topBrands.slice(0, 8).map((brand) =>
-      `- ${brand.brand}：${brand.eventCount} 个事件，最高分 ${brand.topScore}，核心风险 ${brand.coreRiskCount}。代表事件：${brand.representativeEventTitle || "-"}`
+      `- ${escapeMarkdownText(brand.brand)}：${brand.eventCount} 个事件，最高分 ${brand.topScore}，核心风险 ${brand.coreRiskCount}。代表事件：${escapeMarkdownTextOr(brand.representativeEventTitle, "-")}`
     ), "- 本期没有足够的品牌或类目事件证据。"),
     "",
     "## 5. 广告效率变化",
@@ -53,17 +54,17 @@ export function buildPeriodWorkflowMarkdown(
     "## 6. Listing / Review 问题",
     ...linesOrFallback([
       ...listingRisks.slice(0, 6).map((item) =>
-        `- [Listing ${item.health.level}] ${item.sku}：健康分 ${item.health.score}；${item.health.issues[0]?.message ?? "需要复核 Listing 证据"}`
+        `- [Listing ${escapeMarkdownText(item.health.level)}] ${escapeMarkdownText(item.sku)}：健康分 ${item.health.score}；${escapeMarkdownText(item.health.issues[0]?.message ?? "需要复核 Listing 证据")}`
       ),
       ...reviewRisks.slice(0, 6).map((item) =>
-        `- [Review ${item.level}] ${item.sku}：${item.reviewCount} 条，负面率 ${formatPercent(item.negativeRate)}；${item.issues[0]?.message ?? "需要复核评论主题"}`
+        `- [Review ${escapeMarkdownText(item.level)}] ${escapeMarkdownText(item.sku)}：${item.reviewCount} 条，负面率 ${formatPercent(item.negativeRate)}；${escapeMarkdownText(item.issues[0]?.message ?? "需要复核评论主题")}`
       )
     ], "- 本期没有可确认的 Listing 或 Review 风险。"),
     "",
     "## 7. 本期任务完成情况",
     `- 已完成或已复盘任务：${evidence.completedTasks.length}`,
     ...linesOrFallback(evidence.completedTasks.slice(0, 10).map((task) =>
-      `- [${task.priority}] ${task.title}：${task.status}${task.reviewResult ? `，复盘 ${task.reviewResult}` : ""}`
+      `- [${escapeMarkdownText(task.priority)}] ${escapeMarkdownText(task.title)}：${escapeMarkdownText(task.status)}${task.reviewResult ? `，复盘 ${escapeMarkdownText(task.reviewResult)}` : ""}`
     ), "- 本期没有完成或复盘记录。"),
     "",
     `## 8. ${nextLabel}重点动作建议`,
@@ -84,17 +85,17 @@ function buildNextActions(
 ): string[] {
   const actions: string[] = [];
   for (const event of evidence.insightReport.topEvents.slice(0, 3)) {
-    actions.push(`- [${event.eventLevel}] ${event.suggestedAction}（证据：${event.eventTitle}）`);
+    actions.push(`- [${escapeMarkdownText(event.eventLevel)}] ${escapeMarkdownText(event.suggestedAction)}（证据：${escapeMarkdownText(event.eventTitle)}）`);
   }
   const inefficientAds = evidence.ads.find((item) => item.acos !== null && item.acos >= 0.3);
   if (inefficientAds) {
-    actions.push(`- [P1] 复核 ${inefficientAds.marketplace} 广告搜索词、出价和预算，当前 ACOS ${formatPercent(inefficientAds.acos)}。`);
+    actions.push(`- [P1] 复核 ${escapeMarkdownText(inefficientAds.marketplace)} 广告搜索词、出价和预算，当前 ACOS ${formatPercent(inefficientAds.acos)}。`);
   }
   if (listingRisks[0]) {
-    actions.push(`- [P1] 评审 ${listingRisks[0].sku} Listing 修订草案，先处理 ${listingRisks[0].health.issues[0]?.label ?? "健康分缺口"}。`);
+    actions.push(`- [P1] 评审 ${escapeMarkdownText(listingRisks[0].sku)} Listing 修订草案，先处理 ${escapeMarkdownText(listingRisks[0].health.issues[0]?.label ?? "健康分缺口")}。`);
   }
   if (reviewRisks[0]) {
-    actions.push(`- [P1] 汇总 ${reviewRisks[0].sku} 负面主题并创建供应商或客服跟进任务。`);
+    actions.push(`- [P1] 汇总 ${escapeMarkdownText(reviewRisks[0].sku)} 负面主题并创建供应商或客服跟进任务。`);
   }
   return actions.slice(0, 5).length > 0
     ? actions.slice(0, 5)
@@ -102,19 +103,19 @@ function buildNextActions(
 }
 
 function formatMarketplacePerformance(item: MarketplacePerformance): string {
-  return `- ${item.marketplace}：销售 ${formatMoney(item.sales, item.marketplace)}（环比 ${formatChange(item.sales, item.previousSales)}），`
+  return `- ${escapeMarkdownText(item.marketplace)}：销售 ${formatMoney(item.sales, item.marketplace)}（环比 ${formatChange(item.sales, item.previousSales)}），`
     + `订单 ${item.orders}，毛利 ${formatNullableMoney(item.grossProfit, item.marketplace)}`
     + `（环比 ${formatNullableChange(item.grossProfit, item.previousGrossProfit)}）。`;
 }
 
 function formatSkuRanking(item: MarketplacePerformance): string[] {
   return item.topSkus.map((sku, index) =>
-    `- ${item.marketplace} #${index + 1} ${sku.sku}：销售 ${formatMoney(sku.sales, item.marketplace)}，毛利 ${formatNullableMoney(sku.grossProfit, item.marketplace)}`
+    `- ${escapeMarkdownText(item.marketplace)} #${index + 1} ${escapeMarkdownText(sku.sku)}：销售 ${formatMoney(sku.sales, item.marketplace)}，毛利 ${formatNullableMoney(sku.grossProfit, item.marketplace)}`
   );
 }
 
 function formatAdsPerformance(item: MarketplaceAdsPerformance): string {
-  return `- ${item.marketplace}：花费 ${formatMoney(item.spend, item.marketplace)}，广告销售 ${formatMoney(item.sales, item.marketplace)}，`
+  return `- ${escapeMarkdownText(item.marketplace)}：花费 ${formatMoney(item.spend, item.marketplace)}，广告销售 ${formatMoney(item.sales, item.marketplace)}，`
     + `ACOS ${formatPercent(item.acos)}（上期 ${formatPercent(item.previousAcos)}）。`;
 }
 

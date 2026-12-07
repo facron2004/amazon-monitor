@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type {
   PromotionPlan,
   PromotionPlanStatus,
@@ -48,7 +48,7 @@ const selectPromotion = `
   LEFT JOIN own_products products ON products.id = plans.product_id
 `;
 
-export function createPromotionStore(db: DatabaseSync): PromotionStoreMethods {
+export function createPromotionStore(db: StoreDatabase): PromotionStoreMethods {
   return {
     createPromotionPlan(input) {
       const timestamp = nowIso();
@@ -149,13 +149,13 @@ function promotionSearch(q: string | undefined): WhereBuilder | null {
   };
 }
 
-function getRequiredPromotion(db: DatabaseSync, id: number): PromotionPlan {
+function getRequiredPromotion(db: StoreDatabase, id: number): PromotionPlan {
   const promotion = getOptionalPromotion(db, id);
   if (!promotion) throw new Error("Promotion plan not found");
   return promotion;
 }
 
-function getOptionalPromotion(db: DatabaseSync, id: number): PromotionPlan | null {
+function getOptionalPromotion(db: StoreDatabase, id: number): PromotionPlan | null {
   const row = db.prepare(`${selectPromotion} WHERE plans.id = ?`).get(id) as PromotionPlanRow | undefined;
   return row ? mapPromotionPlan(row) : null;
 }

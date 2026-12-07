@@ -1,14 +1,51 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import { selectSpecificBestsellerRank } from "@amazon-monitor/shared";
 import type { BsrRankHistory, BsrSourceType, ProductRanking } from "@amazon-monitor/shared";
-import type { BsrHistoryScopeFilter } from "./bsr-history-queries.js";
+import { sourceOwnershipClause } from "./bsr-history-queries.js";
 import { mapBsrRankHistory, type BsrRankHistoryRow } from "./bsr-mappers.js";
 import { parseJsonArray } from "./json-utils.js";
+import { runDerivedStoreMaintenance, storeTablesFingerprint } from "./migration-utils.js";
 import { buildWhere, whereEq, withTransaction } from "./sql-utils.js";
 
-export function backfillBsrRankHistory(db: DatabaseSync): void {
+/**
+ * 回填的输入是两张快照表，输出是 amazon_bsr_rank_history。
+ * 门禁指纹只读索引/主键上的聚合，比全表重算（1.7 万类目快照 + 6.8k 条
+ * keyword SERP 的 JSON 解析，约 390ms）便宜三个数量级。
+ */
+const bsrRankHistorySourceTables = [
+  "amazon_bestseller_rank_snapshot",
+  "amazon_keyword_serp_snapshot"
+] as const;
+const bsrRankHistoryMaintenanceKey = "derived_bsr_rank_history_v1";
+
+/**
+ * 从快照重建 BSR 历史。
+ *
+ * 这里刻意不做成 runStoreMigrationOnce：DB 的初始化要保留「历史表被清空/回退后，
+ * 下一次 initSchema 能从快照自愈重建」的能力（pipeline.test.ts、category-intelligence.test.ts
+ * 都依赖这条路径）。改为按「源表指纹 + 历史表行数」门禁：源快照有增减、或历史
+ * 行被删除时照常重建，数据没变时跳过。
+ */
+export function backfillBsrRankHistory(db: StoreDatabase): void {
+  runDerivedStoreMaintenance(
+    db,
+    bsrRankHistoryMaintenanceKey,
+    () => storeTablesFingerprint(db, bsrRankHistorySourceTables),
+    () => rebuildBsrRankHistory(db),
+    () => readBsrRankHistoryRowCount(db)
+  );
+}
+
+function readBsrRankHistoryRowCount(db: StoreDatabase): number {
+  const row = db.prepare("SELECT COUNT(*) AS row_count FROM amazon_bsr_rank_history").get() as
+    | { row_count: number | bigint }
+    | undefined;
+  return Number(row?.row_count ?? 0);
+}
+
+function rebuildBsrRankHistory(db: StoreDatabase): void {
   const categoryBackfill = db.prepare(
-    `INSERT OR IGNORE INTO amazon_bsr_rank_history
+    `INSERT INTO amazon_bsr_rank_history
      (snapshot_date, source_type, source_id, source_name, marketplace, asin, title, brand, category,
       rank_no, rank_url, product_url, current_price, parent_rank, is_specific_rank)
      SELECT
@@ -29,7 +66,7 @@ export function backfillBsrRankHistory(db: DatabaseSync): void {
       1
      FROM amazon_bestseller_rank_snapshot s
      LEFT JOIN amazon_bestseller_category_monitor c ON c.id = s.category_id
-     WHERE s.asin IS NOT NULL AND s.category_name IS NOT NULL`
+     WHERE s.asin IS NOT NULL AND s.category_name IS NOT NULL ON CONFLICT DO NOTHING`
   );
   const keywordRows = db
     .prepare(
@@ -50,10 +87,10 @@ export function backfillBsrRankHistory(db: DatabaseSync): void {
     bestseller_ranks_json: string | null;
   }>;
   const keywordBackfill = db.prepare(
-    `INSERT OR IGNORE INTO amazon_bsr_rank_history
+    `INSERT INTO amazon_bsr_rank_history
      (snapshot_date, source_type, source_id, source_name, marketplace, asin, title, brand, category,
       rank_no, rank_url, product_url, current_price, parent_rank, is_specific_rank)
-     VALUES (?, 'keyword_detail', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+     VALUES (?, 'keyword_detail', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`
   );
 
   withTransaction(db, () => {
@@ -88,7 +125,7 @@ export function backfillBsrRankHistory(db: DatabaseSync): void {
 }
 
 export function listBsrRankHistoryRows(
-  db: DatabaseSync,
+  db: StoreDatabase,
   filter: { date: string; sourceType: BsrSourceType; sourceId?: number; category?: string }
 ): BsrRankHistory[] {
   const { sql: where, params } = buildWhere(
@@ -108,52 +145,15 @@ export function listBsrRankHistoryRows(
 }
 
 export function listUsableBsrRankHistoryRows(
-  db: DatabaseSync,
-  filter: { date: string; sourceType?: BsrSourceType; sourceId?: number; category?: string }
+  db: StoreDatabase,
+  filter: { date: string; sourceType?: BsrSourceType; sourceId?: number; category?: string; orgId?: number }
 ): BsrRankHistory[] {
   const { sql: where, params } = buildWhere(
     whereEq("h.snapshot_date", filter.date),
     whereEq("h.source_type", filter.sourceType),
     whereEq("h.source_id", filter.sourceId),
     whereEq("h.category", filter.category),
-    {
-      clause: `(h.source_type <> 'category_bestseller' OR EXISTS (
-        SELECT 1
-        FROM amazon_bsr_snapshot_quality q
-        WHERE q.snapshot_date = h.snapshot_date
-          AND q.source_type = h.source_type
-          AND q.source_id = h.source_id
-          AND q.category = h.category
-          AND q.quality_status = 'ok'
-      ))`
-    }
-  );
-  return (
-    db
-      .prepare(
-        `SELECT h.* FROM amazon_bsr_rank_history h ${where}
-         ORDER BY h.snapshot_date DESC, h.source_type, h.source_id, h.category, h.rank_no`
-      )
-      .all(...params) as unknown as BsrRankHistoryRow[]
-  ).map(mapBsrRankHistory);
-}
-
-/**
- * Batch version of listUsableBsrRankHistoryRows: loads usable BSR history rows
- * for multiple snapshot dates in a single query.
- */
-export function batchListUsableBsrRankHistoryByDates(
-  db: DatabaseSync,
-  dates: string[],
-  filter: BsrHistoryScopeFilter
-): BsrRankHistory[] {
-  if (dates.length === 0) return [];
-  const placeholders = dates.map(() => "?").join(", ");
-  const { sql: where, params } = buildWhere(
-    { clause: `h.snapshot_date IN (${placeholders})`, params: dates },
-    whereEq("h.source_type", filter.sourceType),
-    whereEq("h.source_id", filter.sourceId),
-    whereEq("h.category", filter.category),
+    sourceOwnershipClause("h", filter.orgId),
     {
       clause: `(h.source_type <> 'category_bestseller' OR EXISTS (
         SELECT 1

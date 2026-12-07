@@ -1,5 +1,7 @@
 import { describe, expect, it, beforeEach } from "vitest";
-import { openAppStore } from "../store.js";
+import { DatabaseSync } from "node:sqlite";
+import { hostname } from "node:os";
+import { openAppStore, createStore, initSchema } from "../store.js";
 
 describe("WorkerStore", () => {
   let store: ReturnType<typeof openAppStore>;
@@ -96,5 +98,47 @@ describe("WorkerStore", () => {
 
     store.reset();
     expect(store.getWorkerStatus().workerId).toBeNull();
+  });
+
+  it("keeps an active remote Worker visible instead of probing its PID on the API host", () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const scoped = createStore(db);
+    try {
+      scoped.recordWorkerHeartbeat({
+        workerId: "remote-worker",
+        pid: 999999,
+        host: "different-container",
+        startedAt: new Date().toISOString(),
+        version: "test"
+      });
+      expect(scoped.getWorkerStatus()).toMatchObject({ workerId: "remote-worker", alive: true, offline: false });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("selects a live heartbeat even when an offline Worker also has a heartbeat row", () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const scoped = createStore(db);
+    try {
+      const now = Date.now();
+      db.prepare(`INSERT INTO amazon_worker_heartbeat
+        (worker_id, pid, host, started_at, last_beat_at, version, last_job_id, last_status)
+        VALUES (?, ?, ?, ?, ?, 'test', NULL, NULL)`).run(
+          "offline-worker", 999999, hostname(), new Date(now - 300000).toISOString(), new Date(now).toISOString()
+        );
+      scoped.recordWorkerHeartbeat({
+        workerId: "live-worker",
+        pid: process.pid,
+        host: hostname(),
+        startedAt: new Date().toISOString(),
+        version: "test"
+      });
+      expect(scoped.getWorkerStatus()).toMatchObject({ workerId: "live-worker", alive: true });
+    } finally {
+      db.close();
+    }
   });
 });

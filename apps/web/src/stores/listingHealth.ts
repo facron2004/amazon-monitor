@@ -3,8 +3,10 @@ import { ref } from "vue";
 import type { AiListingAnalysisResponse, ProductListingHealthItem } from "@amazon-monitor/shared";
 import { aiApi } from "../api-ai";
 import { listingHealthApi, type ListingSnapshotPayload } from "../api-listing-health";
+import { createResponseSequence } from "../utils/latest-response";
 
 export const useListingHealthStore = defineStore("listingHealth", () => {
+  const listSequence = createResponseSequence();
   const items = ref<ProductListingHealthItem[]>([]);
   const selectedProductId = ref<number | null>(null);
   const aiAnalysis = ref<AiListingAnalysisResponse | null>(null);
@@ -15,11 +17,15 @@ export const useListingHealthStore = defineStore("listingHealth", () => {
   const query = ref("");
 
   async function fetchItems(date: string): Promise<void> {
+    const token = listSequence.begin();
     if (aiAnalysis.value?.date !== date) aiAnalysis.value = null;
     loading.value = true;
     error.value = null;
     try {
-      items.value = await listingHealthApi.list({ date, q: query.value, limit: 200 });
+      const rows = await listingHealthApi.list({ date, q: query.value, limit: 200 });
+      // A newer date/filter change already superseded this response.
+      if (!listSequence.isCurrent(token)) return;
+      items.value = rows;
       if (selectedProductId.value === null && items.value.length > 0) {
         selectedProductId.value = items.value[0].productId;
       }
@@ -27,9 +33,10 @@ export const useListingHealthStore = defineStore("listingHealth", () => {
         selectedProductId.value = items.value[0]?.productId ?? null;
       }
     } catch (err) {
+      if (!listSequence.isCurrent(token)) return;
       error.value = (err as Error).message;
     } finally {
-      loading.value = false;
+      if (listSequence.isCurrent(token)) loading.value = false;
     }
   }
 

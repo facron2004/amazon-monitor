@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import { trustedPreviousReviewCount } from "@amazon-monitor/shared";
 import type { CompetitorActivityEvent, ProductPriceHistory } from "@amazon-monitor/shared";
 import type { BestsellerSnapshotRow } from "./snapshot-mappers.js";
@@ -13,23 +13,43 @@ type ReviewNeighbors = {
 
 type ReviewCountRow = Pick<ReviewNeighbors, "category_id" | "asin" | "snapshot_date"> & { review_count: number };
 type ReviewNeighborCounts = Pick<ReviewNeighbors, "prev_rc" | "next_rc">;
+type ReviewPair = { categoryId: number; asin: string };
 
 const MAX_BOUNDED_REVIEW_ROWS = 1000;
 
-export function sanitizeBestsellerSnapshotRow(db: DatabaseSync, row: BestsellerSnapshotRow): BestsellerSnapshotRow {
+export function sanitizeBestsellerSnapshotRow(db: StoreDatabase, row: BestsellerSnapshotRow): BestsellerSnapshotRow {
   if (!isSuspiciousHistoricalReviewCount(db, row.category_id, row.asin, row.snapshot_date, row.review_count)) {
     return row;
   }
   return { ...row, review_count: null };
 }
 
-export function sanitizeBestsellerSnapshotRows(db: DatabaseSync, rows: BestsellerSnapshotRow[]): BestsellerSnapshotRow[] {
+export function sanitizeBestsellerSnapshotRows(db: StoreDatabase, rows: BestsellerSnapshotRow[]): BestsellerSnapshotRow[] {
+  return sanitizeSnapshotRows(db, rows);
+}
+
+export function sanitizeCategoryCollectionSnapshotRows(
+  db: StoreDatabase,
+  current: BestsellerSnapshotRow[],
+  previous: BestsellerSnapshotRow[]
+): BestsellerSnapshotRow[] {
+  // Keep the single-date access paths when the legacy window must break date ties.
+  const sanitizeSeparately = () => sanitizeSnapshotRows(db, current).concat(sanitizeSnapshotRows(db, previous));
+  if (current.length + previous.length > MAX_BOUNDED_REVIEW_ROWS) return sanitizeSeparately();
+  return sanitizeSnapshotRows(db, current.concat(previous), sanitizeSeparately);
+}
+
+function sanitizeSnapshotRows(
+  db: StoreDatabase,
+  rows: BestsellerSnapshotRow[],
+  onDuplicateDates?: () => BestsellerSnapshotRow[]
+): BestsellerSnapshotRow[] {
   const checkable = rows.filter((row) => row.review_count !== null);
   if (checkable.length === 0) {
     return rows;
   }
 
-  const pairMap = new Map<string, { categoryId: number; asin: string; firstDate: string; lastDate: string }>();
+  const pairMap = new Map<string, ReviewPair & { firstDate: string; lastDate: string }>();
   for (const row of checkable) {
     const key = `${row.category_id}|${row.asin}`;
     const pair = pairMap.get(key);
@@ -47,28 +67,25 @@ export function sanitizeBestsellerSnapshotRows(db: DatabaseSync, rows: Bestselle
   }
   const pairs = Array.from(pairMap.values());
 
-  const neighborColumns = `s.category_id, s.asin, s.snapshot_date,
-    LAG(s.review_count) OVER w AS prev_rc, LEAD(s.review_count) OVER w AS next_rc`;
-  const neighborWindow = "WINDOW w AS (PARTITION BY s.category_id, s.asin ORDER BY s.snapshot_date)";
-  let neighborMap: Map<string, ReviewNeighborCounts> | null = null;
+  let history: ReviewCountRow[];
 
   // Keep the nearest non-null date on either side so edge rows have the same neighbors.
-  const useBoundedHistory = checkable.length <= MAX_BOUNDED_REVIEW_ROWS;
-  if (useBoundedHistory) {
-    const placeholders = pairs.map(() => "(?, ?, ?, ?)").join(", ");
+  if (checkable.length <= MAX_BOUNDED_REVIEW_ROWS) {
+    const placeholders = pairs.map(() => "(CAST(? AS bigint), ?, ?, ?)").join(", ");
     const params = pairs.flatMap((pair) => [pair.categoryId, pair.asin, pair.firstDate, pair.lastDate]);
-    const history = db.prepare(
+    const indexHint = db.dialect === "postgres" ? "" : " INDEXED BY idx_bestseller_review_history";
+    history = db.prepare(
       `WITH target(category_id, asin, first_date, last_date) AS (VALUES ${placeholders}),
        bounds AS MATERIALIZED (
          SELECT t.*,
            COALESCE((
-             SELECT p.snapshot_date FROM amazon_bestseller_rank_snapshot p INDEXED BY idx_bestseller_asin_date
+             SELECT p.snapshot_date FROM amazon_bestseller_rank_snapshot p${indexHint}
              WHERE p.asin = t.asin AND p.category_id = t.category_id
                AND p.snapshot_date < t.first_date AND p.review_count IS NOT NULL
              ORDER BY p.snapshot_date DESC LIMIT 1
            ), t.first_date) AS lower_date,
            COALESCE((
-             SELECT n.snapshot_date FROM amazon_bestseller_rank_snapshot n INDEXED BY idx_bestseller_asin_date
+             SELECT n.snapshot_date FROM amazon_bestseller_rank_snapshot n${indexHint}
              WHERE n.asin = t.asin AND n.category_id = t.category_id
                AND n.snapshot_date > t.last_date AND n.review_count IS NOT NULL
              ORDER BY n.snapshot_date ASC LIMIT 1
@@ -76,39 +93,32 @@ export function sanitizeBestsellerSnapshotRows(db: DatabaseSync, rows: Bestselle
          FROM target t
        )
        SELECT s.category_id, s.asin, s.snapshot_date, s.review_count
-       FROM bounds t CROSS JOIN amazon_bestseller_rank_snapshot s INDEXED BY idx_bestseller_asin_date
+       FROM bounds t CROSS JOIN amazon_bestseller_rank_snapshot s${indexHint}
        WHERE s.category_id = t.category_id AND s.asin = t.asin
          AND s.snapshot_date BETWEEN t.lower_date AND t.upper_date AND s.review_count IS NOT NULL
        ORDER BY s.category_id, s.asin, s.snapshot_date`
     ).all(...params) as ReviewCountRow[];
-    neighborMap = buildReviewNeighbors(history);
+  } else {
+    const { target, scope, params } = reviewHistorySource(pairs);
+    history = db.prepare(
+      `${target} SELECT s.category_id, s.asin, s.snapshot_date, s.review_count
+       ${scope} ORDER BY s.category_id, s.asin, s.snapshot_date`
+    ).all(...params) as ReviewCountRow[];
   }
 
-  if (!neighborMap) {
-    const placeholders = pairs.map(() => "(?, ?)").join(", ");
-    const params = pairs.flatMap((pair) => [pair.categoryId, pair.asin]);
-    const target = `WITH target(category_id, asin) AS (VALUES ${placeholders})`;
-    const historyScope = `FROM amazon_bestseller_rank_snapshot s
-      JOIN target t ON s.category_id = t.category_id AND s.asin = t.asin
-      WHERE s.review_count IS NOT NULL`;
-
-    if (!useBoundedHistory) {
-      const history = db.prepare(
-        `${target} SELECT s.category_id, s.asin, s.snapshot_date, s.review_count
-         ${historyScope} ORDER BY s.category_id, s.asin, s.snapshot_date`
-      ).all(...params) as ReviewCountRow[];
-      neighborMap = buildReviewNeighbors(history);
-    }
-
-    if (!neighborMap) {
-      // Legacy rows can share a date. Keep the original window plan for ordered ties.
-      const neighbors = db.prepare(
-        `${target} SELECT ${neighborColumns} ${historyScope} ${neighborWindow}`
-      ).all(...params) as ReviewNeighbors[];
-      neighborMap = new Map();
-      for (const n of neighbors) {
-        neighborMap.set(`${n.category_id}|${n.asin}|${n.snapshot_date}`, n);
-      }
+  const { neighbors: neighborMap, duplicatePairs } = buildReviewNeighbors(history);
+  if (duplicatePairs.size > 0) {
+    if (onDuplicateDates) return onDuplicateDates();
+    // Preserve the legacy window for date ties, scoped to the affected partitions.
+    const affected = pairs.filter((pair) => duplicatePairs.has(`${pair.categoryId}|${pair.asin}`));
+    const { target, scope, params } = reviewHistorySource(affected);
+    const neighbors = db.prepare(
+      `${target} SELECT s.category_id, s.asin, s.snapshot_date,
+         LAG(s.review_count) OVER w AS prev_rc, LEAD(s.review_count) OVER w AS next_rc
+       ${scope} WINDOW w AS (PARTITION BY s.category_id, s.asin ORDER BY s.snapshot_date)`
+    ).all(...params) as ReviewNeighbors[];
+    for (const n of neighbors) {
+      neighborMap.set(`${n.category_id}|${n.asin}|${n.snapshot_date}`, n);
     }
   }
 
@@ -129,20 +139,34 @@ export function sanitizeBestsellerSnapshotRows(db: DatabaseSync, rows: Bestselle
   });
 }
 
-function buildReviewNeighbors(history: ReviewCountRow[]): Map<string, ReviewNeighborCounts> | null {
+function reviewHistorySource(pairs: ReviewPair[]) {
+  const placeholders = pairs.map(() => "(CAST(? AS bigint), ?)").join(", ");
+  return {
+    target: `WITH target(category_id, asin) AS (VALUES ${placeholders})`,
+    scope: `FROM amazon_bestseller_rank_snapshot s
+      JOIN target t ON s.category_id = t.category_id AND s.asin = t.asin
+      WHERE s.review_count IS NOT NULL`,
+    params: pairs.flatMap((pair) => [pair.categoryId, pair.asin])
+  };
+}
+
+function buildReviewNeighbors(history: ReviewCountRow[]) {
   const neighbors = new Map<string, ReviewNeighborCounts>();
+  const duplicatePairs = new Set<string>();
   for (let i = 0; i < history.length; i += 1) {
     const row = history[i];
     const before = history[i - 1];
     const after = history[i + 1];
     const previousOfSameProduct = before?.category_id === row.category_id && before.asin === row.asin;
-    if (previousOfSameProduct && before.snapshot_date === row.snapshot_date) return null;
+    if (previousOfSameProduct && before.snapshot_date === row.snapshot_date) {
+      duplicatePairs.add(`${row.category_id}|${row.asin}`);
+    }
     neighbors.set(`${row.category_id}|${row.asin}|${row.snapshot_date}`, {
       prev_rc: previousOfSameProduct ? before.review_count : null,
       next_rc: after?.category_id === row.category_id && after.asin === row.asin ? after.review_count : null
     });
   }
-  return neighbors;
+  return { neighbors, duplicatePairs };
 }
 
 export function sanitizeProductPriceHistory(item: ProductPriceHistory): ProductPriceHistory {
@@ -172,7 +196,7 @@ export function shouldExposeActivityEvent(event: CompetitorActivityEvent): boole
 }
 
 function isSuspiciousHistoricalReviewCount(
-  db: DatabaseSync,
+  db: StoreDatabase,
   categoryId: number,
   asin: string,
   snapshotDate: string,

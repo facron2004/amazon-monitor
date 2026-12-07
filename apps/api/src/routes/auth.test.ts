@@ -69,6 +69,16 @@ describe("auth API (Stage 0)", () => {
     expect(response.body.message).toContain("initial setup");
   });
 
+  it("reports whether first-run initialization is still available", async () => {
+    const empty = await request(app).get("/api/auth/bootstrap-status").expect(200);
+    expect(empty.body).toEqual({ available: true, setupTokenRequired: false, setupTokenConfigured: false });
+
+    const api = request.agent(app);
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+    const initialized = await api.get("/api/auth/bootstrap-status").expect(200);
+    expect(initialized.body).toEqual({ available: false, setupTokenRequired: false, setupTokenConfigured: false });
+  });
+
   it("requires and consumes the production setup token", async () => {
     const tokenApp = createApiApp(store, { setupToken: "setup-secret" });
 
@@ -93,6 +103,21 @@ describe("auth API (Stage 0)", () => {
       .set("x-amazon-monitor-setup-token", "setup-secret")
       .send({ username: "second-owner", password: "password-1234" })
       .expect(409);
+  });
+
+  it("distinguishes production setup-token configuration without exposing it", async () => {
+    const original = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    try {
+      const status = await request(createApiApp(store, { setupToken: "secret" }))
+        .get("/api/auth/bootstrap-status")
+        .expect(200);
+      expect(status.body).toEqual({ available: true, setupTokenRequired: true, setupTokenConfigured: true });
+      expect(status.body).not.toHaveProperty("token");
+    } finally {
+      if (original) process.env.NODE_ENV = original;
+      else delete process.env.NODE_ENV;
+    }
   });
 
   it("sets Secure on session cookies in production", async () => {
@@ -249,6 +274,61 @@ describe("auth API (Stage 0)", () => {
       .set("Cookie", token)
       .send({ username: "x", password: "password-1234", role: "operator" })
       .expect(403);
+    await request(app)
+      .patch(`/api/users/${store.listUsers()[0].id}`)
+      .set("Cookie", token)
+      .send({ role: "viewer" })
+      .expect(403);
+  });
+
+  it("lets admins manage member roles, status and passwords without leaving active sessions behind", async () => {
+    const admin = request.agent(app);
+    await admin.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+    const created = await admin.post("/api/users").send({
+      username: "member",
+      password: "password-1234",
+      role: "operator",
+      displayName: "Operator"
+    }).expect(201);
+
+    const member = request.agent(app);
+    await member.post("/api/auth/login").send({ username: "member", password: "password-1234" }).expect(200);
+    await member.get("/api/auth/me").expect(200);
+
+    const updated = await admin.patch(`/api/users/${created.body.id}`).send({
+      role: "manager",
+      displayName: "Team Manager",
+      email: "manager@example.com"
+    }).expect(200);
+    expect(updated.body).toMatchObject({ role: "manager", displayName: "Team Manager", email: "manager@example.com" });
+
+    await admin.patch(`/api/users/${created.body.id}`).send({ status: "disabled" }).expect(200);
+    await member.get("/api/auth/me").expect(401);
+    await request(app).post("/api/auth/login").send({ username: "member", password: "password-1234" }).expect(401);
+
+    await admin.patch(`/api/users/${created.body.id}`).send({ status: "active" }).expect(200);
+    await member.post("/api/auth/login").send({ username: "member", password: "password-1234" }).expect(200);
+    await admin.patch(`/api/users/${created.body.id}`).send({ password: "new-password-1234" }).expect(200);
+    await member.get("/api/auth/me").expect(401);
+    await request(app).post("/api/auth/login").send({ username: "member", password: "password-1234" }).expect(401);
+    await request(app).post("/api/auth/login").send({ username: "member", password: "new-password-1234" }).expect(200);
+  });
+
+  it("keeps member administration organization-scoped and prevents self lockout", async () => {
+    const admin = request.agent(app);
+    await admin.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+    const adminId = (await admin.get("/api/auth/me").expect(200)).body.user.id;
+    await admin.patch(`/api/users/${adminId}`).send({ status: "disabled" }).expect(409);
+
+    const otherOrganization = store.createOrganization({ name: "Other organization" });
+    const other = store.createUser({
+      orgId: otherOrganization.id,
+      username: "other-user",
+      password: "OtherUser123!",
+      role: "operator"
+    });
+    await admin.patch(`/api/users/${other.id}`).send({ role: "manager" }).expect(404);
+    await admin.patch(`/api/users/${adminId}`).send({}).expect(400);
   });
 
   it("revokes a session on logout", async () => {

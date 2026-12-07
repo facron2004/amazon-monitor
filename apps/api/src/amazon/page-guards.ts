@@ -201,12 +201,12 @@ export async function assertCategoryNotBlocked(page: Page, category: CategoryMon
   await checkPageBlocked(page, `"${category.name}" page ${pageNo}`, () => saveCategoryCollectorScreenshot(page, category, pageNo, date, "blocked"), () => saveCategoryCollectorScreenshot(page, category, pageNo, date, "amazon-error"), "Category");
 }
 
-export async function assertReviewPageNotBlocked(page: Page, asin: string, pageNo: number, date: string): Promise<void> {
+export async function assertReviewPageNotBlocked(page: Page, asin: string, pageNo: number, date: string): Promise<string> {
   // All block detection (including the review-specific "not allowed to see
   // this page" soft block) now lives in the shared classifier so localized
   // blocks raise the canonical "Amazon blocked ... collection" error that the
   // pipeline recognizes for cooldown + circuit-breaking.
-  await checkPageBlocked(
+  return checkPageBlocked(
     page,
     `ASIN ${asin} reviews page ${pageNo}`,
     () => saveReviewCollectorScreenshot(page, asin, pageNo, date, "blocked"),
@@ -221,7 +221,7 @@ async function checkPageBlocked(
   captureBlocked: () => Promise<string>,
   captureError: () => Promise<string>,
   label: string
-): Promise<void> {
+): Promise<string> {
   const [bodyText, captchaDom, title] = await Promise.all([
     page.locator("body").innerText({ timeout: 5000 }).catch(() => ""),
     hasCaptchaDom(page),
@@ -248,6 +248,7 @@ async function checkPageBlocked(
     const screenshot = await captureError();
     throw new Error(`Amazon returned a missing page for ${label.toLowerCase()} ${context}. Screenshot: ${screenshot}`);
   }
+  return bodyText;
 }
 
 export async function waitForBestSellerCards(

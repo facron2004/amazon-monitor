@@ -68,12 +68,61 @@ export interface ApiAppOptions {
   bootId?: string;
   schemaVersion?: number;
   webDistPath?: string;
+  /**
+   * Raw `TRUST_PROXY` value (env syntax). Overrides `process.env.TRUST_PROXY`; used by tests
+   * and by embedders that already parsed their configuration.
+   */
+  trustProxy?: string;
+}
+
+/** Express `trust proxy` accepts `false` or a trusted hop count here (see `resolveTrustProxySetting`). */
+export type TrustProxySetting = false | number;
+
+const MAX_TRUSTED_PROXY_HOPS = 10;
+const TRUST_PROXY_OFF_VALUES = new Set(["", "0", "false", "off", "no"]);
+const TRUST_PROXY_ONE_HOP_VALUES = new Set(["true", "on", "yes"]);
+
+/**
+ * Opt-in reverse-proxy support.
+ *
+ * Without `trust proxy`, Express uses the socket address as `req.ip`, so behind a reverse
+ * proxy every request looks like it came from the proxy: the three rate limiters
+ * (`apiLimiter` 200/min, `loginLimiter` 10/15min, `bootstrapLimiter` 5/15min) share one
+ * global bucket — ten failed logins lock the whole deployment out — and login audit rows
+ * record the proxy IP.
+ *
+ * Default is OFF (the pre-existing behaviour): a deployment that is *not* behind a trusted
+ * proxy must not honour `X-Forwarded-For`, because any client could then spoof its IP and
+ * escape the limiters.
+ *
+ *   TRUST_PROXY unset / "" / 0 / false / off / no  → false  (default)
+ *   TRUST_PROXY true / on / yes                    → 1 hop  (`true` would trust any header)
+ *   TRUST_PROXY 1..10                              → that many trusted hops
+ *   anything else                                  → throws at boot (fail fast)
+ */
+export function resolveTrustProxySetting(raw: string | undefined): TrustProxySetting {
+  const value = raw?.trim().toLowerCase() ?? "";
+  if (TRUST_PROXY_OFF_VALUES.has(value)) return false;
+  if (TRUST_PROXY_ONE_HOP_VALUES.has(value)) return 1;
+  if (/^\d+$/.test(value)) {
+    const hops = Number(value);
+    if (hops < 1 || hops > MAX_TRUSTED_PROXY_HOPS) {
+      throw new Error(`TRUST_PROXY hop count must be between 1 and ${MAX_TRUSTED_PROXY_HOPS} (received "${raw}").`);
+    }
+    return hops;
+  }
+  throw new Error(`TRUST_PROXY must be unset, false, true, or a hop count between 1 and ${MAX_TRUSTED_PROXY_HOPS} (received "${raw}").`);
 }
 
 export function createApiApp(store: Store, options: ApiAppOptions = {}) {
   if (options.reviewEmbeddingProvider !== undefined) configureReviewEmbeddingProvider(store, options.reviewEmbeddingProvider);
   const app = express();
   const isProduction = process.env.NODE_ENV === "production";
+
+  // Reverse-proxy hop count — off by default so a misconfigured deployment cannot let
+  // clients spoof `X-Forwarded-For` and dodge the rate limiters. See TRUST_PROXY in
+  // docs/code-review/api-p2.md.
+  app.set("trust proxy", resolveTrustProxySetting(options.trustProxy ?? process.env.TRUST_PROXY));
 
   // Security headers. The static web bundle only loads same-origin scripts; runtime
   // style attributes are retained for Element Plus and ECharts layout.
@@ -113,6 +162,10 @@ export function createApiApp(store: Store, options: ApiAppOptions = {}) {
     origin: allowedOrigins,
     credentials: true
   }));
+  // Imports accept a base64 workbook up to 7,000,000 characters (and a 5 MiB
+  // decoded file) plus the JSON envelope. Keep the default 1 MiB limit on every
+  // other endpoint instead of weakening the whole API to support large uploads.
+  app.use("/api/data-sources/:id/import", express.json({ limit: "8mb" }));
   app.use(express.json({ limit: "1mb" }));
 
   // Rate limiting — disabled in development (vite proxy logs 429 as "http proxy error",
@@ -206,7 +259,7 @@ export function createApiApp(store: Store, options: ApiAppOptions = {}) {
     }
 
     // Auth bootstrap endpoints are public
-    if (req.path === "/api/auth/login" || req.path === "/api/auth/register-first-user") {
+    if (req.path === "/api/auth/login" || req.path === "/api/auth/register-first-user" || req.path === "/api/auth/bootstrap-status") {
       return next();
     }
 
@@ -241,7 +294,9 @@ export function createApiApp(store: Store, options: ApiAppOptions = {}) {
 
   app.get("/api/ready", (_request, response) => {
     const webAssets = existsSync(join(webDistPath, "index.html"));
-    const workerRequired = process.env.RUN_WORKER === "true";
+    const workerRequired = process.env.RUN_WORKER === "true"
+      || process.env.WORKER_REQUIRED === "true"
+      || (process.env.NODE_ENV === "production" && process.env.WORKER_REQUIRED !== "false");
     try {
       store.listOrganizations();
       const worker = getWorkerReadiness(store, workerRequired);

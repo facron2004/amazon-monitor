@@ -21,7 +21,7 @@ import { collectPageProductDetailRanks, type DetailRankCacheValue } from "./deta
 import { DetailFailureBreaker } from "./detail-failure-breaker.js";
 import { assertMarketplaceFidelity } from "./marketplace-fidelity.js";
 import { assertNotBlocked, saveCollectorScreenshot, waitForContentOrChallenge } from "./page-guards.js";
-import { SEARCH_CARD_SELECTOR, extractSearchCards, extractSearchResultMeta, type SearchResultMeta } from "./parsers/search-card-parser.js";
+import { SEARCH_CARD_SELECTOR, extractSearchCards, extractSearchResultMeta, probeSearchCards, type SearchResultMeta } from "./parsers/search-card-parser.js";
 import { formatDuration } from "../log.js";
 import { isRetryableSearchError } from "./retry.js";
 import type { AmazonSearchCollector, CollectedSearchPage } from "./types.js";
@@ -182,7 +182,7 @@ export class PlaywrightAmazonSearchCollector implements AmazonSearchCollector {
  * production data shows 16 stored rows per page where a full page carries 48,
  * i.e. two thirds of the ranked market was invisible to every downstream
  * analysis. Scroll while the card count still grows, watch for a challenge after
- * each pass, and hand the tallest list back to the caller.
+ * each pass, and read the final cards once the scroll loop stops.
  */
 export interface SearchCardsWithMeta {
   products: SerpProductInput[];
@@ -194,7 +194,7 @@ export async function extractSearchCardsWithScroll(
   page: Page,
   options: AbortableCollectOptions & { assertPageReady?: () => Promise<void> } = {}
 ): Promise<SearchCardsWithMeta> {
-  let products = await page.evaluate(extractSearchCards);
+  const products = await page.evaluate(extractSearchCards);
   const expected = searchExpectedCards();
   const maxPasses = searchScrollPasses();
   // The results header states how many cards this layout puts on one page. When
@@ -214,29 +214,32 @@ export async function extractSearchCardsWithScroll(
 
   const stableLimit = searchStablePasses();
   let stablePasses = 0;
-  for (let pass = 0; pass < maxPasses && products.length < targetCount; pass += 1) {
+  let cardCount = products.length;
+  let pass = 0;
+  for (; pass < maxPasses; pass += 1) {
     throwIfAborted(options.signal);
     if (!hasCollectionBudget(options.deadlineAt, SCROLL_PASS_BUDGET_MS)) {
-      // Each pass costs a layout round-trip plus the settle delay; stop probing
+      // Each pass costs browser round-trips plus the settle delay; stop probing
       // for lazy cards once the job budget is nearly gone.
       break;
     }
     await scrollSearchResults(page, pass);
     await abortableWait(page.waitForTimeout(searchScrollDelayMs()), options.signal);
     await options.assertPageReady?.();
-    const next = await page.evaluate(extractSearchCards);
-    const grew = next.length > products.length;
-    products = next;
-    if (grew) {
-      stablePasses = 0;
-      continue;
-    }
-    stablePasses += 1;
-    if (stablePasses >= stableLimit) {
-      break;
-    }
+    const lastPass = pass + 1 === maxPasses || !hasCollectionBudget(options.deadlineAt, SCROLL_PASS_BUDGET_MS);
+    // Count intermediate batches without reading commercial fields. Parse the final
+    // batch in the same browser evaluation that reaches the target or settles.
+    const next = lastPass
+      ? await page.evaluate(extractSearchCards)
+      : await page.evaluate(probeSearchCards, {
+        targetCount,
+        settledAtOrBelow: stablePasses + 1 >= stableLimit ? cardCount : undefined
+      });
+    if (typeof next !== "number") return { products: next, meta };
+    stablePasses = next > cardCount ? 0 : stablePasses + 1;
+    cardCount = next;
   }
-  return { products, meta };
+  return { products: pass > 0 ? await page.evaluate(extractSearchCards) : products, meta };
 }
 
 /**

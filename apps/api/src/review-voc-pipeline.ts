@@ -209,24 +209,22 @@ export async function runReviewVocCollectionForProduct(
     const syncStatus = !zeroReviewPage && usableReviews.length === 0 && pages.length > 0 ? "partial" : "success";
 
     store.runInTransaction(() => {
-      for (const review of usableReviews) {
-        store.upsertProductReview({
-          productId: product.id,
-          reviewDate: review.reviewDate,
-          externalReviewId: review.externalReviewId,
-          rating: review.rating,
-          title: review.title,
-          body: review.body,
-          reviewerName: review.reviewerName,
-          variant: review.variant,
-          verifiedPurchase: review.verifiedPurchase,
-          helpfulVotes: review.helpfulVotes,
-          dataSource: REVIEW_DATA_SOURCE,
-          lastSyncedAt: syncedAt,
-          syncStatus: "success",
-          syncError: null
-        });
-      }
+      store.upsertProductReviews(usableReviews.map((review) => ({
+        productId: product.id,
+        reviewDate: review.reviewDate,
+        externalReviewId: review.externalReviewId,
+        rating: review.rating,
+        title: review.title,
+        body: review.body,
+        reviewerName: review.reviewerName,
+        variant: review.variant,
+        verifiedPurchase: review.verifiedPurchase,
+        helpfulVotes: review.helpfulVotes,
+        dataSource: REVIEW_DATA_SOURCE,
+        lastSyncedAt: syncedAt,
+        syncStatus: "success",
+        syncError: null
+      })));
       store.upsertProductReviewSyncState({
         productId,
         lastAttemptAt: syncedAt,

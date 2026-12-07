@@ -1,7 +1,7 @@
 import type { Browser, Page, BrowserContext } from "playwright";
 import type { CollectedReview } from "@amazon-monitor/shared";
 import { abortableDelay, abortableWait, throwIfAborted, type AbortableCollectOptions } from "./abort.js";
-import { closeBrowser, installResourceBlocker, acquireAmazonBrowser, waitForNetworkIdleIfEnabled } from "./browser.js";
+import { installResourceBlocker, acquireAmazonBrowser, waitForNetworkIdleIfEnabled } from "./browser.js";
 import type { BrowserLease } from "./browser-lease.js";
 import {
   acceptLanguage,
@@ -20,7 +20,7 @@ import {
   reviewTopPassPages,
   reviewTopPassSampleThreshold
 } from "./config.js";
-import { createAmazonContext } from "./context.js";
+import { closeAmazonContext, createAmazonContext } from "./context.js";
 import { assertMarketplaceFidelity } from "./marketplace-fidelity.js";
 import { assertReviewPageNotBlocked, saveReviewCollectorScreenshot } from "./page-guards.js";
 import { extractRawReviewCards, mapRawReviewCard, REVIEW_CARD_SELECTOR } from "./parsers/review-card-parser.js";
@@ -59,17 +59,21 @@ export interface AmazonReviewCollector {
   collect(target: ReviewCollectTarget, date: string, options?: AbortableCollectOptions): Promise<CollectedReviewPage[]>;
 }
 
+interface ReviewContextInput {
+  locale: string;
+  acceptLanguage: string;
+  marketplace: string;
+}
+
 /** Dependencies for one review-collection browser session (injectable for tests). */
 export interface ReviewBrowserDeps {
   acquireBrowser(): Promise<BrowserLease>;
-  closeBrowser(browser: Browser): Promise<void>;
-  createContext(browser: Browser, input: { locale: string; acceptLanguage: string; marketplace: string }): Promise<BrowserContext>;
+  createContext(browser: Browser, input: ReviewContextInput, signal?: AbortSignal): Promise<BrowserContext>;
 }
 
 const defaultBrowserDeps: ReviewBrowserDeps = {
   acquireBrowser: acquireAmazonBrowser,
-  closeBrowser,
-  createContext: (browser, input) => createAmazonContext(browser, input)
+  createContext: (browser, input, signal) => createAmazonContext(browser, { ...input, signal })
 };
 
 /**
@@ -84,24 +88,29 @@ const defaultBrowserDeps: ReviewBrowserDeps = {
  */
 export async function withReviewBrowser<T>(
   deps: ReviewBrowserDeps,
-  input: { locale: string; acceptLanguage: string; marketplace: string },
+  input: ReviewContextInput,
   options: AbortableCollectOptions,
   work: (context: BrowserContext) => Promise<T>
 ): Promise<T> {
+  const { signal } = options;
+  throwIfAborted(signal);
   const lease = await deps.acquireBrowser();
-  const browser = lease.browser;
-  const abortBrowser = () => {
-    void deps.closeBrowser(browser);
-  };
-  options.signal?.addEventListener("abort", abortBrowser, { once: true });
   let context: BrowserContext | undefined;
+  const abortContext = () => { void closeAmazonContext(context); };
+  signal?.addEventListener("abort", abortContext, { once: true });
   try {
-    throwIfAborted(options.signal);
-    context = await deps.createContext(browser, input);
-    return await work(context);
+    throwIfAborted(signal);
+    context = await deps.createContext(lease.browser, input, signal);
+    throwIfAborted(signal);
+    const result = await work(context);
+    throwIfAborted(signal);
+    return result;
+  } catch (error) {
+    throwIfAborted(signal);
+    throw error;
   } finally {
-    options.signal?.removeEventListener("abort", abortBrowser);
-    await context?.close().catch(() => undefined);
+    signal?.removeEventListener("abort", abortContext);
+    await closeAmazonContext(context);
     lease.release();
   }
 }
@@ -169,7 +178,6 @@ export class PlaywrightAmazonReviewCollector implements AmazonReviewCollector {
             // Geo-redirected reviews belong to another catalogue; refuse them before
             // they are attributed to an ASIN the monitor never asked about.
             await assertMarketplaceFidelity(page, target.marketplace, `reviews ASIN ${target.asin}`);
-            await assertReviewPageNotBlocked(page, target.asin, pageNo, date);
             collected = await readReviewPage(page, pageNo, target.asin, date);
             if (filterByStar) collected = { ...collected, filterByStar };
             if (sortBy) collected = { ...collected, sortBy };
@@ -351,36 +359,45 @@ export function dedupeCollectedReviews(reviews: readonly CollectedReview[]): Col
   return unique;
 }
 
+const NO_REVIEWS_TEXT = /no reviews yet|no customer reviews yet|there are no reviews|keine bewertungen|aucune évaluation|まだ評価がありません|評価はまだありません|レビューはまだありません/i;
+
 async function readReviewPage(page: Page, pageNo: number, asin: string, date: string): Promise<CollectedReviewPage> {
   const loadedUrl = page.url();
   // Zero-review products redirect /product-reviews/{asin} to the detail page.
   const redirectedToDetail = !loadedUrl.includes("/product-reviews/") && /\/dp\/[A-Z0-9]{10}/i.test(loadedUrl);
 
-  const explicitZeroReview = redirectedToDetail || await detectZeroReviewState(page);
+  const firstCard = page.locator(REVIEW_CARD_SELECTOR).first();
+  // Reuse the guard's body text and check card visibility during the same round of page reads.
+  const [bodyText, cardVisible] = await Promise.all([
+    assertReviewPageNotBlocked(page, asin, pageNo, date),
+    redirectedToDetail ? false : firstCard.isVisible().catch(() => false)
+  ]);
+  if (redirectedToDetail) return { pageNo, reviews: [], url: loadedUrl, zeroReviewPage: true };
 
-  if (!explicitZeroReview) {
-    await page.waitForSelector(REVIEW_CARD_SELECTOR, { timeout: reviewTimeoutMs() }).catch(async () => {
+  let explicitZeroReview = NO_REVIEWS_TEXT.test(bodyText);
+  const waitForContent = !explicitZeroReview && !cardVisible;
+  if (waitForContent) {
+    // Both review cards and the empty state can arrive after the first render.
+    const ready = firstCard.or(page.getByText(NO_REVIEWS_TEXT)).filter({ visible: true }).first();
+    await ready.waitFor({ timeout: reviewTimeoutMs() }).catch(async () => {
       const screenshot = await saveReviewCollectorScreenshot(page, asin, pageNo, date, "no-review-cards");
       throw new Error(`Timeout waiting for review cards (no-review-cards). Screenshot: ${screenshot}`);
     });
   }
 
-  const raw = redirectedToDetail ? [] : await page.evaluate(extractRawReviewCards);
+  const raw = await page.evaluate(extractRawReviewCards);
   const reviews = raw
     .map((card) => mapRawReviewCard(card))
     .filter((review): review is CollectedReview => review !== null);
+  if (waitForContent && reviews.length === 0) {
+    explicitZeroReview = NO_REVIEWS_TEXT.test(await assertReviewPageNotBlocked(page, asin, pageNo, date));
+  }
   return {
     pageNo,
     reviews,
     url: loadedUrl,
-    zeroReviewPage: redirectedToDetail || (reviews.length === 0 && explicitZeroReview)
+    zeroReviewPage: reviews.length === 0 && explicitZeroReview
   };
-}
-
-/** Detect the explicit "no reviews yet" state so it is not mistaken for a failure. */
-async function detectZeroReviewState(page: Page): Promise<boolean> {
-  const bodyText = await page.locator("body").innerText({ timeout: 5000 }).catch(() => "");
-  return /no reviews yet|no customer reviews yet|there are no reviews|keine bewertungen|aucune évaluation|まだ評価がありません|評価はまだありません|レビューはまだありません/i.test(bodyText);
 }
 
 function firstErrorLine(error: unknown): string {

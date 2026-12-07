@@ -30,6 +30,7 @@ import {
   findCompetitorWatchState,
 } from "../utils/competitorWatchState";
 import { toErrorMessage } from "../utils/error-message";
+import { createResponseSequence } from "../utils/latest-response";
 
 const COMPETITOR_CACHE_TTL_MS = 15_000;
 
@@ -45,6 +46,15 @@ interface CompetitorCacheEntry {
 }
 
 let competitorCache: CompetitorCacheEntry | null = null;
+/**
+ * Folder / source / tier switches all refetch the pool. Two switches in quick
+ * succession leave two requests in flight, and the late (stale) one used to win:
+ * it rendered the previous folder's competitors under the newly selected folder
+ * and — worse — wrote a cache entry stamped with the *new* filters but holding
+ * the *old* list, so the next 15 s of `loadCompetitors()` answered the new
+ * filter with the old data. Only the newest request may commit state or cache.
+ */
+const competitorLoadSequence = createResponseSequence();
 
 export const useCompetitorStore = defineStore("competitor", {
   state: () => ({
@@ -117,13 +127,19 @@ export const useCompetitorStore = defineStore("competitor", {
       return result;
     },
     async loadCompetitors(force = false) {
+      // Capture the filters this request is actually issued for. Reading them
+      // again after the await is what used to write a cache entry for filter B
+      // that held filter A's rows.
+      const keywordId = this.selectedCompetitorKeywordId;
+      const sourceFilter = this.competitorSourceFilter;
+      const tierFilter = this.competitorTierFilter;
       const now = Date.now();
       const cache = competitorCache;
       const sameQuery =
         cache &&
-        cache.keywordId === this.selectedCompetitorKeywordId &&
-        cache.sourceFilter === this.competitorSourceFilter &&
-        cache.tierFilter === this.competitorTierFilter;
+        cache.keywordId === keywordId &&
+        cache.sourceFilter === sourceFilter &&
+        cache.tierFilter === tierFilter;
 
       if (
         !force &&
@@ -137,31 +153,34 @@ export const useCompetitorStore = defineStore("competitor", {
         return;
       }
 
+      const token = competitorLoadSequence.begin();
       const hasGlobalComparison =
-        this.selectedCompetitorKeywordId === null &&
-        this.competitorSourceFilter === "all" &&
-        this.competitorTierFilter === "all";
+        keywordId === null &&
+        sourceFilter === "all" &&
+        tierFilter === "all";
       const [folderData, competitorData, kpiComparison] = await Promise.all([
         competitorApi.competitorFolders(),
         competitorApi.competitors({
-          keywordId: this.selectedCompetitorKeywordId,
-          sourceType:
-            this.competitorSourceFilter === "hybrid" ? "hybrid" : "all",
-          tier: this.competitorTierFilter,
+          keywordId,
+          sourceType: sourceFilter === "hybrid" ? "hybrid" : "all",
+          tier: tierFilter,
         }),
         hasGlobalComparison
           ? competitorApi.competitorKpis()
           : Promise.resolve(null),
       ]);
 
+      // A newer folder/filter change superseded this response.
+      if (!competitorLoadSequence.isCurrent(token)) return;
+
       this.competitorFolders = folderData;
       this.competitors = competitorData;
       this.yesterdayKpiDelta = kpiComparison?.delta ?? emptyKpiDelta();
       competitorCache = {
         loadedAt: now,
-        keywordId: this.selectedCompetitorKeywordId,
-        sourceFilter: this.competitorSourceFilter,
-        tierFilter: this.competitorTierFilter,
+        keywordId,
+        sourceFilter,
+        tierFilter,
         folders: folderData,
         competitors: competitorData,
         watchStates: this.watchStates,
@@ -172,16 +191,19 @@ export const useCompetitorStore = defineStore("competitor", {
         .fetchAsinWatchStates()
         .then((watchStateData) => {
           this.watchStates = watchStateData;
-          competitorCache = {
-            loadedAt: Date.now(),
-            keywordId: this.selectedCompetitorKeywordId,
-            sourceFilter: this.competitorSourceFilter,
-            tierFilter: this.competitorTierFilter,
-            folders: this.competitorFolders,
-            competitors: this.competitors,
-            watchStates: watchStateData,
-            yesterdayKpiDelta: this.yesterdayKpiDelta,
-          };
+          // Only fill in the entry this load created, and only while it still
+          // belongs to the captured filters. Rebuilding it from "current" state
+          // re-stamped a different filter's timeline and silently extended the
+          // TTL with a list it never loaded.
+          if (
+            competitorLoadSequence.isCurrent(token) &&
+            competitorCache &&
+            competitorCache.keywordId === keywordId &&
+            competitorCache.sourceFilter === sourceFilter &&
+            competitorCache.tierFilter === tierFilter
+          ) {
+            competitorCache = { ...competitorCache, watchStates: watchStateData };
+          }
         })
         .catch(() => {
           // Keep the faster competitor list visible even if watch states lag.
@@ -253,15 +275,28 @@ export const useCompetitorStore = defineStore("competitor", {
     closeCompetitorDrawer() {
       this.selectedCompetitorAsin = null;
     },
-    async openProductActivityCalendar(item: CompetitorPoolItem, date: string) {
+    async openProductActivityCalendar(
+      item: CompetitorPoolItem,
+      date: string,
+      setError: (message: string) => void,
+    ) {
       this.selectedCompetitorAsin = item.asin;
-      this.productActivityCalendar = await competitorApi.competitorTimeline(
-        item.id,
-        {
-          date,
-          limitDays: 30,
-        },
-      );
+      try {
+        this.productActivityCalendar = await competitorApi.competitorTimeline(
+          item.id,
+          {
+            date,
+            limitDays: 30,
+          },
+        );
+      } catch (error) {
+        // The drawer opens either way (selectedCompetitorAsin is already set),
+        // so without an error channel the failure only surfaced as an
+        // unhandled rejection in the console and an empty calendar panel.
+        // Reuse the same `setError` channel as toggleKeyCompetitor/setWatchState
+        // — one toast, no duplicate alert.
+        setError(toErrorMessage(error));
+      }
     },
     openAmazon(item: CompetitorPoolItem) {
       const query = this.selectedCompetitorKeywordId

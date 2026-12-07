@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import {
   alertRuleDefinitions,
   type AlertRule,
@@ -14,7 +14,7 @@ import type { Store } from "./types.js";
 
 type RuleStoreMethods = Pick<Store, "listAlertRules" | "getAlertRule" | "upsertAlertRuleConfig" | "resetAlertRuleConfig">;
 
-export function createRuleStore(db: DatabaseSync): RuleStoreMethods {
+export function createRuleStore(db: StoreDatabase): RuleStoreMethods {
   return {
     listAlertRules(filter) {
       const orgId = filter.orgId;
@@ -84,13 +84,13 @@ export function createRuleStore(db: DatabaseSync): RuleStoreMethods {
   };
 }
 
-function listRowsByOrg(db: DatabaseSync, orgId: number): AlertRuleConfigRow[] {
+function listRowsByOrg(db: StoreDatabase, orgId: number): AlertRuleConfigRow[] {
   return db
     .prepare("SELECT * FROM alert_rule_configs WHERE org_id = ?")
     .all(orgId) as unknown as AlertRuleConfigRow[];
 }
 
-function getRow(db: DatabaseSync, orgId: number, ruleId: string): AlertRuleConfigRow | null {
+function getRow(db: StoreDatabase, orgId: number, ruleId: string): AlertRuleConfigRow | null {
   const row = db
     .prepare("SELECT * FROM alert_rule_configs WHERE org_id = ? AND rule_id = ?")
     .get(orgId, ruleId) as unknown as AlertRuleConfigRow | undefined;

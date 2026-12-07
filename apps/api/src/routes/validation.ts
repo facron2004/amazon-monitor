@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { assertAmazonUrl, isAllowedAmazonMarketplace, USER_ROLES } from "@amazon-monitor/shared";
+import { assertAmazonUrl, isAllowedAmazonMarketplace, isoDate, USER_ROLES } from "@amazon-monitor/shared";
 
 const marketplaceSchema = z.string().min(1).max(100).refine(
   isAllowedAmazonMarketplace,
@@ -107,7 +107,8 @@ export const collectorRunSchema = z.object({
   taskType: z.enum(["all", "keyword", "category", "review_voc", "competitor_voc"]).default("all"),
   targetId: z.number().int().min(1).optional(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  forceRefresh: z.boolean().default(false)
+  forceRefresh: z.boolean().default(false),
+  confirmHistoricalDate: z.boolean().default(false)
 }).superRefine((value, context) => {
   if (value.taskType === "all" && value.targetId !== undefined) {
     context.addIssue({
@@ -116,6 +117,45 @@ export const collectorRunSchema = z.object({
       message: "targetId requires taskType keyword, category, review_voc, or competitor_voc"
     });
   }
+});
+
+/**
+ * Collection writes a complete snapshot for the requested business date. Never
+ * let the shell's currently viewed date silently turn a live refresh into a
+ * historical overwrite: past dates need an explicit confirmation, future dates
+ * are never collectible.
+ */
+export function resolveCollectionDate(
+  requestedDate: string | undefined,
+  confirmHistoricalDate = false,
+  today = isoDate()
+): string {
+  const date = requestedDate ?? today;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw Object.assign(new Error("Collection date must use YYYY-MM-DD"), { statusCode: 400 });
+  }
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) {
+    throw Object.assign(new Error("Collection date must be a valid calendar date"), { statusCode: 400 });
+  }
+  if (date > today) {
+    throw Object.assign(new Error("Future dates cannot be collected"), { statusCode: 400 });
+  }
+  if (date < today && !confirmHistoricalDate) {
+    throw Object.assign(
+      new Error("Historical collection replaces that date's snapshots; retry with confirmHistoricalDate: true"),
+      { statusCode: 409 }
+    );
+  }
+  return date;
+}
+
+export const collectorJobsQuerySchema = paginationQuerySchema.extend({
+  status: z.enum(["pending", "processing", "completed", "failed", "cancelled"]).optional(),
+  taskType: z.enum(["keyword", "category", "data_source_sync", "review_voc", "competitor_voc"]).optional(),
+  query: z.string().trim().max(200).optional(),
+  sort: z.enum(["newest", "oldest", "failures"]).optional(),
+  include: z.literal("targets").optional()
 });
 
 export const limitDaysQuerySchema = z.object({

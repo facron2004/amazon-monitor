@@ -46,6 +46,43 @@ describe("retention sweeper", () => {
     expect(pruneLogs).not.toHaveBeenCalled();
   });
 
+  it("skips database pruning when stopped during screenshot cleanup", async () => {
+    let finishScreenshots!: (result: { deleted: number; freedBytes: number }) => void;
+    const screenshots = new Promise<{ deleted: number; freedBytes: number }>((resolve) => {
+      finishScreenshots = resolve;
+    });
+    const { stop, pruneLogs, onResult } = setup({ pruneScreenshots: () => screenshots });
+    stop();
+    finishScreenshots({ deleted: 0, freedBytes: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pruneLogs).not.toHaveBeenCalled();
+    expect(onResult).not.toHaveBeenCalled();
+  });
+
+  it("prunes snapshots only when a positive window is configured", async () => {
+    const pruneSnapshots = vi.fn(() => 5);
+    const pruneCategorySnapshots = vi.fn(() => 4);
+    const onResult = vi.fn();
+    const { stop } = setup({
+      snapshotDays: 60,
+      categorySnapshotDays: 0,
+      pruneSnapshots,
+      pruneCategorySnapshots,
+      onResult
+    });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pruneSnapshots).toHaveBeenCalledWith(60);
+    expect(pruneCategorySnapshots).not.toHaveBeenCalled();
+    expect(onResult).toHaveBeenLastCalledWith(
+      expect.objectContaining({ deletedSnapshots: 5 })
+    );
+    expect(onResult).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ deletedCategorySnapshots: expect.any(Number) })
+    );
+    stop();
+  });
+
   it("reports failures instead of throwing", async () => {
     const onError = vi.fn();
     const { pruneLogs } = setup({

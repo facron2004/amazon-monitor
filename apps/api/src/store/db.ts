@@ -26,8 +26,10 @@ import {
   setSchemaVersion
 } from "./migrations.js";
 import { createIdentityStore } from "./identity-store.js";
+import { resetEnsureColumnCache } from "./migration-utils.js";
 import { hashPassword, PASSWORD_ALGO } from "./password.js";
 import { nowIso } from "./sql-utils.js";
+import type { StoreDatabase } from "./store-database.js";
 
 function resolveInitialAdminPassword(): string {
   const configured = process.env.ADMIN_INITIAL_PASSWORD?.trim();
@@ -42,7 +44,7 @@ function resolveInitialAdminPassword(): string {
   return randomBytes(18).toString("base64url");
 }
 
-function ensureDefaultIdentity(db: DatabaseSync): void {
+export function ensureDefaultIdentity(db: StoreDatabase): void {
   const userCountRow = db.prepare("SELECT COUNT(*) as cnt FROM users").get() as { cnt: number };
   if (userCountRow.cnt > 0) return;
 
@@ -72,6 +74,11 @@ export function configureDatabase(db: DatabaseSync): void {
     PRAGMA busy_timeout = ${sqliteBusyTimeoutMs()};
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = NORMAL;
+    -- 连接级读性能：64MB 页缓存 + 256MB mmap 窗口避免大表（快照/历史约 175MB）
+    -- 反复走系统调用读页；temp_store = MEMORY 让 GROUP BY / DISTINCT 的临时表落在内存。
+    PRAGMA cache_size = -65536;
+    PRAGMA mmap_size = 268435456;
+    PRAGMA temp_store = MEMORY;
   `);
 }
 
@@ -79,6 +86,9 @@ export function configureDatabase(db: DatabaseSync): void {
  * 初始化数据库 schema 和执行迁移
  */
 export function initSchema(db: DatabaseSync): void {
+  // 每次初始化都从空缓存开始：同一连接可能被反复 initSchema（测试里很常见），
+  // 期间 schema 可能被别处改动，跨次复用列集合会读脏。
+  resetEnsureColumnCache(db);
   // 添加新列（向后兼容旧数据库）——在 createTables 之前执行，
   // 避免已有表缺失列导致 CREATE INDEX 失败
   ensureColumn(db, "own_products", "store_id", "INTEGER REFERENCES commerce_stores(id) ON DELETE SET NULL");
@@ -132,9 +142,8 @@ export function initSchema(db: DatabaseSync): void {
   ensureColumn(db, "sp_api_inventory_latest", "inbound_quantity", "INTEGER");
   ensureColumn(db, "sp_api_inventory_latest", "source_document_id", "TEXT");
   ensureColumn(db, "sp_api_inventory_latest", "content_hash", "TEXT");
-  db.exec("DROP INDEX IF EXISTS idx_queue_dedup_active");
 
-  // 创建所有表
+  // 创建所有表（createTables 内部只在索引形态不符时才重建队列唯一索引）
   ensureColumn(db, "agent_runs", "idempotency_key", "TEXT");
   ensureColumn(db, "agent_runs", "request_fingerprint", "TEXT");
   ensureColumn(db, "action_proposals", "evidence_refs_json", "TEXT NOT NULL DEFAULT '[]'");
@@ -143,7 +152,10 @@ export function initSchema(db: DatabaseSync): void {
   // Ensure that organization exists before those foreign keys are enforced.
   ensureDefaultIdentity(db);
 
-  // 添加新列（向后兼容旧数据库）——针对新表或已存在表
+  // 添加新列（向后兼容旧数据库）——只列「createTables 之后」才会出现的表/列。
+  // 其余（队列、任务日志、data_source_sync_runs、sp_api_* 等）在上面的第一段已经
+  // ensureColumn 过一遍，这里不再重复；ensureColumn 有列缓存，但重复调用仍是
+  // 维护负担（改一份漏一份）。
   ensureColumn(db, "agent_messages", "sdk_item_json", "TEXT");
   ensureColumn(db, "product_inventory_settings", "production_lead_time_days", "REAL");
   ensureColumn(db, "product_inventory_settings", "inbound_lead_time_days", "REAL");
@@ -151,48 +163,6 @@ export function initSchema(db: DatabaseSync): void {
   ensureColumn(db, "product_inventory_settings", "local_warehouse_units", "INTEGER");
   ensureColumn(db, "product_inventory_settings", "expected_arrival_date", "TEXT");
   ensureColumn(db, "amazon_keyword_serp_snapshot", "bsr_rank", "INTEGER");
-  ensureColumn(db, "amazon_keyword_monitor", "priority", "TEXT NOT NULL DEFAULT 'C'");
-  ensureColumn(db, "amazon_keyword_monitor", "org_id", "INTEGER NOT NULL DEFAULT 1");
-  ensureColumn(db, "amazon_bestseller_category_monitor", "org_id", "INTEGER NOT NULL DEFAULT 1");
-  ensureColumn(db, "amazon_collect_job_queue", "org_id", "INTEGER NOT NULL DEFAULT 1");
-  ensureColumn(db, "amazon_collect_job_queue", "force_refresh", "INTEGER NOT NULL DEFAULT 0");
-  ensureColumn(db, "amazon_collect_job_queue", "lease_owner", "TEXT");
-  ensureColumn(db, "amazon_collect_job_queue", "lease_token", "TEXT");
-  ensureColumn(db, "amazon_collect_job_queue", "lease_expires_at", "TEXT");
-  ensureColumn(db, "amazon_collect_job_queue", "next_attempt_at", "TEXT");
-  ensureColumn(db, "amazon_collect_task_log", "org_id", "INTEGER NOT NULL DEFAULT 1");
-  ensureColumn(db, "amazon_detail_retry_state", "recovered_count", "INTEGER NOT NULL DEFAULT 0");
-  ensureColumn(db, "amazon_detail_retry_state", "last_recovered_at", "TEXT");
-  ensureColumn(db, "amazon_collect_task_log", "list_ms", "INTEGER");
-  ensureColumn(db, "amazon_collect_task_log", "detail_ms", "INTEGER");
-  ensureColumn(db, "amazon_collect_task_log", "card_count", "INTEGER");
-  ensureColumn(db, "amazon_collect_task_log", "detail_count", "INTEGER");
-  ensureColumn(db, "amazon_collect_task_log", "critical_page_count", "INTEGER");
-  ensureColumn(db, "amazon_collect_task_log", "critical_review_count", "INTEGER");
-  ensureColumn(db, "amazon_collect_task_log", "helpful_page_count", "INTEGER");
-  ensureColumn(db, "amazon_collect_task_log", "top_star_page_count", "INTEGER");
-  ensureColumn(db, "amazon_collect_task_log", "helpful_review_count", "INTEGER");
-  ensureColumn(db, "amazon_collect_task_log", "top_star_review_count", "INTEGER");
-  ensureColumn(db, "data_source_sync_runs", "domain", "TEXT");
-  ensureColumn(db, "data_source_sync_runs", "trigger", "TEXT");
-  ensureColumn(db, "data_source_sync_runs", "mode", "TEXT");
-  ensureColumn(db, "data_source_sync_runs", "idempotency_key", "TEXT");
-  ensureColumn(db, "data_source_sync_runs", "credential_version", "INTEGER");
-  ensureColumn(db, "data_source_sync_runs", "marketplaces_json", "TEXT NOT NULL DEFAULT '[]'");
-  ensureColumn(db, "data_source_sync_runs", "requested_from_date", "TEXT");
-  ensureColumn(db, "data_source_sync_runs", "requested_to_date", "TEXT");
-  ensureColumn(db, "data_source_sync_runs", "checkpoint_summary", "TEXT");
-  ensureColumn(db, "data_source_sync_runs", "external_request_id", "TEXT");
-  ensureColumn(db, "data_source_sync_runs", "retry_count", "INTEGER NOT NULL DEFAULT 0");
-  ensureColumn(db, "data_source_sync_runs", "error_code", "TEXT");
-  ensureColumn(db, "sp_api_sales_traffic_daily", "source_document_id", "TEXT");
-  ensureColumn(db, "sp_api_sales_traffic_daily", "content_hash", "TEXT");
-  ensureColumn(db, "sp_api_inventory_snapshots", "inbound_quantity", "INTEGER");
-  ensureColumn(db, "sp_api_inventory_snapshots", "source_document_id", "TEXT");
-  ensureColumn(db, "sp_api_inventory_snapshots", "content_hash", "TEXT");
-  ensureColumn(db, "sp_api_inventory_latest", "inbound_quantity", "INTEGER");
-  ensureColumn(db, "sp_api_inventory_latest", "source_document_id", "TEXT");
-  ensureColumn(db, "sp_api_inventory_latest", "content_hash", "TEXT");
   db.exec("CREATE INDEX IF NOT EXISTS idx_keyword_monitor_org_status ON amazon_keyword_monitor(org_id, status, id)");
   db.exec("CREATE INDEX IF NOT EXISTS idx_category_monitor_org_status ON amazon_bestseller_category_monitor(org_id, status, id)");
   db.exec("CREATE INDEX IF NOT EXISTS idx_collect_task_log_org_id ON amazon_collect_task_log(org_id, id DESC)");
@@ -278,7 +248,10 @@ export function initSchema(db: DatabaseSync): void {
   runStoreMigrationOnce(db, "keyword_daily_change_unique_v1", () => migrateKeywordAndDailyChangeUniqueness(db));
 
   // 数据回填
-  // 不能改成只跑一次：pipeline.test.ts 依赖「每次 initSchema 都能从快照重建 BSR 历史」这条自愈路径。
+  // 不能改成 runStoreMigrationOnce：pipeline.test.ts / category-intelligence.test.ts 依赖
+  // 「历史表被清空后，下一次 initSchema 能从快照重建 BSR 历史」这条自愈路径。
+  // 现在的做法是「源快照指纹 + 历史行数」门禁：源数据增减、或历史行被删时照常重建，
+  // 数据没变则整段跳过（详见 migration-utils 的 runDerivedStoreMaintenance）。
   backfillBsrRankHistory(db);
   backfillBsrSnapshotQuality(db);
   pruneLowQualityCategoryActionInsights(db);

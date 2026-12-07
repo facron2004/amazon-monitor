@@ -2,6 +2,7 @@
 import { insightEventStatusLabels, insightEventTypeLabels, type InsightEvent } from "@amazon-monitor/shared";
 import AttributionTags from "./AttributionTags.vue";
 import InsightScoreBadge from "./InsightScoreBadge.vue";
+import { activateRowOnKey } from "../../utils/interactive-row";
 
 defineProps<{
   events: InsightEvent[];
@@ -38,7 +39,17 @@ function rankDelta(event: InsightEvent): string {
     </div>
 
     <div v-if="events.length" class="event-list">
-      <article v-for="event in events" :key="event.id" class="event-row" @click="emit('select', event)">
+      <!-- Clickable card: role="button" + Enter/Space so keyboard users can
+           select an event (it is an <article>, not a table row). -->
+      <article
+        v-for="event in events"
+        :key="event.id"
+        class="event-row"
+        role="button"
+        tabindex="0"
+        @click="emit('select', event)"
+        @keydown="activateRowOnKey($event, () => emit('select', event))"
+      >
         <InsightScoreBadge :score="event.scoreTotal" :level="event.scoreLevel" />
         <img v-if="event.evidence.imageUrl" :src="event.evidence.imageUrl" :alt="event.eventTitle" loading="lazy" decoding="async" />
         <div v-else class="event-image-fallback">ASIN</div>

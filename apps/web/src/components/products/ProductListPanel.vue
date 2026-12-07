@@ -11,6 +11,7 @@ import {
   formatPercent,
 } from "../../utils/formatters";
 import { formatMoneyForMarketplace } from "../../utils/marketplace-money";
+import { activateRowOnKey } from "../../utils/interactive-row";
 
 defineProps<{
   products: OwnedProductListItem[];
@@ -128,7 +129,9 @@ function operationalTrace(item: OwnedProductListItem): string | null {
             v-for="item in products"
             :key="item.id"
             :class="{ selected: selectedProductId === item.id }"
+            tabindex="0"
             @click="emit('select', item)"
+            @keydown="activateRowOnKey($event, () => emit('select', item))"
           >
             <td class="product-cell">
               <img

@@ -1,16 +1,15 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import { mapBsrRankHistory, mapBsrSnapshotQuality, type BsrRankHistoryRow, type BsrSnapshotQualityRow } from "./bsr-mappers.js";
-import { findBsrRankChangeBaselines } from "./bsr-history-queries.js";
+import { findBsrRankChangeBaselines, sourceOwnershipClause } from "./bsr-history-queries.js";
 import { buildBsrRankChanges, compareBsrRankChanges, groupBsrHistoryByScope } from "./bsr-rank-changes.js";
 import { mapActionInsight, type ActionInsightRow } from "./competitor-mappers.js";
 import {
-  batchListUsableBsrRankHistoryByDates,
   listUsableBsrRankHistoryRows,
   replaceCompetitorActionInsightsForScope,
   upsertBsrSnapshotQuality,
   upsertBsrSnapshotQualityForScope
 } from "./migrations.js";
-import { buildWhere, clampLimit, clampOffset, whereEq, whereGte, whereLte, withTransaction } from "./sql-utils.js";
+import { buildWhere, clampLimit, clampOffset, insertRowsInBatches, whereEq, whereGte, whereLte, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
 type BsrStoreMethods = Pick<
@@ -25,51 +24,42 @@ type BsrStoreMethods = Pick<
   | "listCompetitorActionInsights"
 >;
 
-export function createBsrStore(db: DatabaseSync): BsrStoreMethods {
+export function createBsrStore(db: StoreDatabase): BsrStoreMethods {
   return {
     replaceBsrRankHistoryForDate(input) {
-      const stmt = db.prepare(
-        `INSERT INTO amazon_bsr_rank_history
-         (snapshot_date, source_type, source_id, source_name, marketplace, asin, title, brand, category,
-          rank_no, rank_url, product_url, current_price, parent_rank, is_specific_rank)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(snapshot_date, source_type, source_id, asin, category) DO UPDATE SET
-          source_name = excluded.source_name,
-          marketplace = excluded.marketplace,
-          title = excluded.title,
-          brand = excluded.brand,
-          rank_no = excluded.rank_no,
-          rank_url = excluded.rank_url,
-          product_url = excluded.product_url,
-          current_price = excluded.current_price,
-          parent_rank = excluded.parent_rank,
-          is_specific_rank = excluded.is_specific_rank`
-      );
       withTransaction(db, () => {
         db.prepare("DELETE FROM amazon_bsr_rank_history WHERE source_type = ? AND source_id = ? AND snapshot_date = ?").run(
           input.sourceType,
           input.sourceId,
           input.date
         );
-        for (const item of input.items) {
-          stmt.run(
-            item.snapshotDate,
-            item.sourceType,
-            item.sourceId,
-            item.sourceName,
-            item.marketplace,
-            item.asin,
-            item.title,
-            item.brand,
-            item.category,
-            item.rank,
-            item.rankUrl,
-            item.productUrl,
-            item.currentPrice,
-            item.parentRank,
+        insertRowsInBatches(db,
+          `INSERT INTO amazon_bsr_rank_history
+           (snapshot_date, source_type, source_id, source_name, marketplace, asin, title, brand, category,
+            rank_no, rank_url, product_url, current_price, parent_rank, is_specific_rank)`,
+          input.items,
+          (item) => [
+            item.snapshotDate, item.sourceType, item.sourceId, item.sourceName, item.marketplace,
+            item.asin, item.title, item.brand, item.category, item.rank, item.rankUrl,
+            item.productUrl, item.currentPrice, item.parentRank,
             item.isSpecificRank ? 1 : 0
-          );
-        }
+          ],
+          {
+            sql: `ON CONFLICT(snapshot_date, source_type, source_id, asin, category) DO UPDATE SET
+              source_name = excluded.source_name,
+              marketplace = excluded.marketplace,
+              title = excluded.title,
+              brand = excluded.brand,
+              rank_no = excluded.rank_no,
+              rank_url = excluded.rank_url,
+              product_url = excluded.product_url,
+              current_price = excluded.current_price,
+              parent_rank = excluded.parent_rank,
+              is_specific_rank = excluded.is_specific_rank`,
+            key: (item) => item.sourceId === null ? null :
+              JSON.stringify([item.snapshotDate, item.sourceType, item.sourceId, item.asin, item.category])
+          }
+        );
         upsertBsrSnapshotQualityForScope(db, input.sourceType, input.sourceId, input.date);
       });
     },
@@ -87,7 +77,7 @@ export function createBsrStore(db: DatabaseSync): BsrStoreMethods {
       const offset = clampOffset(filter.offset);
       const pagination = clamped > 0
         ? (offset > 0 ? `LIMIT ${clamped} OFFSET ${offset}` : `LIMIT ${clamped}`)
-        : (offset > 0 ? `LIMIT -1 OFFSET ${offset}` : "");
+        : (offset > 0 ? `LIMIT 9223372036854775807 OFFSET ${offset}` : "");
       return (
         db
           .prepare(
@@ -104,22 +94,15 @@ export function createBsrStore(db: DatabaseSync): BsrStoreMethods {
         date: filter.date,
         sourceType: filter.sourceType,
         sourceId: filter.sourceId,
-        category: filter.category
-      }).filter((item) => sourceBelongsToOrganization(db, item.sourceType, item.sourceId, filter.orgId));
+        category: filter.category,
+        orgId: filter.orgId,
+      });
       if (today.length === 0) {
         return [];
       }
 
       const todayGroups = groupBsrHistoryByScope(today);
-      const baselines = findBsrRankChangeBaselines(db, filter.date, Array.from(todayGroups.values(), ([scope]) => scope));
-      const previousDates = new Set<string>();
-      for (const { previousDate } of baselines.values()) {
-        if (previousDate !== null) {
-          previousDates.add(previousDate);
-        }
-      }
-      const allPreviousRows = batchListUsableBsrRankHistoryByDates(db, [...previousDates], filter);
-      const previousRowsByScope = groupBsrHistoryByScope(allPreviousRows);
+      const baselines = findBsrRankChangeBaselines(db, filter.date, Array.from(todayGroups.values(), ([scope]) => scope), filter.orgId);
 
       const includeUnchanged = filter.includeUnchanged !== false;
       const changes = Array.from(todayGroups.entries()).flatMap(([scopeKey, currentScopeItems]) => {
@@ -131,15 +114,15 @@ export function createBsrStore(db: DatabaseSync): BsrStoreMethods {
           return [];
         }
 
-        const previousScopeRows = previousDate
-          ? (previousRowsByScope.get(scopeKey) ?? []).filter((row) => row.snapshotDate === previousDate)
-          : [];
-
-        return buildBsrRankChanges(filter.date, previousDate, currentScopeItems, previousScopeRows, includeUnchanged);
+        return buildBsrRankChanges(filter.date, previousDate, currentScopeItems, baseline?.ranks ?? [], includeUnchanged);
       });
       changes.sort(compareBsrRankChanges);
       const offset = clampOffset(filter.offset);
-      return filter.limit ? changes.slice(offset, offset + clampLimit(filter.limit)) : changes;
+      const limit = clampLimit(filter.limit);
+      // `clampLimit` 契约：0 = 调用方没给上限。老的 `filter.limit ? slice : changes`
+      // 在 limit=0 时连同 `offset` 一起丢弃（`/api/bsr/changes?offset=N` 静默失效），
+      // 在 limit<0 时又变成空页 —— 两处都和 `clampLimit` 自己的口径相反。
+      return limit > 0 ? changes.slice(offset, offset + limit) : changes.slice(offset);
     },
 
     getBsrQualitySummary(days, orgId) {
@@ -182,7 +165,7 @@ export function createBsrStore(db: DatabaseSync): BsrStoreMethods {
       const offset = clampOffset(filter.offset);
       const pagination = clamped > 0
         ? (offset > 0 ? `LIMIT ${clamped} OFFSET ${offset}` : `LIMIT ${clamped}`)
-        : (offset > 0 ? `LIMIT -1 OFFSET ${offset}` : "");
+        : (offset > 0 ? `LIMIT 9223372036854775807 OFFSET ${offset}` : "");
       const orderBy = filter.qualityStatus
         ? "ORDER BY snapshot_date DESC, source_type, source_id, category"
         : `ORDER BY snapshot_date DESC,
@@ -224,7 +207,7 @@ export function createBsrStore(db: DatabaseSync): BsrStoreMethods {
       const offset = clampOffset(filter.offset);
       const pagination = clamped > 0
         ? (offset > 0 ? `LIMIT ${clamped} OFFSET ${offset}` : `LIMIT ${clamped}`)
-        : (offset > 0 ? `LIMIT -1 OFFSET ${offset}` : "");
+        : (offset > 0 ? `LIMIT 9223372036854775807 OFFSET ${offset}` : "");
       return (
         db
           .prepare(
@@ -240,31 +223,4 @@ export function createBsrStore(db: DatabaseSync): BsrStoreMethods {
       ).map(mapActionInsight);
     }
   };
-}
-
-// alias 直接插值进 SQL，仅允许已知的静态表别名，防止未来误传动态值。
-type BsrSourceAlias = "h" | "q" | "i";
-
-function sourceOwnershipClause(alias: BsrSourceAlias, orgId?: number) {
-  if (orgId === undefined) return undefined;
-  return {
-    clause: `(( ${alias}.source_type = 'keyword_detail' AND EXISTS (
-      SELECT 1 FROM amazon_keyword_monitor km WHERE km.id = ${alias}.source_id AND km.org_id = ?
-    )) OR ( ${alias}.source_type = 'category_bestseller' AND EXISTS (
-      SELECT 1 FROM amazon_bestseller_category_monitor cm WHERE cm.id = ${alias}.source_id AND cm.org_id = ?
-    )))`,
-    params: [orgId, orgId]
-  };
-}
-
-function sourceBelongsToOrganization(
-  db: DatabaseSync,
-  sourceType: "keyword_detail" | "category_bestseller",
-  sourceId: number | null,
-  orgId?: number
-): boolean {
-  if (orgId === undefined) return true;
-  if (sourceId === null) return false;
-  const table = sourceType === "keyword_detail" ? "amazon_keyword_monitor" : "amazon_bestseller_category_monitor";
-  return db.prepare(`SELECT 1 FROM ${table} WHERE id = ? AND org_id = ?`).get(sourceId, orgId) !== undefined;
 }

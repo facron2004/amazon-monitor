@@ -45,8 +45,8 @@ describe("category organization scope", () => {
     const dashboard = await firstApi.get("/api/dashboard/summary?date=2026-07-18").expect(200);
     expect(dashboard.body).toMatchObject({ categoryMonitorCount: 1, categorySnapshotCount: 1, categorySignalCount: 1 });
 
-    await firstApi.post(`/api/categories/${secondCategory.id}/collect`).send({ date: "2026-07-18" }).expect(404);
-    const firstJob = await firstApi.post(`/api/categories/${firstCategory.id}/collect`).send({ date: "2026-07-18" }).expect(202);
+    await firstApi.post(`/api/categories/${secondCategory.id}/collect`).send({ date: "2026-07-18", confirmHistoricalDate: true }).expect(404);
+    const firstJob = await firstApi.post(`/api/categories/${firstCategory.id}/collect`).send({ date: "2026-07-18", confirmHistoricalDate: true }).expect(202);
     expect(firstJob.body.orgId).toBe(firstOrg.id);
     expect((await firstApi.get("/api/collectors/jobs").expect(200)).body.map((item: { id: number }) => item.id)).toEqual([firstJob.body.id]);
   });

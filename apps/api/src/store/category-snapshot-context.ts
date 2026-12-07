@@ -1,4 +1,5 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
+import { offsetStoreDate } from "./sql-utils.js";
 
 export interface CategorySnapshotContext {
   competitorPoolStatus: "active" | "ignored" | "missing";
@@ -23,65 +24,62 @@ interface CategorySnapshotContextRow {
 }
 
 export function loadCategorySnapshotContexts(
-  db: DatabaseSync,
+  db: StoreDatabase,
   categoryId: number,
   date: string,
   orgId?: number
 ): Map<string, CategorySnapshotContext> {
+  // The previous shape materialised the whole category history three times over
+  // (listing_stats GROUP BY, previous_rank_rows and seven_day_rank_rows window
+  // functions) and joined the ~100 current products only afterwards, so a
+  // 100-product detail read scanned 12k+ snapshot rows per CTE. Driving from
+  // current_products and probing `idx_bestseller_category_asin_date` per ASIN
+  // keeps every subquery to a single index seek and returns identical values:
+  // * `previous_rank` is still "highest id on date-1";
+  // * `seven_day_reference_rank` is still "the latest snapshot at or before
+  //   date-7", so a product without data inside the 7-day window keeps falling
+  //   back to an older rank (no [date-7, date] lower bound!);
+  // * `first_listed_date`/`days_listed` still span the full history up to date.
   const rows = db.prepare(
     `WITH current_products AS (
-       SELECT asin, marketplace, rank_no AS current_rank
+       SELECT asin, marketplace, category_id, rank_no AS current_rank
        FROM amazon_bestseller_rank_snapshot
        WHERE category_id = ? AND snapshot_date = ?
      ),
-     listing_stats AS (
-       SELECT s.asin, s.marketplace,
-        MIN(s.snapshot_date) AS first_listed_date,
-        COUNT(DISTINCT s.snapshot_date) AS days_listed
-       FROM amazon_bestseller_rank_snapshot s
-       INNER JOIN current_products c ON c.asin = s.asin AND c.marketplace = s.marketplace
-       WHERE s.category_id = ? AND s.snapshot_date <= ?
-       GROUP BY s.asin, s.marketplace
-     ),
-     previous_rank_rows AS (
-       SELECT s.asin, s.marketplace, s.rank_no,
-        ROW_NUMBER() OVER (PARTITION BY s.asin, s.marketplace ORDER BY s.id DESC) AS row_no
-       FROM amazon_bestseller_rank_snapshot s
-       INNER JOIN current_products c ON c.asin = s.asin AND c.marketplace = s.marketplace
-       WHERE s.category_id = ? AND s.snapshot_date = date(?, '-1 day')
-     ),
-     seven_day_rank_rows AS (
-       SELECT s.asin, s.marketplace, s.rank_no,
-        ROW_NUMBER() OVER (PARTITION BY s.asin, s.marketplace ORDER BY s.snapshot_date DESC, s.id DESC) AS row_no
-       FROM amazon_bestseller_rank_snapshot s
-       INNER JOIN current_products c ON c.asin = s.asin AND c.marketplace = s.marketplace
-       WHERE s.category_id = ? AND s.snapshot_date <= date(?, '-7 day')
+     product_stats AS (
+       SELECT c.asin, c.marketplace, c.category_id, c.current_rank,
+        (SELECT MIN(s.snapshot_date) FROM amazon_bestseller_rank_snapshot s
+          WHERE s.category_id = c.category_id AND s.asin = c.asin AND s.marketplace = c.marketplace
+            AND s.snapshot_date <= ?) AS first_listed_date,
+        (SELECT COUNT(DISTINCT s.snapshot_date) FROM amazon_bestseller_rank_snapshot s
+          WHERE s.category_id = c.category_id AND s.asin = c.asin AND s.marketplace = c.marketplace
+            AND s.snapshot_date <= ?) AS days_listed
+       FROM current_products c
      )
-     SELECT c.asin, c.marketplace, c.current_rank,
+     SELECT p.asin, p.marketplace, p.current_rank,
       CASE WHEN cp.id IS NULL THEN 'missing' WHEN cp.status = 1 THEN 'active' ELSE 'ignored' END AS competitor_pool_status,
-      previous.rank_no AS previous_rank,
-      seven_day.rank_no AS seven_day_reference_rank,
-      stats.first_listed_date,
-      stats.days_listed,
-      CASE WHEN date(stats.first_listed_date) >= date(?, '-29 day') THEN 1 ELSE 0 END AS is_new_listing
-     FROM current_products c
-     INNER JOIN listing_stats stats ON stats.asin = c.asin AND stats.marketplace = c.marketplace
-     LEFT JOIN previous_rank_rows previous
-      ON previous.asin = c.asin AND previous.marketplace = c.marketplace AND previous.row_no = 1
-     LEFT JOIN seven_day_rank_rows seven_day
-      ON seven_day.asin = c.asin AND seven_day.marketplace = c.marketplace AND seven_day.row_no = 1
+      (SELECT s.rank_no FROM amazon_bestseller_rank_snapshot s
+        WHERE s.category_id = p.category_id AND s.asin = p.asin AND s.marketplace = p.marketplace
+          AND s.snapshot_date = ?
+        ORDER BY s.id DESC LIMIT 1) AS previous_rank,
+      (SELECT s.rank_no FROM amazon_bestseller_rank_snapshot s
+        WHERE s.category_id = p.category_id AND s.asin = p.asin AND s.marketplace = p.marketplace
+          AND s.snapshot_date <= ?
+        ORDER BY s.snapshot_date DESC, s.id DESC LIMIT 1) AS seven_day_reference_rank,
+      p.first_listed_date,
+      p.days_listed,
+      CASE WHEN p.first_listed_date >= ? THEN 1 ELSE 0 END AS is_new_listing
+     FROM product_stats p
      LEFT JOIN amazon_competitor_pool cp
-      ON cp.asin = c.asin AND cp.marketplace = c.marketplace AND (? IS NULL OR cp.org_id = ?)`
+      ON cp.asin = p.asin AND cp.marketplace = p.marketplace AND (CAST(? AS TEXT) IS NULL OR cp.org_id = ?)`
   ).all(
     categoryId,
     date,
-    categoryId,
-    date,
-    categoryId,
-    date,
-    categoryId,
     date,
     date,
+    offsetStoreDate(date, -1),
+    offsetStoreDate(date, -7),
+    offsetStoreDate(date, -29),
     orgId ?? null,
     orgId ?? null
   ) as unknown as CategorySnapshotContextRow[];

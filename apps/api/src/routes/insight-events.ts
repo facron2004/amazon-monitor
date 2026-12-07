@@ -419,7 +419,16 @@ function buildInsightEventTrend(
   days: number,
   filters: Omit<InsightEventListParams, "date" | "limit" | "offset">
 ): InsightEventTrendPoint[] {
-  return dateWindow(endDate, days).map((date) => {
+  const window = dateWindow(endDate, days);
+  // Derived filters and `reviewedOnDate` change *which* rows a day covers
+  // (reviewedOnDate matches by review timestamp, not event date), so they keep
+  // the row mapping path. Everything else is a plain WHERE clause the store can
+  // aggregate in SQL — same counters, without materialising ~2.5MB of events.
+  const { evidenceMovement, reviewCadence, actionStage, scoreDriver, reviewedOnDate, ...aggregatable } = filters;
+  if (!hasDerivedInsightFilters(filters) && !reviewedOnDate) {
+    return store.summarizeInsightEventTrend(window, aggregatable);
+  }
+  return window.map((date) => {
     const events = applyDerivedInsightEventFilters(
       store.listInsightEvents({ ...filters, date, limit: 0 }),
       filters,

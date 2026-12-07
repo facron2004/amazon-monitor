@@ -8,7 +8,13 @@ import { keywordApi } from "../api-keywords";
 import type { KeywordDetail } from "../api-types";
 import { toErrorMessage } from "../utils/error-message";
 import { runErrorHandledTask } from "../utils/run-error-handled-task";
-import { waitForCollectJobs } from "./collect-jobs";
+import {
+  collectionDateError,
+  confirmHistoricalCollection,
+  isCollectJobsWaitTimeoutError,
+  isHistoricalCollectionDate,
+  waitForCollectJobs
+} from "./collect-jobs";
 import { useKeywordStore } from "../stores/keyword";
 
 interface UseKeywordsOptions {
@@ -18,7 +24,7 @@ interface UseKeywordsOptions {
   setError(message: string): void;
   renderKeywordChart(snapshots: KeywordDetail["snapshots"]): Promise<void>;
   loadCurrentView(force?: boolean): Promise<void>;
-  collectAllCategories(): Promise<CollectJob[]>;
+  collectAllCategories(date: string, confirmHistoricalDate: boolean): Promise<CollectJob[]>;
   refreshCollectionStatus(): Promise<void>;
 }
 
@@ -43,36 +49,73 @@ export function useKeywords(options: UseKeywordsOptions) {
   }
 
   async function runCollection(keywordId?: number) {
+    if (options.collecting.value) return;
+
+    const targetDate = options.date.value;
+    const dateError = collectionDateError(targetDate);
+    if (dateError) {
+      options.setError(dateError);
+      return;
+    }
+
     options.collecting.value = true;
     const t0 = Date.now();
 
     try {
+      if (!(await confirmHistoricalCollection(targetDate))) return;
+      const confirmHistoricalDate = isHistoricalCollectionDate(targetDate);
+
       if (keywordId) {
-        const job = await keywordApi.collect({ keywordId, date: options.date.value, forceRefresh: true });
+        const job = await keywordApi.collect({
+          keywordId,
+          date: targetDate,
+          forceRefresh: true,
+          confirmHistoricalDate
+        });
         const queuedJob = Array.isArray(job) ? job[0] : job;
+        if (!queuedJob) {
+          throw new Error("关键词采集未创建任务，请前往采集中心查看队列。");
+        }
         await options.refreshCollectionStatus();
 
-        await waitForCollectJobs([queuedJob], {
-          getJobStatus: (jobId) => collectApi.collectJob(jobId),
-          onPoll: options.refreshCollectionStatus
-        });
+        try {
+          await waitForCollectJobs([queuedJob], {
+            getJobStatus: (jobId) => collectApi.collectJob(jobId),
+            onPoll: options.refreshCollectionStatus
+          });
+        } catch (error) {
+          if (isCollectJobsWaitTimeoutError(error)) {
+            const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
+            options.setAction(`已等待 ${elapsed}s，任务仍在后台执行；请前往采集中心查看进度。`);
+            return;
+          }
+          throw error;
+        }
 
         const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
         options.setAction(`单关键词采集已完成 (耗时 ${elapsed}s)`);
+        clearRequestCache();
+        clearViewCache();
+        await options.loadCurrentView(true);
       } else {
-        await Promise.all([
-          keywordApi.collect({ date: options.date.value, forceRefresh: true }),
-          options.collectAllCategories()
+        const [keywordResult, categoryJobs] = await Promise.all([
+          keywordApi.collect({
+            date: targetDate,
+            forceRefresh: true,
+            confirmHistoricalDate
+          }),
+          options.collectAllCategories(targetDate, confirmHistoricalDate)
         ]);
+        const keywordJobs = Array.isArray(keywordResult) ? keywordResult : [keywordResult];
         await options.refreshCollectionStatus();
 
-        const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
-        options.setAction(`全量采集已进入队列 (${elapsed}s)`);
+        const queuedCount = keywordJobs.length + categoryJobs.length;
+        options.setAction(
+          queuedCount > 0
+            ? `全量采集已入队 ${queuedCount} 个任务，将在后台执行；可在采集中心查看进度。`
+            : "当前没有启用的关键词或类目，未创建采集任务。"
+        );
       }
-
-      clearRequestCache();
-      clearViewCache();
-      await options.loadCurrentView(true);
     } catch (error) {
       const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
       options.setError(`${toErrorMessage(error)} (耗时 ${elapsed}s)`);

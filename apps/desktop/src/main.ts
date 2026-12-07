@@ -27,17 +27,17 @@ import { DesktopProcessSupervisor } from "./process-supervisor.js";
 import { SecureApiKeyStore } from "./secure-key-store.js";
 import { SecureModelConnectionStore } from "./secure-model-connection-store.js";
 import { findDesktopEnvFile } from "./runtime-env.js";
-import type {
-  AgentModelConnectionInput,
-  AgentModelConnectionState,
-  AgentOAuthStatus,
-} from "@amazon-monitor/shared";
+import { assertOAuthUrl, parseExportRequest, parseModelConnectionInput } from "./ipc-payloads.js";
+import { retryAgentConnectionSync } from "./agent-connection-retry.js";
+import type { AgentModelConnectionState, AgentOAuthStatus } from "@amazon-monitor/shared";
 
 let rendererOrigin = "http://127.0.0.1:43210";
 const moduleDirectory = dirname(fileURLToPath(import.meta.url));
 let mainWindow: BrowserWindow | null = null;
 let supervisor: DesktopProcessSupervisor | null = null;
 let quitting = false;
+/** Set on `before-quit`; long-lived retry loops check it so they do not keep the process alive. */
+let shuttingDown = false;
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) {
@@ -171,7 +171,7 @@ app.whenReady().then(async () => {
   );
   await connectionStore.migrateOpenAIKey(await legacyKeyStore.get());
   await syncAgentConnection(connectionStore);
-  void retryAgentConnectionSync(connectionStore);
+  void pushAgentConnectionWhenReady(connectionStore);
   registerIpc(connectionStore, paths.exports);
 
   session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
@@ -232,6 +232,7 @@ app.on("before-quit", (event) => {
   if (quitting) return;
   event.preventDefault();
   quitting = true;
+  shuttingDown = true;
   const shutdown = supervisor?.stopAll() ?? Promise.resolve();
   void shutdown.finally(() => app.quit());
 });
@@ -299,8 +300,9 @@ function registerIpc(
   ipcMain.handle("desktop:export", async (event, request: unknown) => {
     assertTrustedSender(event.senderFrame?.url);
     const validated = parseExportRequest(request);
+    if (!mainWindow) throw new Error("Application window is not available");
     mkdirSync(exportsPath, { recursive: true });
-    const result = await dialog.showSaveDialog(mainWindow!, {
+    const result = await dialog.showSaveDialog(mainWindow, {
       defaultPath: join(exportsPath, validated.suggestedName),
     });
     if (result.canceled || !result.filePath) return { cancelled: true };
@@ -325,30 +327,39 @@ async function syncAgentConnection(
   });
 }
 
-async function retryAgentConnectionSync(
+/**
+ * Push the saved connection into the agent child process, which starts a few
+ * seconds after the window. The loop stops on quit (`shuttingDown`) instead of
+ * keeping the main process alive for the whole 10 s budget.
+ */
+async function pushAgentConnectionWhenReady(
   connectionStore: SecureModelConnectionStore,
 ): Promise<void> {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    await wait(500);
-    if (supervisor?.getStatuses().agent !== "running") continue;
-    try {
-      const active = await connectionStore.getActive();
-      if (!active) return;
-      if (active.provider !== "chatgpt-oauth") {
-        await syncAgentConnection(connectionStore);
-        return;
+  const outcome = await retryAgentConnectionSync({
+    attempts: 20,
+    delayMs: 500,
+    shouldCancel: () => shuttingDown,
+    attempt: async (attemptIndex) => {
+      if (supervisor?.getStatuses().agent !== "running") return false;
+      try {
+        const active = await connectionStore.getActive();
+        if (!active) return true;
+        if (active.provider !== "chatgpt-oauth") {
+          await syncAgentConnection(connectionStore);
+          return true;
+        }
+        const status = await readOAuthStatus();
+        await syncAgentConnection(connectionStore, status);
+        return status.connected;
+      } catch (error) {
+        console.warn(`[Agent] Connection sync attempt ${attemptIndex + 1} failed:`, error);
+        return false;
       }
-      const status = await readOAuthStatus();
-      await syncAgentConnection(connectionStore, status);
-      if (status.connected) return;
-    } catch (error) {
-      console.warn(`[Agent] Connection sync attempt ${attempt + 1} failed:`, error);
-    }
+    },
+  });
+  if (outcome === "exhausted") {
+    console.warn("[Agent] Connection sync did not settle before the retry budget ran out.");
   }
-}
-
-function wait(durationMs: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, durationMs));
 }
 
 async function withOAuthStatus(
@@ -382,61 +393,4 @@ function assertTrustedSender(url: string | undefined): void {
   if (!url || !isTrustedRendererUrl(url, rendererOrigin)) {
     throw new Error("Untrusted IPC sender");
   }
-}
-
-function parseExportRequest(value: unknown): { content: string; suggestedName: string } {
-  if (
-    typeof value !== "object"
-    || value === null
-    || !("content" in value)
-    || !("suggestedName" in value)
-    || typeof value.content !== "string"
-    || typeof value.suggestedName !== "string"
-  ) {
-    throw new Error("Invalid export request");
-  }
-  const suggestedName = value.suggestedName.replace(/[<>:"/\\|?*]/g, "_").slice(0, 120);
-  if (!suggestedName) throw new Error("Invalid export filename");
-  return { content: value.content, suggestedName };
-}
-
-function parseModelConnectionInput(value: unknown): AgentModelConnectionInput {
-  if (!isRecord(value)) throw new Error("Invalid model connection");
-  const provider = value.provider;
-  const apiMode = value.apiMode;
-  if (
-    !["openai", "openai-compatible", "chatgpt-oauth"].includes(String(provider))
-    || !["responses", "chat-completions"].includes(String(apiMode))
-    || typeof value.name !== "string"
-    || typeof value.primaryModel !== "string"
-  ) {
-    throw new Error("Invalid model connection");
-  }
-  return {
-    id: typeof value.id === "string" ? value.id : undefined,
-    name: value.name,
-    provider: provider as AgentModelConnectionInput["provider"],
-    apiMode: apiMode as AgentModelConnectionInput["apiMode"],
-    baseUrl: typeof value.baseUrl === "string" ? value.baseUrl : null,
-    primaryModel: value.primaryModel,
-    fallbackModel: typeof value.fallbackModel === "string"
-      ? value.fallbackModel
-      : null,
-    reasoningEnabled: value.reasoningEnabled === true,
-    apiKey: typeof value.apiKey === "string" ? value.apiKey : null,
-  };
-}
-
-function assertOAuthUrl(value: string): void {
-  const url = new URL(value);
-  if (
-    url.protocol !== "https:"
-    || !["chatgpt.com", "auth.openai.com"].includes(url.hostname)
-  ) {
-    throw new Error("OAuth returned an untrusted authorization URL");
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

@@ -540,9 +540,11 @@ describe("category competitor intelligence", () => {
       .post("/api/auth/login")
       .send({ username: "admin", password: "admin123" })
       .expect(200);
+    const sessionCookie = login.headers["set-cookie"][0] as string;
 
     const created = await request(app)
       .post("/api/categories")
+      .set("Cookie", sessionCookie)
       .send({
         name: "Ice Makers",
         marketplace: "amazon.com",
@@ -554,7 +556,8 @@ describe("category competitor intelligence", () => {
 
     await request(app)
       .post(`/api/categories/${created.body.id}/collect`)
-      .send({ date: "2026-05-19" })
+      .set("Cookie", sessionCookie)
+      .send({ date: "2026-05-19", confirmHistoricalDate: true })
       .expect(202);
     await runCategoryCollectionForMonitor(
       store,
@@ -571,6 +574,7 @@ describe("category competitor intelligence", () => {
 
     const detail = await request(app)
       .get(`/api/categories/${created.body.id}/detail?date=2026-05-19`)
+      .set("Cookie", sessionCookie)
       .expect(200);
     expect(detail.body.brandMatrix[0]).toMatchObject({
       brand: "Acme",
@@ -593,11 +597,13 @@ describe("category competitor intelligence", () => {
 
     const firstDayDetail = await request(app)
       .get(`/api/categories/${created.body.id}/detail?date=2026-05-18`)
+      .set("Cookie", sessionCookie)
       .expect(200);
     expect(firstDayDetail.body.yesterdayKpiSnapshot).toBeNull();
 
     const signals = await request(app)
       .get("/api/category-signals?date=2026-05-19")
+      .set("Cookie", sessionCookie)
       .expect(200);
     expect(signals.body).toEqual(
       expect.arrayContaining([
@@ -612,6 +618,7 @@ describe("category competitor intelligence", () => {
       .get(
         `/api/product-price-history?date=2026-05-19&categoryId=${created.body.id}`,
       )
+      .set("Cookie", sessionCookie)
       .expect(200);
     expect(priceHistory.body[0]).toMatchObject({
       asin: "B0API00001",
@@ -628,6 +635,7 @@ describe("category competitor intelligence", () => {
       .get(
         `/api/bsr/quality?date=2026-05-19&sourceType=category_bestseller&sourceId=${created.body.id}`,
       )
+      .set("Cookie", sessionCookie)
       .expect(200);
     expect(bsrQuality.body[0]).toMatchObject({
       expectedCount: 1,
@@ -637,6 +645,7 @@ describe("category competitor intelligence", () => {
 
     const activityEvents = await request(app)
       .get(`/api/activity-events?date=2026-05-19&categoryId=${created.body.id}`)
+      .set("Cookie", sessionCookie)
       .expect(200);
     expect(activityEvents.body[0]).toMatchObject({
       asin: "B0API00001",
@@ -647,6 +656,7 @@ describe("category competitor intelligence", () => {
       .get(
         `/api/action-insights?date=2026-05-19&sourceType=category_bestseller&sourceId=${created.body.id}`,
       )
+      .set("Cookie", sessionCookie)
       .expect(200);
     expect(actionInsights.body[0]).toMatchObject({
       asin: "B0API00001",
@@ -657,6 +667,7 @@ describe("category competitor intelligence", () => {
 
     const competitors = await request(app)
       .get("/api/competitors?sourceType=category")
+      .set("Cookie", sessionCookie)
       .expect(200);
     expect(competitors.body[0]).toMatchObject({
       asin: "B0API00001",
@@ -1808,7 +1819,7 @@ describe("category competitor intelligence", () => {
     });
   });
 
-  it("deduplicates brand-level action insights when ASIN is empty", () => {
+  it("keeps the last duplicate brand insight and rolls back failed replacements", () => {
     const db = new DatabaseSync(":memory:");
     initSchema(db);
     const store = createStore(db);
@@ -1849,24 +1860,30 @@ describe("category competitor intelligence", () => {
       suggestedResponse: "Track the brand matrix.",
     };
 
-    store.replaceCompetitorActionInsights({
+    const scope = {
       sourceType: "category_bestseller",
       sourceId: category.id,
       date: "2026-05-24",
-      items: [insight, { ...insight, evidence: "Updated Acme evidence." }],
-    });
+    } as const;
+    const fillers = Array.from({ length: 20 }, (_, index) => ({ ...insight, brand: `Brand ${index}` }));
+    const updated = { ...insight, marketplace: "amazon.co.uk", evidence: "Updated Acme evidence." };
+    store.replaceCompetitorActionInsights({ ...scope, items: [insight, ...fillers, updated] });
 
-    const insights = store.listCompetitorActionInsights({
-      date: "2026-05-24",
-      sourceType: "category_bestseller",
-      sourceId: category.id,
-    });
-    expect(insights).toHaveLength(1);
-    expect(insights[0]).toMatchObject({
+    const insights = store.listCompetitorActionInsights(scope);
+    expect(insights).toHaveLength(21);
+    expect(insights.find((item) => item.brand === "Acme")).toMatchObject({
       brand: "Acme",
       insightType: "brand_push",
+      marketplace: "amazon.co.uk",
       evidence: "Updated Acme evidence.",
     });
+
+    db.exec(`CREATE TRIGGER reject_action_insight BEFORE INSERT ON amazon_competitor_action_insight
+      WHEN NEW.brand = 'Reject' BEGIN SELECT RAISE(ABORT, 'rejected action insight'); END`);
+    expect(() => store.replaceCompetitorActionInsights({
+      ...scope, items: [...fillers, { ...insight, brand: "Reject" }],
+    })).toThrow("rejected action insight");
+    expect(store.listCompetitorActionInsights(scope)).toEqual(insights);
   });
 
   it("does not write category action insights without an ok BSR quality row", () => {

@@ -1,4 +1,4 @@
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 import {
   buildCategoryDailyKpiSnapshot,
   buildCategorySnapshotDiff,
@@ -56,7 +56,9 @@ import { createSopStore } from "./store/sop-store.js";
 import { createTaskStore } from "./store/task-store.js";
 import { createWorkerStore } from "./store/worker-store.js";
 import { nowIso, withTransaction } from "./store/sql-utils.js";
+import { toStoreDatabase } from "./store/sqlite-store-database.js";
 import type { Store } from "./store/types.js";
+import type { StoreDatabase } from "./store/store-database.js";
 
 export type { ClaimedCollectJob, KeywordInput, Store } from "./store/types.js";
 export { buildBsrRankChanges } from "./store/bsr-rank-changes.js";
@@ -71,10 +73,10 @@ export {
   sqliteBusyTimeoutMs,
 } from "./store/db.js";
 
-export interface AppStoreHandle {
+export interface AppStoreHandle<Database extends StoreDatabase = StoreDatabase> {
   store: Store;
   /** Raw database handle, for modules that work directly on the schema. */
-  db: DatabaseSync;
+  db: Database;
   checkpoint(): void;
   close(): void;
 }
@@ -83,7 +85,7 @@ export function openAppStore(dbPath = "data/amazon-monitor.sqlite"): Store {
   return openAppStoreHandle(dbPath).store;
 }
 
-export function openAppStoreHandle(dbPath = "data/amazon-monitor.sqlite"): AppStoreHandle {
+export function openAppStoreHandle(dbPath = "data/amazon-monitor.sqlite"): AppStoreHandle<DatabaseSync> {
   const db = openDatabase(dbPath);
   // Keep the planner statistics fresh as the append-only tables grow; this is a
   // no-op on a fresh database and cheap relative to a full ANALYZE.
@@ -100,7 +102,11 @@ export function openAppStoreHandle(dbPath = "data/amazon-monitor.sqlite"): AppSt
   };
 }
 
-export function createStore(db: DatabaseSync): Store {
+export function createStore(rawDb: StoreDatabase): Store {
+  // SQLite 的 `lastInsertRowid` 在被 `ON CONFLICT DO NOTHING` 吞掉的插入上会返回
+  // 上一条语句的陈旧 rowid；PG shim 返回 0。这里统一成「没写行就是 0」，
+  // 避免读路径拿到指向另一行的 id（见 store/sqlite-store-database.ts）。
+  const db = toStoreDatabase(rawDb);
   const categorySnapshotStore = createCategorySnapshotStore(db);
 
   return {

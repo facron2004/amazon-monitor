@@ -5,7 +5,7 @@ import type {
   AdsWorkflowResponse,
   UpsertAdDailyMetricInput
 } from "@amazon-monitor/shared";
-import { request, setOptional } from "./api-base";
+import { clearRequestCache, request, setOptional } from "./api-base";
 
 export type AdsMetricPayload = Omit<UpsertAdDailyMetricInput, "orgId">;
 
@@ -23,12 +23,19 @@ export const adsApi = {
     request<AdsWorkflowResponse>(`/ads/summary?${buildQuery(query).toString()}`),
   fetchMetrics: (query: Omit<AdsQuery, "level"> = {}) =>
     request<AdDailyMetric[]>(`/ads/metrics?${buildQuery(query).toString()}`),
-  upsertMetric: (payload: AdsMetricPayload) =>
-    request<AdDailyMetric>("/ads/metrics", {
-      method: "POST",
-      body: JSON.stringify(payload)
-    })
+  upsertMetric: (payload: AdsMetricPayload) => writeMetric<AdDailyMetric>("/ads/metrics", payload)
 };
+
+/**
+ * A saved ad metric changes the workflow summary the store refetches right
+ * after saving — drop the cached GET responses so the new spend/orders show up
+ * instead of the pre-save snapshot held by the 8 s response cache.
+ */
+async function writeMetric<T>(path: string, body: unknown): Promise<T> {
+  const result = await request<T>(path, { method: "POST", body: JSON.stringify(body) });
+  clearRequestCache("/ads");
+  return result;
+}
 
 function buildQuery(query: AdsQuery | Omit<AdsMetricListFilter, "orgId">): URLSearchParams {
   const params = new URLSearchParams();

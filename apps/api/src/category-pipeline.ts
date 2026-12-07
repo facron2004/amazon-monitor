@@ -299,18 +299,22 @@ export async function runCategoryCollectionForMonitor(
       store.upsertProductMasterFromCategorySnapshots(snapshots);
       store.upsertCompetitorsFromCategorySnapshots(snapshots, activityEvents, category.orgId);
       // Review validation of previous snapshots can depend on the newly stored review counts.
-      const previousSnapshots = store.getPreviousCategorySnapshots(category.id, date, category.orgId);
+      const { snapshots: collectionSnapshots, previousSnapshots } = store.getCategoryCollectionSnapshots(category.id, date, category.orgId);
       store.replaceProductPriceHistoryForDate(category.id, date, snapshots, previousSnapshots);
       store.replaceBrandMatrix(category.id, date, brandMatrix);
       store.replaceCategorySignals(category.id, date, signals);
       store.replaceCategoryActivityEvents(category.id, date, activityEvents);
       store.saveCategoryReport(date, category.id, reportWithCompetitorVoc);
+      const scope = { categoryId: category.id, orgId: category.orgId };
+      const collectionEvidence = {
+        snapshots: collectionSnapshots,
+        brands: store.listBrandMatrix({ ...scope, date })
+      };
       generateInsightEvents(store, date, {
-        categoryId: category.id,
-        orgId: category.orgId,
-        collectionEvidence: { rankChanges, previousSnapshots }
+        ...scope,
+        collectionEvidence: { ...collectionEvidence, rankChanges, previousSnapshots }
       });
-      evaluateDueInsightEventReviews(store, date, { categoryId: category.id, orgId: category.orgId });
+      evaluateDueInsightEventReviews(store, date, { ...scope, collectionEvidence });
     }, () => ensureCollectionActive(options));
 
     ensureCollectionActive(options);

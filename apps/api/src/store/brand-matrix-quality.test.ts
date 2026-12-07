@@ -47,6 +47,12 @@ describe("brand matrix price/quality persistence", () => {
     const rows = store.listBrandMatrix({ orgId: 1, categoryId: category.id, date: "2026-12-03" });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ avgPrice: 110.5, avgRating: 4.55, avgReviewCount: 750 });
+
+    const replacements = Array.from({ length: 21 }, (_, index) => ({ ...rows[0], brand: `Brand ${index}` }));
+    expect(() => store.replaceBrandMatrix(category.id, "2026-12-03", [
+      ...replacements, replacements[0]
+    ])).toThrow(/unique/i);
+    expect(store.listBrandMatrix({ orgId: 1, categoryId: category.id, date: "2026-12-03" })).toEqual(rows);
     db.close();
   });
 

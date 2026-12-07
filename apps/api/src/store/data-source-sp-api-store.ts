@@ -1,6 +1,6 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type { SpApiConnectionConfig, SpApiRegion } from "@amazon-monitor/shared";
-import { nowIso, withTransaction } from "./sql-utils.js";
+import { jsonArraySql, nowIso, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
 interface SpApiConnectionRow {
@@ -38,10 +38,10 @@ export interface ReplaceSpApiConnectionInput {
 
 type SpApiConnectionStoreMethods = Pick<
   Store,
-  "getSpApiConnection" | "getSpApiConnectionCredentials" | "markSpApiConnectionTested" | "replaceSpApiConnection"
+  "getSpApiConnection" | "getSpApiSchedulingConnections" | "getSpApiConnectionCredentials" | "markSpApiConnectionTested" | "replaceSpApiConnection"
 >;
 
-export function createDataSourceSpApiStore(db: DatabaseSync): SpApiConnectionStoreMethods {
+export function createDataSourceSpApiStore(db: StoreDatabase): SpApiConnectionStoreMethods {
   return {
     getSpApiConnection(dataSourceId, orgId) {
       const row = db.prepare(
@@ -50,6 +50,30 @@ export function createDataSourceSpApiStore(db: DatabaseSync): SpApiConnectionSto
          WHERE data_source_id = ? AND org_id = ?`
       ).get(dataSourceId, orgId) as unknown as SpApiConnectionRow | undefined;
       return row ? mapConnection(db, row) : null;
+    },
+
+    getSpApiSchedulingConnections(sourceIds) {
+      const connections: ReturnType<Store["getSpApiSchedulingConnections"]> = new Map();
+      if (sourceIds.length === 0) return connections;
+      const rows = db.prepare(`SELECT c.data_source_id, c.org_id, c.credential_version, s.marketplace
+        FROM ${jsonArraySql(db, "?")} requested
+        CROSS JOIN sp_api_connections c
+        LEFT JOIN sp_api_connection_stores link ON link.data_source_id = c.data_source_id
+        LEFT JOIN commerce_stores s ON s.id = link.commerce_store_id AND s.org_id = c.org_id
+        WHERE c.data_source_id = CAST(requested.value AS BIGINT)
+        ORDER BY link.commerce_store_id ASC`
+      ).all(JSON.stringify([...new Set(sourceIds)])) as Array<{
+        data_source_id: number; org_id: number; credential_version: number; marketplace: string | null;
+      }>;
+      for (const row of rows) {
+        let connection = connections.get(row.data_source_id);
+        if (!connection) {
+          connection = { orgId: row.org_id, credentialVersion: row.credential_version, marketplaces: [] };
+          connections.set(row.data_source_id, connection);
+        }
+        if (row.marketplace !== null) connection.marketplaces.push(row.marketplace);
+      }
+      return connections;
     },
 
     getSpApiConnectionCredentials(dataSourceId, orgId) {
@@ -153,7 +177,7 @@ export function createDataSourceSpApiStore(db: DatabaseSync): SpApiConnectionSto
 }
 
 function getLinkedStores(
-  db: DatabaseSync,
+  db: StoreDatabase,
   storeIds: number[],
   orgId: number
 ): Array<{ id: number }> {
@@ -164,7 +188,7 @@ function getLinkedStores(
   ).all(orgId, ...storeIds) as unknown as Array<{ id: number }>;
 }
 
-function mapConnection(db: DatabaseSync, row: SpApiConnectionRow): SpApiConnectionConfig {
+function mapConnection(db: StoreDatabase, row: SpApiConnectionRow): SpApiConnectionConfig {
   const linkedStoreIds = db.prepare(
     "SELECT commerce_store_id FROM sp_api_connection_stores WHERE data_source_id = ? ORDER BY commerce_store_id ASC"
   ).all(row.data_source_id) as unknown as Array<{ commerce_store_id: number }>;

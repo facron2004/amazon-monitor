@@ -1,4 +1,4 @@
-import type { Express, Request, RequestHandler } from "express";
+import type { Express, RequestHandler } from "express";
 import {
   buildBrandMatrixSnapshots,
   classifyBrandQuadrants,
@@ -7,18 +7,19 @@ import {
   isoDateOffset,
   summarizeBrandQuadrants
 } from "@amazon-monitor/shared";
-import type { SessionContext } from "@amazon-monitor/shared";
 import type { AmazonBestSellerCollector } from "../category-pipeline.js";
 import { ts } from "../log.js";
 import { isoDate } from "../pipeline.js";
 import { opportunityMinProducts, opportunityRatingFloor } from "../amazon/config.js";
 import type { Store } from "../store.js";
 import { asyncHandler, getDate, optionalBoolean, optionalNumber, optionalString } from "./http-utils.js";
+import { requireSessionOrganizationId } from "./session-scope.js";
 import {
   categoryDiffQuerySchema,
   categoryInputSchema,
   categoryPatchSchema,
   categorySignalQuerySchema,
+  resolveCollectionDate,
   validateBody,
   validateIdParam,
   validateQuery
@@ -28,11 +29,11 @@ export function registerCategoryRoutes(app: Express, store: Store, options: { ca
   const collectGuard: RequestHandler[] = options.collectLimiter ? [options.collectLimiter] : [];
 
   app.get("/api/categories", (request, response) => {
-    response.json(store.listCategoryMonitors({ orgId: sessionOrganizationId(request) }));
+    response.json(store.listCategoryMonitors({ orgId: requireSessionOrganizationId(request) }));
   });
 
   app.post("/api/categories", asyncHandler(async (request, response) => {
-    const organizationId = sessionOrganizationId(request);
+    const organizationId = requireSessionOrganizationId(request);
     const data = validateBody(categoryInputSchema, request.body);
     response.status(201).json(
       store.createCategoryMonitor({
@@ -48,17 +49,20 @@ export function registerCategoryRoutes(app: Express, store: Store, options: { ca
   }));
 
   app.post("/api/categories/collect/run", ...collectGuard, asyncHandler(async (request, response) => {
-    const organizationId = sessionOrganizationId(request);
-    const date = optionalString(request.body?.date) ?? isoDate();
+    const organizationId = requireSessionOrganizationId(request);
+    const date = resolveCollectionDate(
+      optionalString(request.body?.date),
+      optionalBoolean(request.body?.confirmHistoricalDate) ?? false
+    );
     const forceRefresh = optionalBoolean(request.body?.forceRefresh) ?? false;
     const categories = store.listCategoryMonitors({ orgId: organizationId, status: "enabled" });
-    const jobs = categories.map((c) => store.pushJob("category", c.id, date, organizationId, { forceRefresh }));
+    const jobs = store.pushJobs("category", categories, date, { forceRefresh });
     console.log(`[${ts()}] [API] Category collect all requested: ${jobs.length} category jobs queued, date=${date}`);
     response.status(202).json(jobs);
   }));
 
   app.patch("/api/categories/:id", asyncHandler(async (request, response) => {
-    const organizationId = sessionOrganizationId(request);
+    const organizationId = requireSessionOrganizationId(request);
     const id = validateIdParam(request.params.id);
     if (!store.getCategoryMonitor(id, organizationId)) {
       response.status(404).json({ message: "Category not found" });
@@ -78,7 +82,7 @@ export function registerCategoryRoutes(app: Express, store: Store, options: { ca
   }));
 
   app.delete("/api/categories/:id", asyncHandler(async (request, response) => {
-    const organizationId = sessionOrganizationId(request);
+    const organizationId = requireSessionOrganizationId(request);
     const id = validateIdParam(request.params.id);
     if (!store.getCategoryMonitor(id, organizationId)) {
       response.status(404).json({ message: "Category not found" });
@@ -89,13 +93,16 @@ export function registerCategoryRoutes(app: Express, store: Store, options: { ca
   }));
 
   app.post("/api/categories/:id/collect", ...collectGuard, asyncHandler(async (request, response) => {
-    const organizationId = sessionOrganizationId(request);
+    const organizationId = requireSessionOrganizationId(request);
     const id = validateIdParam(request.params.id);
     if (!store.getCategoryMonitor(id, organizationId)) {
       response.status(404).json({ message: "Category not found" });
       return;
     }
-    const date = optionalString(request.body?.date) ?? isoDate();
+    const date = resolveCollectionDate(
+      optionalString(request.body?.date),
+      optionalBoolean(request.body?.confirmHistoricalDate) ?? false
+    );
     const forceRefresh = optionalBoolean(request.body?.forceRefresh) ?? false;
     const job = store.pushJob("category", id, date, organizationId, { forceRefresh });
     console.log(`[${ts()}] [API] Category collect requested: category_id=${id}, date=${date}, job_id=${job.id}`);
@@ -103,7 +110,7 @@ export function registerCategoryRoutes(app: Express, store: Store, options: { ca
   }));
 
   app.get("/api/categories/:id/detail", asyncHandler(async (request, response) => {
-    const organizationId = sessionOrganizationId(request);
+    const organizationId = requireSessionOrganizationId(request);
     const id = validateIdParam(request.params.id);
     const detail = store.getCategoryDetail(id, getDate(request), organizationId);
     if (!detail.category) {
@@ -119,7 +126,7 @@ export function registerCategoryRoutes(app: Express, store: Store, options: { ca
   }));
 
   app.get("/api/categories/:id/brand-quadrant", asyncHandler(async (request, response) => {
-    const organizationId = sessionOrganizationId(request);
+    const organizationId = requireSessionOrganizationId(request);
     const id = validateIdParam(request.params.id);
     const date = getDate(request);
     const detail = store.getCategoryDetail(id, date, organizationId);
@@ -182,7 +189,7 @@ export function registerCategoryRoutes(app: Express, store: Store, options: { ca
   }));
 
   app.get("/api/categories/:id/diff", asyncHandler(async (request, response) => {
-    const organizationId = sessionOrganizationId(request);
+    const organizationId = requireSessionOrganizationId(request);
     const id = validateIdParam(request.params.id);
     if (!store.getCategoryMonitor(id, organizationId)) {
       response.status(404).json({ message: "Category not found" });
@@ -197,7 +204,7 @@ export function registerCategoryRoutes(app: Express, store: Store, options: { ca
   }));
 
   app.get("/api/category-signals", (request, response) => {
-    const organizationId = sessionOrganizationId(request);
+    const organizationId = requireSessionOrganizationId(request);
     const query = validateQuery(categorySignalQuerySchema, request.query);
     response.json(
       store.listCategorySignals({
@@ -209,9 +216,4 @@ export function registerCategoryRoutes(app: Express, store: Store, options: { ca
       })
     );
   });
-}
-
-function sessionOrganizationId(request: Request): number {
-  const context = (request as Request & { sessionContext?: SessionContext }).sessionContext;
-  return context?.organization.id ?? 1;
 }

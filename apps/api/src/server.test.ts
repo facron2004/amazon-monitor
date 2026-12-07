@@ -9,6 +9,7 @@ import type { AmazonSearchCollector, CollectedSearchPage } from "./amazon-collec
 import { createApiApp } from "./server.js";
 import { createStore, initSchema } from "./store.js";
 import { runCollectionForKeyword } from "./pipeline.js";
+import { buildWorkbookBuffer } from "./reports/excel-workbook.js";
 import { DAILY_REPORT_SHEET_NAMES, getWorkbookSheetNames } from "./test-support/xlsx.js";
 
 class ControlledAmazonSearchCollector implements AmazonSearchCollector {
@@ -140,9 +141,10 @@ describe("api routes", () => {
     const app = createApiApp(store, { collector: new ControlledAmazonSearchCollector() });
 
     const login = await request(app).post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+    const sessionCookie = login.headers["set-cookie"][0] as string;
     const emptySummary = await request(app)
       .get("/api/dashboard/summary?date=2026-05-17")
-      .set("Cookie", login.headers["set-cookie"][0] as string)
+      .set("Cookie", sessionCookie)
       .expect(200);
     expect(emptySummary.body.activeKeywordCount).toBe(0);
 
@@ -152,42 +154,44 @@ describe("api routes", () => {
       .send({ keyword: "cordless leaf blower", marketplace: "amazon.com", crawlPages: 1 })
       .expect(201);
 
-    const collect = await request(app).post("/api/collect/run").set("Cookie", login.headers["set-cookie"][0] as string).send({ keywordId: created.body.id, date: "2026-05-17" }).expect(202);
+    const collect = await request(app).post("/api/collect/run").set("Cookie", login.headers["set-cookie"][0] as string).send({ keywordId: created.body.id, date: "2026-05-17", confirmHistoricalDate: true }).expect(202);
     expect(collect.body.status).toBe("pending");
     await runCollectionForKeyword(store, created.body.id, "2026-05-17", { collector: new ControlledAmazonSearchCollector() });
 
-    const folders = await request(app).get("/api/competitor-folders").expect(200);
+    const folders = await request(app).get("/api/competitor-folders").set("Cookie", sessionCookie).expect(200);
     expect(folders.body[0]).toMatchObject({ keywordId: created.body.id, competitorCount: 1 });
 
-    const filtered = await request(app).get(`/api/competitors?keywordId=${created.body.id}`).expect(200);
+    const filtered = await request(app).get(`/api/competitors?keywordId=${created.body.id}`).set("Cookie", sessionCookie).expect(200);
     expect(filtered.body).toHaveLength(1);
     expect(filtered.body[0]).toMatchObject({ asin: "B0ACME600F", latestBsrRank: 18 });
 
-    const bsrHistory = await request(app).get(`/api/bsr/history?date=2026-05-17&sourceType=keyword_detail&sourceId=${created.body.id}`).expect(200);
+    const bsrHistory = await request(app).get(`/api/bsr/history?date=2026-05-17&sourceType=keyword_detail&sourceId=${created.body.id}`).set("Cookie", sessionCookie).expect(200);
     expect(bsrHistory.body[0]).toMatchObject({ asin: "B0ACME600F", category: "Leaf Blowers", rank: 18, isSpecificRank: true });
 
-    const bsrChanges = await request(app).get(`/api/bsr/changes?date=2026-05-17&sourceType=keyword_detail&sourceId=${created.body.id}`).expect(200);
+    const bsrChanges = await request(app).get(`/api/bsr/changes?date=2026-05-17&sourceType=keyword_detail&sourceId=${created.body.id}`).set("Cookie", sessionCookie).expect(200);
     expect(bsrChanges.body[0]).toMatchObject({ asin: "B0ACME600F", changeType: "new_entry", currentRank: 18, previousRank: null });
 
-    const actionInsights = await request(app).get(`/api/action-insights?date=2026-05-17&sourceType=keyword_detail&sourceId=${created.body.id}`).expect(200);
+    const actionInsights = await request(app).get(`/api/action-insights?date=2026-05-17&sourceType=keyword_detail&sourceId=${created.body.id}`).set("Cookie", sessionCookie).expect(200);
     expect(actionInsights.body).toEqual([]);
 
-    await request(app).post("/api/collect/run").set("Cookie", login.headers["set-cookie"][0] as string).send({ keywordId: created.body.id, date: "2026-05-18" }).expect(202);
+    await request(app).post("/api/collect/run").set("Cookie", login.headers["set-cookie"][0] as string).send({ keywordId: created.body.id, date: "2026-05-18", confirmHistoricalDate: true }).expect(202);
     await runCollectionForKeyword(store, created.body.id, "2026-05-18", { collector: new ControlledAmazonSearchCollector() });
 
     const unchangedHidden = await request(app)
       .get(`/api/bsr/changes?date=2026-05-18&sourceType=keyword_detail&sourceId=${created.body.id}`)
+      .set("Cookie", sessionCookie)
       .expect(200);
     expect(unchangedHidden.body).toHaveLength(0);
     const unchangedVisible = await request(app)
       .get(`/api/bsr/changes?date=2026-05-18&sourceType=keyword_detail&sourceId=${created.body.id}&includeUnchanged=true`)
+      .set("Cookie", sessionCookie)
       .expect(200);
     expect(unchangedVisible.body[0]).toMatchObject({ asin: "B0ACME600F", changeType: "unchanged", currentRank: 18, previousRank: 18 });
 
-    const link = await request(app).get("/api/competitors/B0ACME600F/link").expect(200);
+    const link = await request(app).get("/api/competitors/B0ACME600F/link").set("Cookie", sessionCookie).expect(200);
     expect(link.body.url).toContain("/dp/B0ACME600F");
 
-    await request(app).get("/api/competitors/B0ACME600F/open").expect(302).expect("Location", /\/dp\/B0ACME600F/);
+    await request(app).get("/api/competitors/B0ACME600F/open").set("Cookie", sessionCookie).expect(302).expect("Location", /\/dp\/B0ACME600F/);
 
     const report = await request(app)
       .get("/api/reports/daily?date=2026-05-17")
@@ -553,7 +557,7 @@ describe("queue routing", () => {
 
     const postRes = await api
       .post("/api/collect/run")
-      .send({ keywordId: created.body.id, date: "2026-06-11" })
+      .send({ keywordId: created.body.id, date: "2026-06-11", confirmHistoricalDate: true })
       .expect(202);
 
     expect(postRes.body).toMatchObject({
@@ -563,21 +567,74 @@ describe("queue routing", () => {
       status: "pending"
     });
 
-    const listRes = await request(app)
+    const listRes = await api
       .get("/api/collect/jobs")
       .expect(200);
 
     expect(listRes.body).toHaveLength(1);
     expect(listRes.body[0].id).toBe(postRes.body.id);
 
-    const getRes = await request(app)
+    const getRes = await api
       .get(`/api/collect/jobs/${postRes.body.id}`)
       .expect(200);
 
     expect(getRes.body).toMatchObject(postRes.body);
 
-    await request(app)
+    await api
       .get("/api/collect/jobs/99999")
       .expect(404);
+  });
+});
+
+describe("file import request limits", () => {
+  it("accepts a valid workbook over 1 MiB only on the import path", async () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      initSchema(db);
+      const store = createStore(db);
+      const source = store.createDataSource({
+        orgId: 1,
+        name: "Large workbook import",
+        sourceType: "csv_import",
+        marketplace: "US"
+      });
+      const workbook = buildWorkbookBuffer([
+        {
+          name: "Import",
+          rows: [
+            ["sku", "asin", "title", "date"],
+            ["LARGE-SKU-1", "B0LARGE001", "Valid large workbook product", "2026-07-21"]
+          ]
+        },
+        {
+          name: "Padding",
+          rows: Array.from({ length: 100 }, () => ["x".repeat(20_000)])
+        }
+      ]);
+      expect(workbook.byteLength).toBeGreaterThan(1024 * 1024);
+      expect(workbook.byteLength).toBeLessThanOrEqual(5 * 1024 * 1024);
+      const app = createApiApp(store);
+      const api = request.agent(app);
+      await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+      const imported = await api
+        .post(`/api/data-sources/${source.id}/import/products`)
+        .send({
+          format: "xlsx",
+          contentBase64: workbook.toString("base64"),
+          fileName: "large-valid-workbook.xlsx"
+        })
+        .expect(200);
+      expect(imported.body).toMatchObject({ totalRows: 1, importedRows: 1, failedRows: 0 });
+      expect(store.getProductBySku(1, "US", "LARGE-SKU-1")).toMatchObject({ title: "Valid large workbook product" });
+
+      // The raised limit is path-scoped: unrelated JSON endpoints keep 1 MiB.
+      await api
+        .post("/api/data-sources")
+        .send({ name: "x".repeat(1024 * 1024 + 100), sourceType: "csv_import" })
+        .expect(413);
+    } finally {
+      db.close();
+    }
   });
 });

@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase } from "./store-database.js";
 import type { CategoryMonitor, CategoryMonitorInput, KeywordMonitor, KeywordMonitorInput } from "@amazon-monitor/shared";
 import { mapCategoryMonitor, mapKeyword, type CategoryMonitorRow, type KeywordRow } from "./monitor-mappers.js";
 import { nowIso, withTransaction } from "./sql-utils.js";
@@ -21,7 +21,7 @@ type MonitorStoreMethods = Pick<
   | "listCategoryMonitors"
 >;
 
-export function createMonitorStore(db: DatabaseSync): MonitorStoreMethods {
+export function createMonitorStore(db: StoreDatabase): MonitorStoreMethods {
   return {
     createKeyword(input) {
       const now = nowIso();
@@ -221,14 +221,14 @@ export function createMonitorStore(db: DatabaseSync): MonitorStoreMethods {
   };
 }
 
-function getKeyword(db: DatabaseSync, id: number, orgId?: number): KeywordMonitor | null {
+function getKeyword(db: StoreDatabase, id: number, orgId?: number): KeywordMonitor | null {
   const row = orgId === undefined
     ? db.prepare("SELECT * FROM amazon_keyword_monitor WHERE id = ?").get(id)
     : db.prepare("SELECT * FROM amazon_keyword_monitor WHERE id = ? AND org_id = ?").get(id, orgId);
   return row ? mapKeyword(row as unknown as KeywordRow) : null;
 }
 
-function getCategoryMonitor(db: DatabaseSync, id: number, orgId?: number): CategoryMonitor | null {
+function getCategoryMonitor(db: StoreDatabase, id: number, orgId?: number): CategoryMonitor | null {
   const row = orgId === undefined
     ? db.prepare("SELECT * FROM amazon_bestseller_category_monitor WHERE id = ?").get(id)
     : db.prepare("SELECT * FROM amazon_bestseller_category_monitor WHERE id = ? AND org_id = ?").get(id, orgId);

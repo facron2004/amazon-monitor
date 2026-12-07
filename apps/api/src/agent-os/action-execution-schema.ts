@@ -1,5 +1,5 @@
-import type { DatabaseSync } from "node:sqlite";
-import { withTransaction } from "../store/sql-utils.js";
+import type { StoreDatabase } from "../store/store-database.js";
+import { usesPostgresSchema, withTransaction } from "../store/sql-utils.js";
 
 export const actionExecutionSchemaSql = `
 CREATE TABLE IF NOT EXISTS agent_os_action_executions (
@@ -21,6 +21,8 @@ CREATE INDEX IF NOT EXISTS idx_agent_os_action_exec_org_status
   ON agent_os_action_executions(organization_id, status, started_at DESC, id DESC);
 `;
 
-export function initializeActionExecutionSchema(db: DatabaseSync): void {
+export function initializeActionExecutionSchema(db: StoreDatabase): void {
+  // SQLite-only DDL (`INTEGER PRIMARY KEY AUTOINCREMENT`).
+  if (usesPostgresSchema(db)) return;
   withTransaction(db, () => db.exec(actionExecutionSchemaSql));
 }

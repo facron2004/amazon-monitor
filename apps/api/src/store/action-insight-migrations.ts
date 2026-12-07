@@ -1,44 +1,87 @@
-import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import type { StoreDatabase, StoreValue } from "./store-database.js";
 import { buildCompetitorActionInsights } from "@amazon-monitor/shared";
 import type { BsrSourceType, CompetitorActionInsight, CompetitorActivityEvent } from "@amazon-monitor/shared";
 import { buildBsrRankChanges } from "./bsr-rank-changes.js";
 import { hasEarlierBsrHistory, previousUsableBsrDate } from "./bsr-history-queries.js";
 import { listUsableBsrRankHistoryRows } from "./bsr-history-migrations.js";
+import { runDerivedStoreMaintenance, storeTablesFingerprint } from "./migration-utils.js";
 import { mapActivityEvent, type ActivityEventRow } from "./snapshot-mappers.js";
 import { shouldExposeActivityEvent } from "./review-guards.js";
-import { withTransaction } from "./sql-utils.js";
+import { insertRowsInBatches, withTransaction } from "./sql-utils.js";
 
-export function dedupeActionInsightTargets(db: DatabaseSync): void {
+const actionInsightConflictTarget = `
+      insight_date,
+      source_type,
+      (COALESCE(source_id, -1)),
+      category,
+      (COALESCE(asin, 'brand:' || COALESCE(brand, ''))),
+      insight_type`;
+
+const actionInsightTargetIndex = "idx_action_insight_unique_target";
+
+/** 唯一目标索引一旦建好，表里就不可能再存在重复目标行，全表去重可以整段跳过。 */
+export function dedupeActionInsightTargets(db: StoreDatabase): void {
+  if (actionInsightTargetIndexExists(db)) {
+    return;
+  }
+  // `NOT EXISTS` 而不是 `id NOT IN (SELECT MIN(id) ...)`：子查询列可空时 NOT IN
+  // 会因三值逻辑静默变成「一行都不删」，且两个引擎都无法规划成 anti-join。
   db.prepare(
     `DELETE FROM amazon_competitor_action_insight
-     WHERE id NOT IN (
-      SELECT MIN(id)
-      FROM amazon_competitor_action_insight
-      GROUP BY insight_date,
-       source_type,
-       COALESCE(source_id, -1),
-       category,
-       COALESCE(asin, 'brand:' || COALESCE(brand, '')),
-       insight_type
+     WHERE NOT EXISTS (
+       SELECT 1 FROM (
+         SELECT MIN(id) AS keep_id
+         FROM amazon_competitor_action_insight
+         GROUP BY ${actionInsightConflictTarget}
+       ) keep WHERE keep.keep_id = amazon_competitor_action_insight.id
      )`
   ).run();
 }
 
-export function ensureActionInsightTargetIndex(db: DatabaseSync): void {
+export function ensureActionInsightTargetIndex(db: StoreDatabase): void {
+  // IF NOT EXISTS 仍然要解析并尝试执行一次 DDL，先查 sqlite_master（约 0.01ms）避免无谓的写事务。
+  if (actionInsightTargetIndexExists(db)) {
+    return;
+  }
   db.exec(
-    `CREATE UNIQUE INDEX IF NOT EXISTS idx_action_insight_unique_target
-     ON amazon_competitor_action_insight (
-      insight_date,
-      source_type,
-      COALESCE(source_id, -1),
-      category,
-      COALESCE(asin, 'brand:' || COALESCE(brand, '')),
-      insight_type
-     )`
+    `CREATE UNIQUE INDEX IF NOT EXISTS ${actionInsightTargetIndex}
+     ON amazon_competitor_action_insight (${actionInsightConflictTarget})`
   );
 }
 
-export function pruneLowQualityCategoryActionInsights(db: DatabaseSync): void {
+function actionInsightTargetIndexExists(db: StoreDatabase): boolean {
+  // `sqlite_master` 只存在于 SQLite；PostgreSQL 走 pg_indexes。两条路径都是单次
+  // 索引元数据读取，不会产生写事务。
+  if (db.dialect === "postgres") {
+    return (
+      db
+        .prepare("SELECT 1 AS present FROM pg_indexes WHERE schemaname = current_schema() AND indexname = ?")
+        .get(actionInsightTargetIndex) !== undefined
+    );
+  }
+  return (
+    db
+      .prepare("SELECT 1 AS present FROM sqlite_master WHERE type = 'index' AND name = ?")
+      .get(actionInsightTargetIndex) !== undefined
+  );
+}
+
+/**
+ * 清理落在非 ok 质量 scope 上的类目洞察。
+ *
+ * 纯删除型维护：不需要「补回被删的行」，所以只看输入有没有变化 ——
+ * 质量表统计 + 洞察表主键高位（新洞察是追加写入，MAX(id) 会变；宽表故意不付 COUNT(*)）。
+ */
+export function pruneLowQualityCategoryActionInsights(db: StoreDatabase): void {
+  runDerivedStoreMaintenance(
+    db,
+    "derived_action_insight_quality_prune_v1",
+    () => storeTablesFingerprint(db, ["amazon_bsr_snapshot_quality", "amazon_competitor_action_insight"], { maxIdOnly: true }),
+    () => deleteLowQualityCategoryActionInsights(db)
+  );
+}
+
+function deleteLowQualityCategoryActionInsights(db: StoreDatabase): void {
   db.prepare(
     `DELETE FROM amazon_competitor_action_insight
      WHERE source_type = 'category_bestseller'
@@ -54,9 +97,10 @@ export function pruneLowQualityCategoryActionInsights(db: DatabaseSync): void {
   ).run();
 }
 
-export function backfillCompetitorActionInsights(db: DatabaseSync): void {
-  const existing = db.prepare("SELECT COUNT(*) AS count FROM amazon_competitor_action_insight").get() as { count: number };
-  if (existing.count > 0) {
+export function backfillCompetitorActionInsights(db: StoreDatabase): void {
+  // COUNT(*) 在宽表上要全表扫描（约 2ms），EXISTS + LIMIT 1 直接走索引定位。
+  const existing = db.prepare("SELECT 1 AS present FROM amazon_competitor_action_insight LIMIT 1").get();
+  if (existing !== undefined) {
     return;
   }
 
@@ -73,7 +117,7 @@ export function backfillCompetitorActionInsights(db: DatabaseSync): void {
   }
 }
 
-export function refreshCategoryActionInsightsForQualityRules(db: DatabaseSync): void {
+export function refreshCategoryActionInsightsForQualityRules(db: StoreDatabase): void {
   const scopes = db
     .prepare(
       `SELECT DISTINCT snapshot_date, source_type, source_id
@@ -93,7 +137,7 @@ export function refreshCategoryActionInsightsForQualityRules(db: DatabaseSync): 
   }
 }
 
-export function refreshActionInsightsForTraceability(db: DatabaseSync): void {
+export function refreshActionInsightsForTraceability(db: StoreDatabase): void {
   const scopes = db
     .prepare(
       `SELECT DISTINCT snapshot_date, source_type, source_id
@@ -113,7 +157,7 @@ export function refreshActionInsightsForTraceability(db: DatabaseSync): void {
 }
 
 export function buildCompetitorActionInsightsForScope(
-  db: DatabaseSync,
+  db: StoreDatabase,
   scope: { snapshot_date: string; source_type: BsrSourceType; source_id: number | null }
 ): CompetitorActionInsight[] {
   if (!canWriteActionInsightsForScope(db, scope.source_type, scope.source_id, scope.snapshot_date)) {
@@ -162,7 +206,7 @@ export function buildCompetitorActionInsightsForScope(
 }
 
 export function replaceCompetitorActionInsightsForScope(
-  db: DatabaseSync,
+  db: StoreDatabase,
   input: { sourceType: BsrSourceType; sourceId: number | null; date: string; items: CompetitorActionInsight[] }
 ): void {
   withTransaction(db, () => {
@@ -178,19 +222,19 @@ export function replaceCompetitorActionInsightsForScope(
         input.date
       );
     }
-    if (!canWriteActionInsightsForScope(db, input.sourceType, input.sourceId, input.date)) {
+    if (input.items.length === 0 || !canWriteActionInsightsForScope(db, input.sourceType, input.sourceId, input.date)) {
       return;
     }
-    upsertCompetitorActionInsights(db, input.items);
+    insertCompetitorActionInsightRows(db, input.items);
   });
 }
 
-export function canWriteActionInsightsForScope(db: DatabaseSync, sourceType: BsrSourceType, sourceId: number | null, date: string): boolean {
+export function canWriteActionInsightsForScope(db: StoreDatabase, sourceType: BsrSourceType, sourceId: number | null, date: string): boolean {
   if (sourceType !== "category_bestseller") {
     return true;
   }
   const sourceClause = sourceId === null ? "source_id IS NULL" : "source_id = ?";
-  const params: SQLInputValue[] = sourceId === null ? [date, sourceType] : [date, sourceType, sourceId];
+  const params: StoreValue[] = sourceId === null ? [date, sourceType] : [date, sourceType, sourceId];
   const row = db
     .prepare(
       `SELECT
@@ -203,58 +247,76 @@ export function canWriteActionInsightsForScope(db: DatabaseSync, sourceType: Bsr
   return (row?.ok_count ?? 0) > 0 && (row?.bad_count ?? 0) === 0;
 }
 
-export function upsertCompetitorActionInsights(db: DatabaseSync, items: CompetitorActionInsight[]): void {
+export function upsertCompetitorActionInsights(db: StoreDatabase, items: CompetitorActionInsight[]): void {
   if (!items.length) {
     return;
   }
-  const stmt = db.prepare(
-    `INSERT INTO amazon_competitor_action_insight
-     (insight_date, previous_date, source_type, source_id, source_name, marketplace, category, asin, brand, title,
-      insight_type, confidence, current_rank, previous_rank, rank_change, price, product_url, evidence, inferred_action, suggested_response)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT DO UPDATE SET
-      previous_date = excluded.previous_date,
-      source_name = excluded.source_name,
-      marketplace = excluded.marketplace,
-      brand = excluded.brand,
-      title = excluded.title,
-      confidence = excluded.confidence,
-      current_rank = excluded.current_rank,
-      previous_rank = excluded.previous_rank,
-      rank_change = excluded.rank_change,
-      price = excluded.price,
-      product_url = excluded.product_url,
-      evidence = excluded.evidence,
-      inferred_action = excluded.inferred_action,
-      suggested_response = excluded.suggested_response`
-  );
-  for (const item of items) {
-    stmt.run(
-      item.insightDate,
-      item.previousDate ?? null,
-      item.sourceType,
-      item.sourceId,
-      item.sourceName,
-      item.marketplace,
-      item.category,
-      item.asin,
-      item.brand,
-      item.title,
-      item.insightType,
-      item.confidence,
-      item.currentRank,
-      item.previousRank,
-      item.rankChange,
-      item.price,
-      item.productUrl,
-      item.evidence,
-      item.inferredAction,
-      item.suggestedResponse
-    );
-  }
+  withTransaction(db, () => insertCompetitorActionInsightRows(db, items));
 }
 
-export function listActivityEventRows(db: DatabaseSync, filter: { date: string; categoryId: number }): CompetitorActivityEvent[] {
+function insertCompetitorActionInsightRows(db: StoreDatabase, items: CompetitorActionInsight[]): void {
+  const insertSql = `INSERT INTO amazon_competitor_action_insight
+     (insight_date, previous_date, source_type, source_id, source_name, marketplace, category, asin, brand, title,
+      insight_type, confidence, current_rank, previous_rank, rank_change, price, product_url, evidence, inferred_action, suggested_response)`;
+  const bindRow = (item: CompetitorActionInsight): StoreValue[] => [
+    item.insightDate,
+    item.previousDate ?? null,
+    item.sourceType,
+    item.sourceId,
+    item.sourceName,
+    item.marketplace,
+    item.category,
+    item.asin,
+    item.brand,
+    item.title,
+    item.insightType,
+    item.confidence,
+    item.currentRank,
+    item.previousRank,
+    item.rankChange,
+    item.price,
+    item.productUrl,
+    item.evidence,
+    item.inferredAction,
+    item.suggestedResponse
+  ];
+  const conflictSql = `ON CONFLICT (${actionInsightConflictTarget}) DO UPDATE SET
+        previous_date = excluded.previous_date,
+        source_name = excluded.source_name,
+        marketplace = excluded.marketplace,
+        brand = excluded.brand,
+        title = excluded.title,
+        confidence = excluded.confidence,
+        current_rank = excluded.current_rank,
+        previous_rank = excluded.previous_rank,
+        rank_change = excluded.rank_change,
+        price = excluded.price,
+        product_url = excluded.product_url,
+        evidence = excluded.evidence,
+        inferred_action = excluded.inferred_action,
+        suggested_response = excluded.suggested_response`;
+
+  if (db.dialect !== "postgres") {
+    const stmt = db.prepare(`${insertSql}
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ${conflictSql}`);
+    for (const item of items) {
+      stmt.run(...bindRow(item));
+    }
+    return;
+  }
+
+  // If a legacy ASIN can rename a brand key, process one row per conflict scope in each batch.
+  const hasBrandAsin = items.some((item) => item.asin?.startsWith("brand:"));
+  insertRowsInBatches(db, insertSql, items, bindRow, {
+    sql: conflictSql,
+    key: (item) => JSON.stringify([
+      item.insightDate, item.sourceType, item.sourceId ?? -1, item.category, item.insightType,
+      hasBrandAsin ? null : item.asin ?? `brand:${item.brand ?? ""}`
+    ])
+  });
+}
+
+export function listActivityEventRows(db: StoreDatabase, filter: { date: string; categoryId: number }): CompetitorActivityEvent[] {
   return (
     db
       .prepare(

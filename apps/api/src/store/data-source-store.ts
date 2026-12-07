@@ -1,7 +1,8 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { StoreDatabase, StoreValue } from "./store-database.js";
 import {
   dataSourceSyncErrorCodes,
   dataSourceSyncOperations,
+  type CreateDataSourceSyncRunInput,
   type DataSourceConfig,
   type DataSourceStatus,
   type DataSourceSyncStatus,
@@ -14,7 +15,7 @@ import {
   type SpApiSyncMode,
   type SpApiSyncTrigger
 } from "@amazon-monitor/shared";
-import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, type WhereBuilder } from "./sql-utils.js";
+import { buildWhere, clampLimit, clampOffset, insertRowsInBatches, jsonArraySql, nowIso, whereEq, withTransaction, type WhereBuilder } from "./sql-utils.js";
 import type { Store } from "./types.js";
 
 type DataSourceStoreMethods = Pick<
@@ -24,6 +25,8 @@ type DataSourceStoreMethods = Pick<
   | "getDataSource"
   | "listDataSources"
   | "createDataSourceSyncRun"
+  | "createScheduledDataSourceSyncRuns"
+  | "markDataSourcesPending"
   | "getDataSourceSyncRun"
   | "setDataSourceSyncRunExternalRequest"
   | "setDataSourceSyncRunCheckpoint"
@@ -78,11 +81,18 @@ interface DataSourceSyncRunRow {
   finished_at: string | null;
 }
 
-export function createDataSourceStore(db: DatabaseSync): DataSourceStoreMethods {
+interface ScheduledSyncRunRow {
+  org_id: number;
+  data_source_id: number;
+  idempotency_key: string;
+  id: number | null;
+}
+
+export function createDataSourceStore(db: StoreDatabase): DataSourceStoreMethods {
   return {
     createDataSource(input) {
       const now = nowIso();
-      db.prepare(
+      const created = db.prepare(
         `INSERT INTO data_source_configs
          (org_id, name, source_type, marketplace, status, sync_status, last_synced_at,
           last_success_at, sync_error, owner_id, notes, created_at, updated_at)
@@ -102,7 +112,7 @@ export function createDataSourceStore(db: DatabaseSync): DataSourceStoreMethods 
         now,
         now
       );
-      const row = db.prepare("SELECT * FROM data_source_configs WHERE id = last_insert_rowid()").get() as unknown as DataSourceRow;
+      const row = db.prepare("SELECT * FROM data_source_configs WHERE id = ?").get(created.lastInsertRowid) as unknown as DataSourceRow;
       return mapDataSource(row);
     },
 
@@ -182,33 +192,10 @@ export function createDataSourceStore(db: DatabaseSync): DataSourceStoreMethods 
         const existing = getDataSourceSyncRunByIdempotencyKey(db, input.dataSourceId, input.idempotencyKey);
         if (existing) return existing;
       }
-      const startedAt = input.startedAt ?? nowIso();
       let result: { lastInsertRowid: number | bigint };
       try {
-        result = db.prepare(
-          `INSERT INTO data_source_sync_runs
-           (org_id, data_source_id, operation, domain, trigger, mode, idempotency_key, credential_version,
-            marketplaces_json, requested_from_date, requested_to_date, checkpoint_summary,
-            external_request_id, retry_count, status, initiated_by_id, started_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`
-        ).run(
-          input.orgId,
-          input.dataSourceId,
-          input.operation,
-          input.domain ?? null,
-          input.trigger ?? null,
-          input.mode ?? null,
-          input.idempotencyKey ?? null,
-          input.credentialVersion ?? null,
-          JSON.stringify(input.marketplaces ?? []),
-          input.requestedFromDate ?? null,
-          input.requestedToDate ?? null,
-          input.checkpointSummary ?? null,
-          input.externalRequestId ?? null,
-          input.retryCount ?? 0,
-          input.initiatedById ?? null,
-          startedAt
-        );
+        result = db.prepare(`${syncRunInsertSql} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(...syncRunValues(input));
       } catch (error) {
         if (!input.idempotencyKey || !isUniqueConstraintError(error)) throw error;
         const existing = getDataSourceSyncRunByIdempotencyKey(db, input.dataSourceId, input.idempotencyKey);
@@ -218,6 +205,67 @@ export function createDataSourceStore(db: DatabaseSync): DataSourceStoreMethods 
       const run = getDataSourceSyncRun(db, Number(result.lastInsertRowid));
       if (!run) throw new Error("Failed to create data source sync run");
       return run;
+    },
+
+    createScheduledDataSourceSyncRuns(inputs) {
+      if (inputs.length === 0) return [];
+      const byKey = new Map<string, (typeof inputs)[number]>();
+      for (const input of inputs) {
+        const key = scheduledRunKey(input.orgId, input.dataSourceId, input.idempotencyKey);
+        if (!byKey.has(key)) byKey.set(key, input);
+      }
+      const uniqueInputs = [...byKey.values()];
+      const ids = new Map<string, number>();
+      const findRuns = db.prepare(`WITH requested AS (
+          SELECT CAST(value ->> 'orgId' AS BIGINT) AS org_id,
+            CAST(value ->> 'dataSourceId' AS BIGINT) AS data_source_id, value ->> 'idempotencyKey' AS idempotency_key
+          FROM ${jsonArraySql(db, "?", true)}
+        )
+        SELECT q.org_id, q.data_source_id, q.idempotency_key, r.id FROM requested q
+        CROSS JOIN data_source_configs s
+        LEFT JOIN data_source_sync_runs r ON r.data_source_id = q.data_source_id AND r.idempotency_key = q.idempotency_key
+        WHERE s.id = q.data_source_id AND s.org_id = q.org_id`);
+      const loadRunIds = (targets: typeof uniqueInputs) => {
+        const requests = targets.map(({ orgId, dataSourceId, idempotencyKey }) => ({ orgId, dataSourceId, idempotencyKey }));
+        const rows = findRuns.all(JSON.stringify(requests)) as unknown as ScheduledSyncRunRow[];
+        if (rows.length !== targets.length) throw Object.assign(new Error("Data source not found"), { statusCode: 404 });
+        for (const row of rows) {
+          if (row.id !== null) ids.set(scheduledRunKey(row.org_id, row.data_source_id, row.idempotency_key), row.id);
+        }
+      };
+      const unresolved = (targets: typeof uniqueInputs) => targets.filter(({ orgId, dataSourceId, idempotencyKey }) =>
+        !ids.has(scheduledRunKey(orgId, dataSourceId, idempotencyKey)));
+      loadRunIds(uniqueInputs);
+      const missing = unresolved(uniqueInputs);
+      if (missing.length > 0) {
+        withTransaction(db, () => {
+          // Concurrent schedules can request the same keys in different source orders.
+          if (db.dialect === "postgres") {
+            db.prepare("SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':' || ?, 0))").get("sp-api-scheduled-runs");
+          }
+          insertRowsInBatches(db, syncRunInsertSql, missing, syncRunValues, {
+            sql: "ON CONFLICT(data_source_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING",
+            key: (input) => scheduledRunKey(input.orgId, input.dataSourceId, input.idempotencyKey)
+          }, (_batch, rows) => {
+            for (const row of rows as unknown as Array<ScheduledSyncRunRow & { id: number }>) {
+              ids.set(scheduledRunKey(row.org_id, row.data_source_id, row.idempotency_key), row.id);
+            }
+          });
+          const skipped = unresolved(missing);
+          if (skipped.length > 0) {
+            loadRunIds(skipped);
+            if (unresolved(skipped).length > 0) throw new Error("Failed to create scheduled sync run");
+          }
+        });
+      }
+      return inputs.map(({ orgId, dataSourceId, idempotencyKey }) => ids.get(scheduledRunKey(orgId, dataSourceId, idempotencyKey))!);
+    },
+
+    markDataSourcesPending(sourceIds) {
+      if (sourceIds.length === 0) return;
+      db.prepare(`UPDATE data_source_configs SET sync_status = 'pending', sync_error = NULL, updated_at = ?
+        WHERE id IN (SELECT CAST(value AS BIGINT) FROM ${jsonArraySql(db, "?")})`
+      ).run(nowIso(), JSON.stringify(sourceIds));
     },
 
     getDataSourceSyncRun(id, orgId) {
@@ -290,17 +338,35 @@ export function createDataSourceStore(db: DatabaseSync): DataSourceStoreMethods 
   };
 }
 
+const syncRunInsertSql = `INSERT INTO data_source_sync_runs
+  (org_id, data_source_id, operation, domain, trigger, mode, idempotency_key, credential_version,
+   marketplaces_json, requested_from_date, requested_to_date, checkpoint_summary,
+   external_request_id, retry_count, status, initiated_by_id, started_at)`;
+
+function syncRunValues(input: CreateDataSourceSyncRunInput): StoreValue[] {
+  return [
+    input.orgId, input.dataSourceId, input.operation, input.domain ?? null, input.trigger ?? null, input.mode ?? null,
+    input.idempotencyKey ?? null, input.credentialVersion ?? null, JSON.stringify(input.marketplaces ?? []),
+    input.requestedFromDate ?? null, input.requestedToDate ?? null, input.checkpointSummary ?? null,
+    input.externalRequestId ?? null, input.retryCount ?? 0, "pending", input.initiatedById ?? null, input.startedAt ?? nowIso()
+  ];
+}
+
+function scheduledRunKey(orgId: number, dataSourceId: number, idempotencyKey: string): string {
+  return JSON.stringify([orgId, dataSourceId, idempotencyKey]);
+}
+
 const syncRunSelectSql = `SELECT r.*, COALESCE(u.display_name, u.username) AS initiated_by_name
   FROM data_source_sync_runs r
   LEFT JOIN users u ON u.id = r.initiated_by_id`;
 
-function getDataSourceSyncRun(db: DatabaseSync, id: number): DataSourceSyncRun | null {
+function getDataSourceSyncRun(db: StoreDatabase, id: number): DataSourceSyncRun | null {
   const row = db.prepare(`${syncRunSelectSql} WHERE r.id = ?`).get(id) as unknown as DataSourceSyncRunRow | undefined;
   return row ? mapSyncRun(row) : null;
 }
 
 function getDataSourceSyncRunByIdempotencyKey(
-  db: DatabaseSync,
+  db: StoreDatabase,
   dataSourceId: number,
   idempotencyKey: string
 ): DataSourceSyncRun | null {
@@ -311,7 +377,9 @@ function getDataSourceSyncRunByIdempotencyKey(
 }
 
 function isUniqueConstraintError(error: unknown): boolean {
-  return error instanceof Error && error.message.includes("UNIQUE constraint failed");
+  return error instanceof Error && (
+    ("code" in error && error.code === "23505") || error.message.includes("UNIQUE constraint failed")
+  );
 }
 
 function mapSyncRun(row: DataSourceSyncRunRow): DataSourceSyncRun {

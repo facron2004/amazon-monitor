@@ -9,6 +9,23 @@ export function readTabFromLocation(location: Pick<Location, "hash" | "search">)
   return view && TAB_KEYS.has(view as TabKey) ? view as TabKey : "overview";
 }
 
+export function readDateFromLocation(location: Pick<Location, "hash" | "search">): string | null {
+  const hash = location.hash.replace(/^#/, "");
+  const hashQuery = new URLSearchParams(hash.startsWith("?") ? hash.slice(1) : hash);
+  const value = hashQuery.get("date") ?? new URLSearchParams(location.search).get("date");
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? value : null;
+}
+
+export function dateLocationSearch(date: string, currentSearch: string): string {
+  const params = new URLSearchParams(currentSearch);
+  if (date) params.set("date", date);
+  else params.delete("date");
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
 export function tabLocationSearch(tab: TabKey, currentSearch: string): string {
   const params = new URLSearchParams(currentSearch);
   if (tab === "overview") params.delete("view");

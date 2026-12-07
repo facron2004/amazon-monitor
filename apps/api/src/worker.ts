@@ -10,7 +10,14 @@ loadEnv();
 
 import type { CollectTaskLog } from "@amazon-monitor/shared";
 import { collectionDeadlineAt } from "./amazon/deadline.js";
-import { intEnv, retentionIntervalHours, retentionLogDays, retentionScreenshotDays } from "./amazon/config.js";
+import {
+  intEnv,
+  retentionCategorySnapshotDays,
+  retentionIntervalHours,
+  retentionLogDays,
+  retentionScreenshotDays,
+  retentionSnapshotDays
+} from "./amazon/config.js";
 import { workerSettings } from "./worker-settings.js";
 import { runCategoryCollectionForMonitor } from "./category-pipeline.js";
 import { formatDuration, ts } from "./log.js";
@@ -18,7 +25,8 @@ import { runCollectionForKeyword } from "./pipeline.js";
 import { runCompetitorVocCollectionForTarget } from "./competitor-voc-pipeline.js";
 import { runReviewVocCollectionForProduct } from "./review-voc-pipeline.js";
 import { runSpApiSyncJob } from "./services/sp-api-sync-runner.js";
-import { openAppStore, type ClaimedCollectJob, type Store } from "./store.js";
+import type { ClaimedCollectJob, Store } from "./store.js";
+import { openServiceStore } from "./store/service-store.js";
 import type { CollectJobResult } from "./worker-types.js";
 import { closeSharedAmazonBrowser } from "./amazon/browser.js";
 import { pruneOldCollectorScreenshots } from "./collectors/screenshot-retention.js";
@@ -40,15 +48,6 @@ const appVersion = (() => {
   }
 })();
 
-const defaultDbPath = (() => {
-  try {
-    return fileURLToPath(new URL("../../../data/amazon-monitor.sqlite", import.meta.url));
-  } catch {
-    return "data/amazon-monitor.sqlite";
-  }
-})();
-
-const dbPath = process.env.DB_PATH ?? defaultDbPath;
 const workerConfig = workerSettings();
 const maxRetries = workerConfig.maxRetries;
 const pollIntervalMs = workerConfig.pollIntervalMs;
@@ -102,13 +101,22 @@ interface WorkerRuntime {
 }
 
 let activeWorker: WorkerRuntime | null = null;
+let lastOnJobCompleted: WorkerStartOptions["onJobCompleted"];
+let inProcessRestartPromise: Promise<InProcessWorkerRestartResult> | null = null;
+
+export interface InProcessWorkerRestartResult {
+  workerId: string;
+  interruptedJobIds: number[];
+}
 
 export async function startWorker(storeInstance?: Store, overrides: WorkerStartOptions = {}): Promise<void> {
   if (activeWorker) {
     throw new Error("Worker is already running");
   }
+  if (overrides.onJobCompleted) lastOnJobCompleted = overrides.onJobCompleted;
 
-  const store = storeInstance ?? openAppStore(dbPath);
+  const ownedStore = storeInstance ? undefined : openServiceStore();
+  const store = storeInstance ?? ownedStore!.store;
   const runtime: WorkerRuntime = {
     acceptingJobs: true,
     shutdownController: new AbortController(),
@@ -140,7 +148,7 @@ export async function startWorker(storeInstance?: Store, overrides: WorkerStartO
     process.once("SIGINT", signalHandler);
   }
 
-  console.log(`[${ts()}] [Worker:${workerId}] Started. Polling SQLite queue: ${dbPath} (poll=${configuredPollIntervalMs}ms, maxRetries=${configuredMaxRetries}, concurrency=${configuredConcurrency}, jobTimeout=${formatDuration(configuredJobTimeoutMs)}, lease=${formatDuration(configuredLeaseDurationMs)}, reaper=${formatDuration(configuredReaperIntervalMs)})`);
+  console.log(`[${ts()}] [Worker:${workerId}] Started polling the collection queue (poll=${configuredPollIntervalMs}ms, maxRetries=${configuredMaxRetries}, concurrency=${configuredConcurrency}, jobTimeout=${formatDuration(configuredJobTimeoutMs)}, lease=${formatDuration(configuredLeaseDurationMs)}, reaper=${formatDuration(configuredReaperIntervalMs)})`);
 
   // Recover jobs that the previous Worker left in 'processing' state. Without
   // this, those rows would sit forever — `claimNextJob` only reads 'pending',
@@ -157,7 +165,7 @@ export async function startWorker(storeInstance?: Store, overrides: WorkerStartO
     console.error(`[${ts()}] [Worker:${workerId}] lease recovery failed:`, err);
   }
 
-  // Retention sweep keeps the SQLite log table and screenshot folder from growing
+  // Retention sweep keeps the log table and screenshot folder from growing
   // without bound; the interval is unref'd so it never keeps the process alive.
   const retentionHours = retentionIntervalHours();
   const stopRetention = retentionHours > 0
@@ -167,11 +175,29 @@ export async function startWorker(storeInstance?: Store, overrides: WorkerStartO
       intervalMs: retentionHours * 3_600_000,
       pruneLogs: (days) => store.pruneTaskLogs(days),
       pruneScreenshots: (days) => pruneOldCollectorScreenshots(days),
+      snapshotDays: retentionSnapshotDays(),
+      categorySnapshotDays: retentionCategorySnapshotDays(),
+      pruneSnapshots: (days) =>
+        store.pruneSnapshotsBefore(
+          new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10)
+        ),
+      pruneCategorySnapshots: (days) =>
+        store.pruneCategorySnapshotsBefore(
+          new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10)
+        ),
       onResult: (result) => {
-        if (result.deletedLogs > 0 || result.deletedScreenshots > 0) {
+        const deletedSnapshots = result.deletedSnapshots ?? 0;
+        const deletedCategorySnapshots = result.deletedCategorySnapshots ?? 0;
+        if (
+          result.deletedLogs > 0
+          || result.deletedScreenshots > 0
+          || deletedSnapshots > 0
+          || deletedCategorySnapshots > 0
+        ) {
           console.log(
             `[${ts()}] [Worker:${workerId}] Retention sweep removed ${result.deletedLogs} log(s), `
-              + `${result.deletedScreenshots} screenshot(s) (${Math.round(result.freedBytes / 1024)} KB)`
+              + `${result.deletedScreenshots} screenshot(s) (${Math.round(result.freedBytes / 1024)} KB), `
+              + `${deletedSnapshots} SERP snapshot(s), ${deletedCategorySnapshots} category snapshot(s)`
           );
         }
       },
@@ -188,18 +214,33 @@ export async function startWorker(storeInstance?: Store, overrides: WorkerStartO
   // heartbeat so the UI can show "last job failed" alongside the green dot.
   let lastJob: { id: number; status: "pending" | "processing" | "completed" | "failed" } | null = null;
 
+  /**
+   * Lease renewal + worker heartbeat, on a timer.
+   *
+   * Both halves talk to SQLite, and this function runs on `setInterval`: a
+   * throw here would escape as an uncaught exception (killing the worker
+   * process) — or, for the call made before the lane loop starts, abort
+   * `startWorker` while `activeWorker` stays set, leaving the API up with no
+   * lane ever claiming a job. A transient `SQLITE_BUSY` must therefore only
+   * cost one heartbeat, never the queue. A lane whose lease really did expire
+   * is still cancelled by the mismatch check above and recovered by the
+   * reaper, so swallowing the error cannot double-run a job.
+   */
   function writeHeartbeat(): void {
-    for (const [laneId, active] of runtime.activeJobs) {
-      const renewed = store.renewJobLease(
-        active.job.id,
-        active.job.leaseOwner,
-        active.job.leaseToken,
+    try {
+      const renewed = store.renewJobLeases(
+        workerId,
+        Array.from(runtime.activeJobs.values(), (active) => active.job),
         configuredLeaseDurationMs
       );
-      if (!renewed) {
-        active.controller.abort();
-        console.error(`[${ts()}] [Worker:${workerId}:${laneId}] Lost lease for job #${active.job.id} (${leaseTokenSummary(active.job.leaseToken)}); aborting stale runner.`);
+      for (const [laneId, active] of runtime.activeJobs) {
+        if (renewed.get(active.job.id) !== active.job.leaseToken) {
+          active.controller.abort();
+          console.error(`[${ts()}] [Worker:${workerId}:${laneId}] Lost lease for job #${active.job.id} (${leaseTokenSummary(active.job.leaseToken)}); aborting stale runner.`);
+        }
       }
+    } catch (err) {
+      console.error(`[${ts()}] [Worker:${workerId}] renewJobLeases failed (leases keep their previous expiry):`, err);
     }
     try {
       store.recordWorkerHeartbeat({
@@ -214,7 +255,11 @@ export async function startWorker(storeInstance?: Store, overrides: WorkerStartO
     } catch (err) {
       console.error(`[${ts()}] [Worker:${workerId}] recordWorkerHeartbeat failed:`, err);
     }
-    logHeartbeatIfVerbose(runtime.activeJobs);
+    try {
+      logHeartbeatIfVerbose(runtime.activeJobs);
+    } catch {
+      // A verbose log line must never take the queue down either.
+    }
   }
 
   writeHeartbeat();
@@ -305,6 +350,7 @@ export async function startWorker(storeInstance?: Store, overrides: WorkerStartO
   } finally {
     stopRetention();
     clearWorkerTimers(runtime);
+    ownedStore?.close();
     if (handleSignals) {
       process.removeListener("SIGTERM", signalHandler);
       process.removeListener("SIGINT", signalHandler);
@@ -525,6 +571,37 @@ export async function stopWorker(): Promise<void> {
     await closeSharedAmazonBrowser().catch(() => undefined);
   });
   return runtime.stopPromise;
+}
+
+/**
+ * Restart the API's embedded worker without signalling the API process itself.
+ * The heartbeat PID is `process.pid` in this mode, so the route must never use
+ * the detached-worker's kill-by-PID path. Keep the recovery callback installed
+ * by the original `startWorker` call and report the jobs interrupted by the
+ * restart so the UI can explain the impact.
+ */
+export function restartWorkerInProcess(store: Store): Promise<InProcessWorkerRestartResult> {
+  if (inProcessRestartPromise) return inProcessRestartPromise;
+  inProcessRestartPromise = (async () => {
+    const interruptedJobIds = activeWorker
+      ? Array.from(activeWorker.activeJobs.values(), (active) => active.job.id).sort((a, b) => a - b)
+      : [];
+    await stopWorker();
+    // Let startWorker's finally block release activeWorker before starting again.
+    await yieldToEventLoop();
+    const workerId = randomUUID();
+    void startWorker(store, {
+      workerId,
+      handleSignals: false,
+      onJobCompleted: lastOnJobCompleted
+    }).catch((error) => {
+      console.error(`[${ts()}] [Worker:${workerId}] In-process restart failed:`, error);
+    });
+    return { workerId, interruptedJobIds };
+  })().finally(() => {
+    inProcessRestartPromise = null;
+  });
+  return inProcessRestartPromise;
 }
 
 function clearWorkerTimers(runtime: WorkerRuntime): void {

@@ -83,6 +83,9 @@ describe("insight routes", () => {
     initSchema(db);
     const store = createStore(db);
     const app = createApiApp(store);
+    // Price history is organization-scoped from the session, so the request must be signed in.
+    const api = request.agent(app);
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
     const category = store.createCategoryMonitor({
       name: "Ice Makers",
       marketplace: "amazon.com",
@@ -98,7 +101,7 @@ describe("insight routes", () => {
     store.insertCategorySnapshots([second]);
     store.replaceProductPriceHistoryForDate(category.id, second.snapshotDate, [second]);
 
-    const response = await request(app)
+    const response = await api
       .get(`/api/product-price-history?categoryId=${category.id}&asin=B0PRICE001&limit=30`)
       .expect(200);
 
@@ -111,7 +114,7 @@ describe("insight routes", () => {
       reviewCountChange: 30
     });
 
-    await request(app).get(`/api/product-price-history?categoryId=${category.id}&asin=B0PRICE001&limit=5001`).expect(400);
+    await api.get(`/api/product-price-history?categoryId=${category.id}&asin=B0PRICE001&limit=5001`).expect(400);
   });
 });
 

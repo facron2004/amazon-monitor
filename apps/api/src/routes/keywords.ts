@@ -14,6 +14,7 @@ import {
   keywordInputSchema,
   keywordPatchSchema,
   keywordRankMatrixQuerySchema,
+  resolveCollectionDate,
   validateBody,
   validateIdParam,
   validateQuery
@@ -134,7 +135,10 @@ export function registerKeywordRoutes(app: Express, store: Store, options: { col
 
   app.post("/api/collect/run", ...collectGuard, asyncHandler(async (request, response) => {
     const context = requireSessionContext(request);
-    const date = optionalString(request.body?.date) ?? isoDate();
+    const date = resolveCollectionDate(
+      optionalString(request.body?.date),
+      optionalBoolean(request.body?.confirmHistoricalDate) ?? false
+    );
     const forceRefresh = optionalBoolean(request.body?.forceRefresh) ?? false;
     if (request.body?.keywordId) {
       const keywordId = Number(request.body.keywordId);
@@ -149,7 +153,7 @@ export function registerKeywordRoutes(app: Express, store: Store, options: { col
       return;
     }
     const keywords = store.listKeywords({ orgId: context.organization.id, status: "enabled" });
-    const jobs = keywords.map((k) => store.pushJob("keyword", k.id, date, context.organization.id, { forceRefresh }));
+    const jobs = store.pushJobs("keyword", keywords, date, { forceRefresh });
     console.log(`[${ts()}] [API] Collect all requested: ${jobs.length} keyword jobs queued, date=${date}`);
     response.status(202).json(jobs);
   }));

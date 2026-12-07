@@ -1,17 +1,20 @@
 import { randomUUID } from "node:crypto";
-import type { DatabaseSync, SQLInputValue, StatementSync } from "node:sqlite";
+import type { StoreDatabase, StoreValue, StoreStatement } from "./store-database.js";
 import type {
   AsinWatchState,
   InsightEvent,
+  InsightEventInput,
+  InsightEventListParams,
   InsightEvidence,
   InsightEventNote,
   InsightEventSortKey,
+  InsightEventTrendPoint,
   InsightScoreBreakdown,
   TopInsightFilters
 } from "@amazon-monitor/shared";
 import { parseJsonArray } from "./json-utils.js";
-import { buildWhere, clampLimit, clampOffset, nowIso, whereEq, whereLte, withTransaction, type WhereBuilder } from "./sql-utils.js";
-import type { Store } from "./types.js";
+import { buildWhere, clampLimit, clampOffset, insertRowsInBatches, nowIso, whereEq, whereGte, whereLte, withTransaction, type WhereBuilder, jsonArraySql, jsonPropertySql, jsonNumberSql } from "./sql-utils.js";
+import type { InsightReviewUpdate, Store } from "./types.js";
 
 type InsightEventStoreMethods = Pick<
   Store,
@@ -22,13 +25,16 @@ type InsightEventStoreMethods = Pick<
   | "getInsightEvent"
   | "listInsightEventNotes"
   | "upsertInsightEvent"
+  | "upsertInsightEvents"
   | "updateInsightEventStatus"
   | "updateInsightEventNote"
   | "updateInsightEventAssignee"
   | "listReviewDueEvents"
+  | "summarizeInsightEventTrend"
   | "claimReviewDueEvents"
   | "releaseReviewClaim"
   | "markInsightEventReviewed"
+  | "markInsightEventsReviewed"
   | "listAsinWatchStates"
   | "upsertAsinWatchState"
 >;
@@ -87,6 +93,21 @@ interface TopInsightFilterRow {
   assignee: string | null;
 }
 
+/** One `GROUP BY event_date` row of the dashboard trend aggregation. */
+interface InsightEventTrendAggregateRow {
+  day: string;
+  total_count: number;
+  open_count: number;
+  p0_count: number;
+  reviewed_count: number;
+  validated_count: number;
+}
+
+interface ReviewDueBucketRow {
+  bucket: string;
+  total: number;
+}
+
 const emptyBreakdown: InsightScoreBreakdown = {
   rankingScore: 0,
   productScore: 0,
@@ -99,25 +120,97 @@ const emptyBreakdown: InsightScoreBreakdown = {
 const insightEventLevelOrderSql = "CASE event_level WHEN 'P0' THEN 3 WHEN 'P1' THEN 2 ELSE 1 END";
 const insightEventMissingNumericSortValue = "-1000000000000";
 
-function whereJsonArrayContains(column: string, value: SQLInputValue | undefined | null): WhereBuilder | null {
+const insightEventInsertSql = `INSERT INTO insight_events
+  (id, org_id, event_date, asin, brand, category_id, keyword_id, event_type, event_level, event_title,
+   event_summary, attribution_tags_json, evidence_json, score_total, score_level, score_breakdown_json,
+   suggested_action, status, assignee, review_due_date, review_result, user_note, created_at, updated_at)`;
+
+const insightEventConflictSql = `ON CONFLICT(id) DO UPDATE SET
+  org_id = excluded.org_id,
+  event_date = excluded.event_date,
+  asin = excluded.asin,
+  brand = excluded.brand,
+  category_id = excluded.category_id,
+  keyword_id = excluded.keyword_id,
+  event_type = excluded.event_type,
+  event_level = excluded.event_level,
+  event_title = excluded.event_title,
+  event_summary = excluded.event_summary,
+  attribution_tags_json = excluded.attribution_tags_json,
+  evidence_json = excluded.evidence_json,
+  score_total = excluded.score_total,
+  score_level = excluded.score_level,
+  score_breakdown_json = excluded.score_breakdown_json,
+  suggested_action = excluded.suggested_action,
+  assignee = COALESCE(excluded.assignee, insight_events.assignee),
+  review_due_date = COALESCE(insight_events.review_due_date, excluded.review_due_date),
+  updated_at = excluded.updated_at`;
+
+function whereJsonArrayContains(db: StoreDatabase, column: string, value: StoreValue | undefined | null): WhereBuilder | null {
   if (value === undefined || value === null || value === "") return null;
-  return { clause: jsonArrayContainsClause(column), param: value };
+  return { clause: jsonArrayContainsClause(db, column), param: jsonArrayContainsParam(db, value) };
 }
 
-function whereStrategyTag(value: string | undefined | null): WhereBuilder | null {
+function whereStrategyTag(db: StoreDatabase, value: string | undefined | null): WhereBuilder | null {
   if (!value) return null;
-  const directTagClause = jsonArrayContainsClause("evidence_json", "$.strategyTags");
-  const derived = derivedStrategyTagClause(value);
+  const directTagClause = jsonArrayContainsClause(db, "evidence_json", "$.strategyTags");
+  const derived = derivedStrategyTagClause(db, value);
   return {
     clause: `(${directTagClause}${derived.clause ? ` OR ${derived.clause}` : ""})`,
-    params: [value, ...derived.params]
+    params: [jsonArrayContainsParam(db, value), ...derived.params]
   };
 }
 
-function whereCoreOnly(): WhereBuilder {
+/**
+ * The filter fragments shared by every insight-event read path, so the row
+ * listings and the trend aggregation cannot drift apart.
+ */
+type InsightEventFilterSource = Pick<
+  InsightEventListParams,
+  | "orgId"
+  | "status"
+  | "level"
+  | "eventType"
+  | "reviewResult"
+  | "categoryId"
+  | "keywordId"
+  | "brand"
+  | "asin"
+  | "assignee"
+  | "attributionTag"
+  | "strategyTag"
+  | "unassignedOnly"
+  | "coreOnly"
+  | "newBreakoutOnly"
+>;
+
+function insightEventFilterConditions(
+  db: StoreDatabase,
+  params: InsightEventFilterSource
+): Array<WhereBuilder | null> {
+  return [
+    whereEq("org_id", params.orgId),
+    whereEq("status", params.status),
+    whereEq("event_level", params.level),
+    whereEq("event_type", params.eventType),
+    whereEq("review_result", params.reviewResult),
+    whereEq("category_id", params.categoryId),
+    whereEq("keyword_id", params.keywordId),
+    whereEq("brand", params.brand),
+    whereEq("asin", params.asin),
+    whereEq("assignee", params.assignee),
+    whereJsonArrayContains(db, "attribution_tags_json", params.attributionTag),
+    whereStrategyTag(db, params.strategyTag),
+    params.unassignedOnly ? { clause: "assignee IS NULL" } : null,
+    params.coreOnly ? whereCoreOnly(db) : null,
+    params.newBreakoutOnly ? { clause: "event_type = 'NEW_PRODUCT_BREAKOUT'" } : null
+  ];
+}
+
+function whereCoreOnly(db: StoreDatabase): WhereBuilder {
   return {
     clause: `(
-      json_extract(evidence_json, '$.isCoreCompetitor') = 1
+      ${jsonNumberSql(db, "evidence_json", "isCoreCompetitor")} = 1
       OR EXISTS (
         SELECT 1 FROM asin_watch_states aws
         WHERE aws.org_id = insight_events.org_id
@@ -128,122 +221,177 @@ function whereCoreOnly(): WhereBuilder {
   };
 }
 
-function jsonArrayContainsClause(column: string, path?: string): string {
+function jsonArrayContainsClause(db: StoreDatabase, column: string, path?: string): string {
   // path 被嵌入 SQL 字符串字面量（无法参数化），只允许静态 JSON-path 常量，
   // 含单引号/反斜杠的值会破坏字面量边界，必须在开发期直接拒绝。
   if (path !== undefined && !/^\$[A-Za-z0-9_.]*$/.test(path)) {
     throw new Error(`Unsafe json_each path literal: ${JSON.stringify(path)}`);
   }
-  const pathArg = path ? `, '${path}'` : "";
-  return `EXISTS (SELECT 1 FROM json_each(${column}${pathArg}) WHERE value = ?)`;
+  if (db.dialect === "postgres") {
+    // `EXISTS (SELECT 1 FROM jsonb_array_elements_text(...) WHERE value = ?)`
+    // is a set-returning function per row: on 20k events the planner shows
+    // `Function Scan ... loops=20000` and 360 ms for a single tag filter.
+    // The containment operator answers the same question in the executor
+    // (and a `jsonb_path_ops` GIN index turns it into an index seek).
+    const array = path ? `(CAST(${column} AS jsonb) -> '${path.slice(2)}')` : `CAST(${column} AS jsonb)`;
+    return `${array} @> CAST(? AS jsonb)`;
+  }
+  const array = path ? `(${column} -> '${path.slice(2)}')` : column;
+  return `EXISTS (SELECT 1 FROM ${jsonArraySql(db, array)} WHERE value = ?)`;
 }
 
-function derivedStrategyTagClause(value: string): { clause: string; params: SQLInputValue[] } {
+/**
+ * Parameter for {@link jsonArrayContainsClause}.
+ *
+ * PostgreSQL compares `jsonb` against a single-element JSON array; SQLite's
+ * `json_each` yields the raw element, so it takes the bare scalar.
+ */
+function jsonArrayContainsParam(db: StoreDatabase, value: StoreValue): StoreValue {
+  return db.dialect === "postgres" ? JSON.stringify([value]) : value;
+}
+
+function derivedStrategyTagClause(db: StoreDatabase, value: string): { clause: string; params: StoreValue[] } {
+  /** Encode the tag literals for whichever JSON operator this dialect uses. */
+  const tags = (values: string[]): StoreValue[] => values.map((item) => jsonArrayContainsParam(db, item));
   if (value === "LOW_PRICE_RANKING") {
     return {
-      clause: `(${jsonArrayContainsClause("attribution_tags_json")}
-        AND (COALESCE(json_extract(evidence_json, '$.rankChange'), 0) > 0 OR json_extract(evidence_json, '$.previousRank') IS NULL)
-        AND json_extract(evidence_json, '$.currentRank') BETWEEN 1 AND 100)`,
-      params: ["PRICE_DRIVEN"]
+      clause: `(${jsonArrayContainsClause(db, "attribution_tags_json")}
+        AND (COALESCE(${jsonNumberSql(db, "evidence_json", "rankChange")}, 0) > 0 OR ${jsonNumberSql(db, "evidence_json", "previousRank")} IS NULL)
+        AND ${jsonNumberSql(db, "evidence_json", "currentRank")} BETWEEN 1 AND 100)`,
+      params: tags(["PRICE_DRIVEN"])
     };
   }
   if (value === "COUPON_DEPENDENT") {
-    return { clause: jsonArrayContainsClause("attribution_tags_json"), params: ["COUPON_DRIVEN"] };
+    return { clause: jsonArrayContainsClause(db, "attribution_tags_json"), params: tags(["COUPON_DRIVEN"]) };
   }
   if (value === "DEAL_LIFT") {
-    return { clause: jsonArrayContainsClause("attribution_tags_json"), params: ["DEAL_DRIVEN"] };
+    return { clause: jsonArrayContainsClause(db, "attribution_tags_json"), params: tags(["DEAL_DRIVEN"]) };
   }
   if (value === "REVIEW_ACCELERATION") {
-    return { clause: jsonArrayContainsClause("attribution_tags_json"), params: ["REVIEW_DRIVEN"] };
+    return { clause: jsonArrayContainsClause(db, "attribution_tags_json"), params: tags(["REVIEW_DRIVEN"]) };
   }
   if (value === "NEW_PRODUCT_MATRIX") {
     return {
-      clause: `(${jsonArrayContainsClause("attribution_tags_json")}
+      clause: `(${jsonArrayContainsClause(db, "attribution_tags_json")}
         AND (
-          COALESCE(json_extract(evidence_json, '$.brandNewEntryCount'), 0) >= 2
-          OR COALESCE(json_extract(evidence_json, '$.brandRisingCount'), 0) >= 3
-          OR ${jsonArrayContainsClause("attribution_tags_json")}
+          COALESCE(${jsonNumberSql(db, "evidence_json", "brandNewEntryCount")}, 0) >= 2
+          OR COALESCE(${jsonNumberSql(db, "evidence_json", "brandRisingCount")}, 0) >= 3
+          OR ${jsonArrayContainsClause(db, "attribution_tags_json")}
         ))`,
-      params: ["NEW_PRODUCT_PUSH", "BRAND_MATRIX_PUSH"]
+      params: tags(["NEW_PRODUCT_PUSH", "BRAND_MATRIX_PUSH"])
     };
   }
   if (value === "STABLE_HEAD") {
     return {
-      clause: `(json_extract(evidence_json, '$.currentRank') BETWEEN 1 AND 20
-        AND json_extract(evidence_json, '$.previousRank') BETWEEN 1 AND 20
-        AND ABS(COALESCE(json_extract(evidence_json, '$.rankChange'), 0)) <= 5)`,
+      clause: `(${jsonNumberSql(db, "evidence_json", "currentRank")} BETWEEN 1 AND 20
+        AND ${jsonNumberSql(db, "evidence_json", "previousRank")} BETWEEN 1 AND 20
+        AND ABS(COALESCE(${jsonNumberSql(db, "evidence_json", "rankChange")}, 0)) <= 5)`,
       params: []
     };
   }
   if (value === "SHORT_SURGE_REVERSION") {
     return {
-      clause: `(${jsonArrayContainsClause("attribution_tags_json")} OR review_result = 'REVERTED')`,
-      params: ["PROMO_END_DROP"]
+      clause: `(${jsonArrayContainsClause(db, "attribution_tags_json")} OR review_result = 'REVERTED')`,
+      params: tags(["PROMO_END_DROP"])
     };
   }
   if (value === "HIGH_THREAT_CORE") {
     return {
-      clause: `(json_extract(evidence_json, '$.isCoreCompetitor') = 1
-        AND json_extract(evidence_json, '$.currentRank') BETWEEN 1 AND 50)`,
+      clause: `(${jsonNumberSql(db, "evidence_json", "isCoreCompetitor")} = 1
+        AND ${jsonNumberSql(db, "evidence_json", "currentRank")} BETWEEN 1 AND 50)`,
       params: []
     };
   }
   return { clause: "", params: [] };
 }
 
-export function createInsightEventStore(db: DatabaseSync): InsightEventStoreMethods {
-  let upsertEventStatement: StatementSync | undefined;
-  let findSnapshotDiffCandidatesStatement: StatementSync | undefined;
-  let getEventStatement: StatementSync | undefined;
-  let getScopedEventStatement: StatementSync | undefined;
-  let insertReviewNoteStatement: StatementSync | undefined;
-  const reviewUpdateStatements = new Map<string, StatementSync>();
+export function createInsightEventStore(db: StoreDatabase): InsightEventStoreMethods {
+  let upsertEventStatement: StoreStatement | undefined;
+  let findSnapshotDiffCandidatesStatement: StoreStatement | undefined;
+  let getEventStatement: StoreStatement | undefined;
+  let getScopedEventStatement: StoreStatement | undefined;
+  const reviewUpdateStatements = new Map<string, StoreStatement>();
+
+  function markInsightEventsReviewed(reviews: ReadonlyMap<string, InsightReviewUpdate>, orgId?: number): InsightEvent[] {
+    if (reviews.size === 0) return [];
+    const now = nowIso();
+    const updates = Array.from(reviews, ([id, { result, note, nextReviewDueDate }]) => ({
+      id, result, note: note?.trim() ? note : null, nextReviewDueDate
+    }));
+    const scope = updateScope(orgId);
+    let statement = reviewUpdateStatements.get(scope.sql);
+    if (!statement) {
+      // Decode the batch once so SQLite can seek by event ID.
+      statement = db.prepare(
+        `WITH reviews AS MATERIALIZED (
+           SELECT value ->> 'id' AS event_id, value ->> 'result' AS result,
+                  value ->> 'note' AS note, value ->> 'nextReviewDueDate' AS next_due_date
+           FROM ${jsonArraySql(db, "?", true)}
+         )
+         UPDATE insight_events
+         SET status = CASE
+               WHEN insight_events.status IN ('WATCHING', 'FOLLOWED', 'IGNORED') THEN insight_events.status
+               WHEN NULLIF(reviews.next_due_date, '') IS NOT NULL THEN 'REVIEW_PENDING'
+               ELSE 'REVIEWED' END,
+             review_result = reviews.result,
+             review_due_date = COALESCE(reviews.next_due_date, insight_events.review_due_date),
+             user_note = COALESCE(reviews.note, insight_events.user_note),
+             updated_at = ?
+         FROM reviews
+         WHERE insight_events.id = reviews.event_id${scope.sql}
+         RETURNING *`
+      );
+      reviewUpdateStatements.set(scope.sql, statement);
+    }
+
+    const reviewed: InsightEvent[] = [];
+    withTransaction(db, () => {
+      const rows = statement.all(JSON.stringify(updates), now, ...scope.params) as unknown as InsightEventRow[];
+      const rowsById = new Map(rows.map((row) => [row.id, row]));
+      const notes: { id: string; note: string }[] = [];
+      for (const update of updates) {
+        const row = rowsById.get(update.id);
+        if (!row) continue;
+        reviewed.push(mapInsightEvent(row));
+        if (update.note !== null) notes.push({ id: row.id, note: update.note });
+      }
+      insertRowsInBatches(db, "INSERT INTO insight_event_notes (id, event_id, note, created_at, updated_at)",
+        notes, ({ id, note }) => [randomUUID(), id, note, now, now]);
+    });
+    return reviewed;
+  }
 
   return {
     listInsightEvents(params = {}) {
       const { sql: where, params: queryParams } = buildWhere(
-        whereEq("org_id", params.orgId),
         whereEventOrReviewedDate(params.date, params.reviewedOnDate),
-        whereEq("status", params.status),
-        whereEq("event_level", params.level),
-        whereEq("event_type", params.eventType),
-        whereEq("review_result", params.reviewResult),
-        whereEq("category_id", params.categoryId),
-        whereEq("keyword_id", params.keywordId),
-        whereEq("brand", params.brand),
-        whereEq("asin", params.asin),
-        whereEq("assignee", params.assignee),
-        whereJsonArrayContains("attribution_tags_json", params.attributionTag),
-        whereStrategyTag(params.strategyTag),
-        params.unassignedOnly ? { clause: "assignee IS NULL" } : null,
-        params.coreOnly ? whereCoreOnly() : null,
-        params.newBreakoutOnly ? { clause: "event_type = 'NEW_PRODUCT_BREAKOUT'" } : null
+        ...insightEventFilterConditions(db, params)
       );
       const limit = clampLimit(params.limit ?? 50);
       const offset = clampOffset(params.offset);
       const pagination = limit > 0
         ? (offset > 0 ? `LIMIT ${limit} OFFSET ${offset}` : `LIMIT ${limit}`)
-        : (offset > 0 ? `LIMIT -1 OFFSET ${offset}` : "");
+        : (offset > 0 ? `LIMIT 9223372036854775807 OFFSET ${offset}` : "");
       return (
         db
           .prepare(
             `SELECT * FROM insight_events ${where}
-             ${buildInsightEventOrderBy(params.sortBy)}
+             ${buildInsightEventOrderBy(db, params.sortBy)}
              ${pagination}`
           )
           .all(...queryParams) as unknown as InsightEventRow[]
       ).map(mapInsightEvent);
     },
 
-    findSnapshotDiffEventCandidates(orgId, date, asins) {
-      if (asins.length === 0) return [];
+    findSnapshotDiffEventCandidates(orgId, date, asins, eventTypes = ["RATING_DROP", "LISTING_CHANGED"]) {
+      if (asins.length === 0 || eventTypes.length === 0) return [];
       findSnapshotDiffCandidatesStatement ??= db.prepare(
         `SELECT id, asin, event_type, category_id FROM insight_events
-         WHERE org_id = ? AND event_date = ? AND event_type IN ('RATING_DROP', 'LISTING_CHANGED')
-           AND asin IN (SELECT value FROM json_each(?))
-         ${buildInsightEventOrderBy(undefined)}`
+         WHERE org_id = ? AND event_date = ? AND event_type IN (SELECT value FROM ${jsonArraySql(db, "?")})
+           AND asin IN (SELECT value FROM ${jsonArraySql(db, "?")})
+         ${buildInsightEventOrderBy(db, undefined)}`
       );
-      const rows = findSnapshotDiffCandidatesStatement.all(orgId, date, JSON.stringify(asins)) as unknown as
+      const rows = findSnapshotDiffCandidatesStatement.all(orgId, date, JSON.stringify(eventTypes), JSON.stringify(asins)) as unknown as
         Pick<InsightEventRow, "id" | "asin" | "event_type" | "category_id">[];
       return rows.map((row) => ({
         id: row.id,
@@ -271,7 +419,7 @@ export function createInsightEventStore(db: DatabaseSync): InsightEventStoreMeth
             `SELECT notes.* FROM insight_event_notes notes
              ${organizationJoin}
              WHERE notes.event_id = ?
-             ORDER BY notes.created_at DESC, notes.rowid DESC`
+             ORDER BY notes.created_at DESC, ${db.dialect === "postgres" ? "notes.note_order" : "notes.rowid"} DESC`
           )
           .all(...(orgId === undefined ? [eventId] : [orgId, eventId])) as unknown as InsightEventNoteRow[]
       ).map(mapInsightEventNote);
@@ -292,7 +440,7 @@ export function createInsightEventStore(db: DatabaseSync): InsightEventStoreMeth
      */
     listTopInsights(date, limit = 5, filters = {}, orgId) {
       const cap = clampLimit(limit);
-      const { sql: where, params } = buildTopInsightWhere(date, filters, orgId);
+      const { sql: where, params } = buildTopInsightWhere(db, date, filters, orgId);
       const rows = db
         .prepare(
           `SELECT * FROM insight_events
@@ -347,12 +495,12 @@ export function createInsightEventStore(db: DatabaseSync): InsightEventStoreMeth
     },
 
     listTopInsightFilterOptions(date, orgId) {
-      const { sql: where, params } = buildTopInsightWhere(date, {}, orgId);
+      const { sql: where, params } = buildTopInsightWhere(db, date, {}, orgId);
       const rows = db
         .prepare(
           `SELECT
-            json_extract(evidence_json, '$.marketplace') AS marketplace,
-            json_extract(evidence_json, '$.categoryName') AS category_name,
+            ${jsonPropertySql(db, "evidence_json", "marketplace")} AS marketplace,
+            ${jsonPropertySql(db, "evidence_json", "categoryName")} AS category_name,
             brand,
             assignee
            FROM insight_events
@@ -368,65 +516,30 @@ export function createInsightEventStore(db: DatabaseSync): InsightEventStoreMeth
     },
 
     upsertInsightEvent(event) {
-      const now = nowIso();
-      const orgId = event.orgId ?? 1;
-      const eventId = scopedInsightEventId(event.id, orgId);
-      const createdAt = event.createdAt ?? now;
-      const updatedAt = event.updatedAt ?? now;
       upsertEventStatement ??= db.prepare(
-        `INSERT INTO insight_events
-         (id, org_id, event_date, asin, brand, category_id, keyword_id, event_type, event_level, event_title,
-          event_summary, attribution_tags_json, evidence_json, score_total, score_level, score_breakdown_json,
-          suggested_action, status, assignee, review_due_date, review_result, user_note, created_at, updated_at)
+        `${insightEventInsertSql}
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-          org_id = excluded.org_id,
-          event_date = excluded.event_date,
-          asin = excluded.asin,
-          brand = excluded.brand,
-          category_id = excluded.category_id,
-          keyword_id = excluded.keyword_id,
-          event_type = excluded.event_type,
-          event_level = excluded.event_level,
-          event_title = excluded.event_title,
-          event_summary = excluded.event_summary,
-          attribution_tags_json = excluded.attribution_tags_json,
-          evidence_json = excluded.evidence_json,
-          score_total = excluded.score_total,
-          score_level = excluded.score_level,
-          score_breakdown_json = excluded.score_breakdown_json,
-          suggested_action = excluded.suggested_action,
-          assignee = COALESCE(excluded.assignee, insight_events.assignee),
-          review_due_date = COALESCE(insight_events.review_due_date, excluded.review_due_date),
-          updated_at = excluded.updated_at`
+         ${insightEventConflictSql} RETURNING *`
       );
-      upsertEventStatement.run(
-        eventId,
-        orgId,
-        event.eventDate,
-        event.asin,
-        event.brand,
-        event.categoryId,
-        event.keywordId,
-        event.eventType,
-        event.eventLevel,
-        event.eventTitle,
-        event.eventSummary,
-        JSON.stringify(event.attributionTags),
-        JSON.stringify(event.evidence),
-        event.scoreTotal,
-        event.scoreLevel,
-        JSON.stringify(event.scoreBreakdown),
-        event.suggestedAction,
-        event.status,
-        normalizeAssignee(event.assignee ?? null),
-        event.reviewDueDate,
-        event.reviewResult,
-        event.userNote,
-        createdAt,
-        updatedAt
-      );
-      return this.getInsightEvent(eventId, orgId)!;
+      const row = upsertEventStatement.get(...bindInsightEvent(event)) as unknown as InsightEventRow;
+      return mapInsightEvent(row);
+    },
+
+    upsertInsightEvents(events) {
+      if (events.length === 0) return [];
+      const persisted: InsightEvent[] = [];
+      const key = (event: InsightEventInput) => scopedInsightEventId(event.id, event.orgId ?? 1);
+      withTransaction(db, () => insertRowsInBatches(
+        db, insightEventInsertSql, events, bindInsightEvent,
+        { sql: insightEventConflictSql, key },
+        (batch, rows) => {
+          const rowsById = new Map((rows as unknown as InsightEventRow[]).map((row) => [row.id, row]));
+          for (const event of batch) {
+            persisted.push(mapInsightEvent(rowsById.get(key(event))!));
+          }
+        }
+      ));
+      return persisted;
     },
 
     updateInsightEventStatus(id, status, reviewDueDate, orgId) {
@@ -479,35 +592,21 @@ export function createInsightEventStore(db: DatabaseSync): InsightEventStoreMeth
       // 然后 markInsightEventReviewed 会把用户手动设的状态强制刷成 REVIEW_PENDING/REVIEWED,
       // 用户的"已忽略"决定被悄悄覆盖。
       const { sql: where, params: queryParams } = buildWhere(
-        whereEq("org_id", params.orgId),
         whereLte("review_due_date", date),
         { clause: "review_due_date IS NOT NULL" },
         { clause: "status IN ('TODO','REVIEW_PENDING')" },
-        whereEq("status", params.status),
-        whereEq("event_level", params.level),
-        whereEq("event_type", params.eventType),
-        whereEq("review_result", params.reviewResult),
-        whereEq("category_id", params.categoryId),
-        whereEq("keyword_id", params.keywordId),
-        whereEq("brand", params.brand),
-        whereEq("asin", params.asin),
-        whereEq("assignee", params.assignee),
-        whereJsonArrayContains("attribution_tags_json", params.attributionTag),
-        whereStrategyTag(params.strategyTag),
-        params.unassignedOnly ? { clause: "assignee IS NULL" } : null,
-        params.coreOnly ? whereCoreOnly() : null,
-        params.newBreakoutOnly ? { clause: "event_type = 'NEW_PRODUCT_BREAKOUT'" } : null
+        ...insightEventFilterConditions(db, params)
       );
       const limit = clampLimit(params.limit);
       const offset = clampOffset(params.offset);
       const pagination = limit > 0
         ? (offset > 0 ? `LIMIT ${limit} OFFSET ${offset}` : `LIMIT ${limit}`)
-        : (offset > 0 ? `LIMIT -1 OFFSET ${offset}` : "");
+        : (offset > 0 ? `LIMIT 9223372036854775807 OFFSET ${offset}` : "");
       return (
         db
           .prepare(
             `SELECT * FROM insight_events ${where}
-             ${buildReviewDueOrderBy(params.sortBy)}
+             ${buildReviewDueOrderBy(db, params.sortBy)}
              ${pagination}`
           )
           .all(...queryParams) as unknown as InsightEventRow[]
@@ -515,9 +614,85 @@ export function createInsightEventStore(db: DatabaseSync): InsightEventStoreMeth
     },
 
     /**
+     * Dashboard trend buckets, aggregated in SQL. The row-based equivalent maps
+     * every event of every day in the window (and every due event, cumulatively)
+     * through `mapInsightEvent` — two JSON payloads per row — only to count five
+     * columns of them. Two grouped queries return the same numbers:
+     *  - one `GROUP BY event_date` over the window for total/open/P0/reviewed/
+     *    validated counters;
+     *  - one `GROUP BY review_due_date` over the backlog up to the window end,
+     *    prefix-summed per day (the original predicate is
+     *    `review_due_date <= day`, so buckets are cumulative).
+     */
+    summarizeInsightEventTrend(dates, params = {}) {
+      if (dates.length === 0) return [];
+      let start = dates[0];
+      let end = dates[0];
+      for (const date of dates) {
+        if (date < start) start = date;
+        if (date > end) end = date;
+      }
+
+      const dailyWhere = buildWhere(
+        whereGte("event_date", start),
+        whereLte("event_date", end),
+        ...insightEventFilterConditions(db, params)
+      );
+      const dailyRows = db.prepare(
+        `SELECT event_date AS day,
+          COUNT(*) AS total_count,
+          SUM(CASE WHEN status IN ('TODO','WATCHING','REVIEW_PENDING') THEN 1 ELSE 0 END) AS open_count,
+          SUM(CASE WHEN event_level = 'P0' THEN 1 ELSE 0 END) AS p0_count,
+          SUM(CASE WHEN review_result IS NOT NULL THEN 1 ELSE 0 END) AS reviewed_count,
+          SUM(CASE WHEN review_result IN ('CONFIRMED','CONTINUING') THEN 1 ELSE 0 END) AS validated_count
+         FROM insight_events ${dailyWhere.sql}
+         GROUP BY event_date`
+      ).all(...dailyWhere.params) as unknown as InsightEventTrendAggregateRow[];
+      const dailyByDate = new Map<string, InsightEventTrendAggregateRow>();
+      for (const row of dailyRows) dailyByDate.set(String(row.day), row);
+
+      const dueWhere = buildWhere(
+        whereLte("review_due_date", end),
+        { clause: "review_due_date IS NOT NULL" },
+        { clause: "status IN ('TODO','REVIEW_PENDING')" },
+        ...insightEventFilterConditions(db, params)
+      );
+      const dueBuckets = (
+        db.prepare(
+          `SELECT review_due_date AS bucket, COUNT(*) AS total
+           FROM insight_events ${dueWhere.sql}
+           GROUP BY review_due_date`
+        ).all(...dueWhere.params) as unknown as ReviewDueBucketRow[]
+      )
+        .map((row) => ({ bucket: String(row.bucket), total: Number(row.total) }))
+        .sort((left, right) => (left.bucket < right.bucket ? -1 : left.bucket > right.bucket ? 1 : 0));
+
+      return dates.map((date) => {
+        const daily = dailyByDate.get(date);
+        const totalCount = daily ? Number(daily.total_count) : 0;
+        const openCount = daily ? Number(daily.open_count) : 0;
+        let reviewDueCount = 0;
+        for (const bucket of dueBuckets) {
+          if (bucket.bucket > date) break;
+          reviewDueCount += bucket.total;
+        }
+        return {
+          date,
+          totalCount,
+          openCount,
+          closedCount: totalCount - openCount,
+          reviewDueCount,
+          p0Count: daily ? Number(daily.p0_count) : 0,
+          reviewedCount: daily ? Number(daily.reviewed_count) : 0,
+          validatedCount: daily ? Number(daily.validated_count) : 0
+        };
+      });
+    },
+
+    /**
      * 原子认领一批 due events 用于复盘:在单个事务内 INSERT INTO insight_review_claims,
      * 避免两个 evaluator / 一次 worker 重启重复评同一批。已存在的 claim 行不重复插入
-     * (INSERT OR IGNORE),所以同一 due event 不会被两个 claim_id 同时拿到。
+     * (ON CONFLICT DO NOTHING),所以同一 due event 不会被两个 claim_id 同时拿到。
      *
      * 在执行 claim 之前会清理 claimed_at 超过 1 小时的 stale claims(防止 evaluator 中途
      * 崩溃把事件永久卡在 in-flight 状态)。
@@ -536,15 +711,15 @@ export function createInsightEventStore(db: DatabaseSync): InsightEventStoreMeth
           options.categoryId !== undefined ? whereEq("category_id", options.categoryId) : null,
           { clause: "NOT EXISTS (SELECT 1 FROM insight_review_claims c WHERE c.event_id = insight_events.id)" }
         );
-        // SQLite INSERT ... SELECT ... ON CONFLICT IGNORE — atomic per-row claim
         db.prepare(
-          `INSERT OR IGNORE INTO insight_review_claims (event_id, claimed_at, claim_id)
+          `INSERT INTO insight_review_claims (event_id, claimed_at, claim_id)
            SELECT id, ?, ? FROM insight_events ${where}
            ORDER BY review_due_date ASC,
             CASE event_level WHEN 'P0' THEN 3 WHEN 'P1' THEN 2 ELSE 1 END DESC,
             score_total DESC,
             id ASC
-           ${limit > 0 ? `LIMIT ${limit}` : ""}`
+           ${limit > 0 ? `LIMIT ${limit}` : ""}
+           ON CONFLICT DO NOTHING`
         ).run(nowIso(), claimId, ...whereParams);
         const rows = db
           .prepare(
@@ -569,46 +744,16 @@ export function createInsightEventStore(db: DatabaseSync): InsightEventStoreMeth
     },
 
     markInsightEventReviewed(id, result, note, nextReviewDueDate = null, orgId) {
-      const now = nowIso();
-      // 把空字符串 / 纯空白归一为 null,避免 COALESCE 把现有 user_note 错刷成 ""。
-      // (route 接收的 body.note 是 nullable 但用户可能传空字符串。)
-      const normalizedNote = note && note.trim().length > 0 ? note : null;
-      const nextStatus = nextReviewDueDate ? "REVIEW_PENDING" : "REVIEWED";
-      const scope = updateScope(orgId);
-      let statement = reviewUpdateStatements.get(scope.sql);
-      if (!statement) {
-        statement = db.prepare(
-          `UPDATE insight_events
-           SET status = CASE WHEN status IN ('WATCHING', 'FOLLOWED', 'IGNORED') THEN status ELSE ? END,
-               review_result = ?,
-               review_due_date = COALESCE(?, review_due_date),
-               user_note = COALESCE(?, user_note),
-               updated_at = ?
-           WHERE id = ?${scope.sql}
-           RETURNING *`
-        );
-        reviewUpdateStatements.set(scope.sql, statement);
-      }
-      let row: InsightEventRow | undefined;
-      withTransaction(db, () => {
-        row = statement.get(
-          nextStatus, result, nextReviewDueDate, normalizedNote, now, id, ...scope.params
-        ) as unknown as InsightEventRow | undefined;
-        if (row && normalizedNote) {
-          insertReviewNoteStatement ??= db.prepare(
-            "INSERT INTO insight_event_notes (id, event_id, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
-          );
-          insertReviewNoteStatement.run(randomUUID(), id, normalizedNote, now, now);
-        }
-      });
-      return row ? mapInsightEvent(row) : null;
+      return markInsightEventsReviewed(new Map([[id, { result, note: note ?? null, nextReviewDueDate }]]), orgId)[0] ?? null;
     },
+
+    markInsightEventsReviewed,
 
     listAsinWatchStates(orgId = 1, asins) {
       if (asins?.length === 0) return [];
       const { sql: where, params } = buildWhere(
         { clause: "org_id = ?", param: orgId },
-        asins && { clause: "asin IN (SELECT value FROM json_each(?))", param: JSON.stringify(asins) }
+        asins && { clause: `asin IN (SELECT value FROM ${jsonArraySql(db, "?")})`, param: JSON.stringify(asins) }
       );
       return (
         db
@@ -659,7 +804,7 @@ export function createInsightEventStore(db: DatabaseSync): InsightEventStoreMeth
   };
 }
 
-function buildInsightEventOrderBy(sortBy: InsightEventSortKey | undefined): string {
+function buildInsightEventOrderBy(db: StoreDatabase, sortBy: InsightEventSortKey | undefined): string {
   if (sortBy === "score") {
     return `ORDER BY score_total DESC, ${insightEventLevelOrderSql} DESC, updated_at DESC, id ASC`;
   }
@@ -667,10 +812,10 @@ function buildInsightEventOrderBy(sortBy: InsightEventSortKey | undefined): stri
     return `ORDER BY ${insightEventLevelOrderSql} DESC, score_total DESC, updated_at DESC, id ASC`;
   }
   if (sortBy === "rankChange") {
-    return `ORDER BY COALESCE(CAST(json_extract(evidence_json, '$.rankChange') AS REAL), ${insightEventMissingNumericSortValue}) DESC, score_total DESC, id ASC`;
+    return `ORDER BY COALESCE(${jsonNumberSql(db, "evidence_json", "rankChange")}, ${insightEventMissingNumericSortValue}) DESC, score_total DESC, id ASC`;
   }
   if (sortBy === "reviewChange") {
-    return `ORDER BY COALESCE(CAST(json_extract(evidence_json, '$.reviewCountChange') AS REAL), ${insightEventMissingNumericSortValue}) DESC, score_total DESC, id ASC`;
+    return `ORDER BY COALESCE(${jsonNumberSql(db, "evidence_json", "reviewCountChange")}, ${insightEventMissingNumericSortValue}) DESC, score_total DESC, id ASC`;
   }
   if (sortBy === "createdAt") {
     return "ORDER BY created_at DESC, score_total DESC, id ASC";
@@ -704,12 +849,13 @@ function nextIsoDate(date: string): string {
 }
 
 function buildTopInsightWhere(
+  db: StoreDatabase,
   date: string,
   filters: TopInsightFilters = {},
   orgId?: number
 ): {
   sql: string;
-  params: SQLInputValue[];
+  params: StoreValue[];
 } {
   return buildWhere(
     whereEq("org_id", orgId),
@@ -718,10 +864,10 @@ function buildTopInsightWhere(
     { clause: "status IN ('TODO','WATCHING','REVIEW_PENDING')" },
     { clause: "asin IS NOT NULL" },
     filters.marketplace
-      ? { clause: "json_extract(evidence_json, '$.marketplace') = ?", param: filters.marketplace }
+      ? { clause: `${jsonPropertySql(db, "evidence_json", "marketplace")} = ?`, param: filters.marketplace }
       : null,
     filters.categoryName
-      ? { clause: "json_extract(evidence_json, '$.categoryName') = ?", param: filters.categoryName }
+      ? { clause: `${jsonPropertySql(db, "evidence_json", "categoryName")} = ?`, param: filters.categoryName }
       : null,
     whereEq("brand", filters.brand),
     whereEq("assignee", filters.assignee)
@@ -734,11 +880,42 @@ function uniqueSorted(values: Array<string | null>): string[] {
   ).sort((left, right) => left.localeCompare(right));
 }
 
-function buildReviewDueOrderBy(sortBy: InsightEventSortKey | undefined): string {
+function buildReviewDueOrderBy(db: StoreDatabase, sortBy: InsightEventSortKey | undefined): string {
   if (sortBy) {
-    return buildInsightEventOrderBy(sortBy);
+    return buildInsightEventOrderBy(db, sortBy);
   }
   return `ORDER BY review_due_date ASC, ${insightEventLevelOrderSql} DESC, score_total DESC, id ASC`;
+}
+
+function bindInsightEvent(event: InsightEventInput): StoreValue[] {
+  const now = nowIso();
+  const orgId = event.orgId ?? 1;
+  return [
+    scopedInsightEventId(event.id, orgId),
+    orgId,
+    event.eventDate,
+    event.asin,
+    event.brand,
+    event.categoryId,
+    event.keywordId,
+    event.eventType,
+    event.eventLevel,
+    event.eventTitle,
+    event.eventSummary,
+    JSON.stringify(event.attributionTags),
+    JSON.stringify(event.evidence),
+    event.scoreTotal,
+    event.scoreLevel,
+    JSON.stringify(event.scoreBreakdown),
+    event.suggestedAction,
+    event.status,
+    normalizeAssignee(event.assignee ?? null),
+    event.reviewDueDate,
+    event.reviewResult,
+    event.userNote,
+    event.createdAt ?? now,
+    event.updatedAt ?? now
+  ];
 }
 
 function mapInsightEvent(row: InsightEventRow): InsightEvent {
@@ -813,7 +990,7 @@ function scopedInsightEventId(id: string, orgId: number): string {
   return `org:${orgId}|${id}`;
 }
 
-function updateScope(orgId: number | undefined): { sql: string; params: SQLInputValue[] } {
+function updateScope(orgId: number | undefined): { sql: string; params: StoreValue[] } {
   return orgId === undefined
     ? { sql: "", params: [] }
     : { sql: " AND org_id = ?", params: [orgId] };

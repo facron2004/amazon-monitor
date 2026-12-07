@@ -1,7 +1,74 @@
 import { chromium } from "playwright";
+import type { BestSellerProductInput, CategoryMonitor } from "@amazon-monitor/shared";
 import { expect, it, vi } from "vitest";
+import { createAmazonContext } from "./context.js";
+import { collectMissingBestSellerDetails, type BestSellerDetailCacheValue } from "./detail-collector.js";
 import { readDetailWithRetry, resolveBrandFromStorePage } from "./detail-collector-page.js";
 import { extractProductDetailRanks } from "./parsers/product-detail-parser.js";
+
+vi.mock("./browser.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./browser.js")>(),
+  setDeliveryZipCode: vi.fn(async () => undefined)
+}));
+
+it("opens one detail document per shared product across Chromium category contexts", async () => {
+  const browser = await chromium.launch({ headless: true, args: ["--host-resolver-rules=MAP * ~NOTFOUND"] });
+  const date = "2026-12-07";
+  const category: CategoryMonitor = {
+    id: 1, orgId: 1, name: "Fixture", marketplace: "amazon.com", categoryUrl: "https://www.amazon.com/zgbs/fixture",
+    categoryPath: null, crawlTopN: 3, status: "enabled", createdAt: date, updatedAt: date,
+    lastCollectedAt: null, todayStatus: "pending"
+  };
+  const products: BestSellerProductInput[] = ["B000000001", "B000000002", "B000000003"].map((asin, index) => ({
+    asin, rank: index + 1, title: "First list title", brand: "FixtureBrand", imageUrl: "", productUrl: `https://www.amazon.com/dp/${asin}`,
+    currentPrice: 119.99, originalPrice: null, couponText: null, currency: "$", rating: null, reviewCount: null, isPrime: true,
+    dealBadge: null, bsrRank: null, bsrCategory: null
+  }));
+  const otherProducts = products.map((product) => ({ ...product, rank: product.rank + 10, currentPrice: null, isPrime: false }));
+  let navigations = 0;
+  vi.stubEnv("AMAZON_COLLECT_DETAIL_CONCURRENCY", "3");
+  vi.stubEnv("AMAZON_COLLECT_DETAIL_CACHE_ITEMS", "100");
+  vi.stubEnv("AMAZON_COLLECT_MAX_DETAIL_PRODUCTS", "3");
+  vi.stubEnv("AMAZON_BESTSELLER_DETAIL_TOP_N", "3");
+  vi.stubEnv("AMAZON_COLLECT_BLOCK_RESOURCES", "false");
+  try {
+    const contextOptions = { locale: "en-US", acceptLanguage: "en-US", marketplace: category.marketplace };
+    const [owner, waiter] = await Promise.all([createAmazonContext(browser, contextOptions), createAmazonContext(browser, contextOptions)]);
+    await Promise.all([owner, waiter].map((context) => context.route("**/*", (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (!request.isNavigationRequest() || url.origin !== "https://www.amazon.com" || !url.pathname.startsWith("/dp/")) return route.abort();
+      navigations += 1;
+      return route.fulfill({ contentType: "text/html", body: `
+        <h1 id="productTitle">Fixture Detail</h1>
+        <span id="priceblock_ourprice">$129.99</span>
+        <span id="acrPopover" title="4.6 out of 5 stars"></span>
+        <span id="acrCustomerReviewText">2,345 ratings</span>
+      ` });
+    })));
+    async function readBoth(forceRefresh: boolean) {
+      const cache = new Map<string, BestSellerDetailCacheValue>();
+      return Promise.all([
+        collectMissingBestSellerDetails(owner, category, products, 1, date, cache),
+        collectMissingBestSellerDetails(waiter, { ...category, id: 2 }, otherProducts, 2, date, cache, { forceRefresh })
+      ]);
+    }
+
+    const independent = await readBoth(true);
+    expect(navigations).toBe(6);
+    navigations = 0;
+    const shared = await readBoth(false);
+    expect(navigations).toBe(3);
+    const withoutTimestamps = (lists: BestSellerProductInput[][]) => lists.map((list) => list.map(({ detailCollectedAt: _time, ...product }) => product));
+    expect(withoutTimestamps(shared)).toEqual(withoutTimestamps(independent));
+    expect(shared[1].map(({ rank, currentPrice, reviewCount }) => ({ rank, currentPrice, reviewCount }))).toEqual(
+      [11, 12, 13].map((rank) => ({ rank, currentPrice: 129.99, reviewCount: 2345 }))
+    );
+  } finally {
+    await browser.close();
+    vi.unstubAllEnvs();
+  }
+}, 20_000);
 
 it("skips unrelated rank nodes but keeps hidden and rendered rank fallbacks", async () => {
   const browser = await chromium.launch({ headless: true });

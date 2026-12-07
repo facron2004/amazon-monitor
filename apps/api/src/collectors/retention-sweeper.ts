@@ -5,7 +5,19 @@ export interface RetentionSweeperOptions {
   intervalMs: number;
   pruneLogs: (days: number) => number;
   pruneScreenshots: (days: number) => Promise<{ deleted: number; freedBytes: number }>;
-  onResult?: (result: { deletedLogs: number; deletedScreenshots: number; freedBytes: number }) => void;
+  /** 0 keeps every SERP snapshot; >0 deletes rows older than the window. */
+  snapshotDays?: number;
+  /** 0 keeps every category BSR snapshot. */
+  categorySnapshotDays?: number;
+  pruneSnapshots?: (days: number) => number;
+  pruneCategorySnapshots?: (days: number) => number;
+  onResult?: (result: {
+    deletedLogs: number;
+    deletedScreenshots: number;
+    freedBytes: number;
+    deletedSnapshots?: number;
+    deletedCategorySnapshots?: number;
+  }) => void;
   onError?: (error: unknown) => void;
 }
 
@@ -18,18 +30,30 @@ export interface RetentionSweeperOptions {
  */
 export function startRetentionSweeper(options: RetentionSweeperOptions): () => void {
   if (options.intervalMs <= 0) return () => undefined;
+  let stopped = false;
 
   const sweep = async (): Promise<void> => {
     try {
       const deletedScreenshots = await options.pruneScreenshots(options.screenshotDays);
+      if (stopped) return;
       const deletedLogs = options.pruneLogs(options.logDays);
+      const deletedSnapshots =
+        options.pruneSnapshots && (options.snapshotDays ?? 0) > 0
+          ? options.pruneSnapshots(options.snapshotDays ?? 0)
+          : 0;
+      const deletedCategorySnapshots =
+        options.pruneCategorySnapshots && (options.categorySnapshotDays ?? 0) > 0
+          ? options.pruneCategorySnapshots(options.categorySnapshotDays ?? 0)
+          : 0;
       options.onResult?.({
         deletedLogs,
         deletedScreenshots: deletedScreenshots.deleted,
-        freedBytes: deletedScreenshots.freedBytes
+        freedBytes: deletedScreenshots.freedBytes,
+        ...(deletedSnapshots > 0 ? { deletedSnapshots } : {}),
+        ...(deletedCategorySnapshots > 0 ? { deletedCategorySnapshots } : {})
       });
     } catch (error) {
-      options.onError?.(error);
+      if (!stopped) options.onError?.(error);
     }
   };
 
@@ -40,6 +64,7 @@ export function startRetentionSweeper(options: RetentionSweeperOptions): () => v
   timer.unref?.();
 
   return () => {
+    stopped = true;
     clearInterval(timer);
   };
 }

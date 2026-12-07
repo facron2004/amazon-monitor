@@ -10,6 +10,8 @@ import {
 } from "@lucide/vue";
 import { storeToRefs } from "pinia";
 import { useCompetitorStore } from "../stores/competitor";
+import { openAmazonProduct } from "../utils/amazon-product-link";
+import type { CompetitorPoolItem } from "@amazon-monitor/shared";
 
 const store = useCompetitorStore();
 const { competitorInsightSuggestion, yesterdayKpiDelta } = storeToRefs(store);
@@ -18,12 +20,12 @@ const emit = defineEmits<{
   (event: "open-insights", asin?: string): void;
 }>();
 
-function openAmazonByAsin(asin: string): void {
-  window.open(
-    `https://www.amazon.com/dp/${asin}`,
-    "_blank",
-    "noopener,noreferrer",
-  );
+function openAmazonByAsin(item: CompetitorPoolItem): void {
+  openAmazonProduct({
+    asin: item.asin,
+    marketplace: item.marketplace,
+    productUrl: item.latestProductUrl
+  });
 }
 
 const TONE_ICON: Record<"price" | "activity" | "core" | "neutral", LucideIcon> =
@@ -112,7 +114,7 @@ function statDeltaText(
             class="competitor-insight-top-external"
             :aria-label="`在 Amazon 打开 ${item.asin}`"
             title="在 Amazon 打开"
-            @click="openAmazonByAsin(item.asin)"
+            @click="openAmazonByAsin(item)"
           >
             <ExternalLink :size="13" />
           </button>
