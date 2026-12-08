@@ -26,16 +26,22 @@ export interface RawReviewCard {
 export function extractRawReviewCards(): RawReviewCard[] {
   const cards = Array.from(document.querySelectorAll<HTMLElement>('[data-hook="review"]'));
   return cards.map((card) => {
+    const ratingEl = card.querySelector<HTMLElement>('[data-hook*="review-star-rating"] .a-icon-alt');
     const ratingText =
-      card.querySelector<HTMLElement>('[data-hook*="review-star-rating"] .a-icon-alt')?.getAttribute("title")?.trim()
-      ?? card.querySelector<HTMLElement>('i.a-icon-star .a-icon-alt, i.a-icon-star-small .a-icon-alt')?.textContent?.trim()
-      ?? "";
+      ratingEl?.getAttribute("title")?.trim()
+      || ratingEl?.textContent?.trim()
+      || card.querySelector<HTMLElement>('i.a-icon-star .a-icon-alt, i.a-icon-star-small .a-icon-alt')?.textContent?.trim()
+      || "";
     const title = (card.querySelector<HTMLElement>('[data-hook="review-title"]')?.innerText ?? "").trim();
     const body = (card.querySelector<HTMLElement>('[data-hook="review-body"]')?.innerText ?? "").trim();
     const dateText = (card.querySelector<HTMLElement>('[data-hook="review-date"]')?.innerText ?? "").trim();
     const reviewerName = (card.querySelector<HTMLElement>(".a-profile-name")?.innerText ?? "").trim();
     const variantText = (card.querySelector<HTMLElement>('[data-hook="format-strip"]')?.innerText ?? "").trim();
-    const verifiedText = (card.querySelector<HTMLElement>('[data-hook="cr-validation-info"]')?.innerText ?? "").trim();
+    const verifiedText = Array.from(
+      card.querySelectorAll<HTMLElement>('[data-hook="avp-badge"], [data-hook="avp-badge-linkless"], [data-hook="cr-validation-info"]')
+    )
+      .map((el) => (el.innerText || el.textContent || "").trim())
+      .find(Boolean) ?? "";
     const helpfulText = (card.querySelector<HTMLElement>('[data-hook="helpful-vote-statement"]')?.innerText ?? "").trim();
     return {
       externalId: (card.id || "").trim(),
@@ -108,7 +114,7 @@ export function parseReviewDateText(value: string): string | null {
 
   const monthNames = monthNameToNumber();
   // "14 March 2026" / "14. März 2026" / "14 de marzo de 2026" / "14 mars 2026"
-  const dayFirst = text.match(/(\d{1,2})(?:\s*\.|\s*(?:th|st|nd|rd))?\s+(?:de\s+|d['’]\s+|del\s+|am\s+|le\s+|il\s+|el\s+)?([A-Za-zÀ-ÿ]+)\s*(?:de\s+|del\s+|d['’]\s+)?,?\s*(\d{4})/);
+  const dayFirst = text.match(/(\d{1,2})(?:\s*\.|\s*(?:th|st|nd|rd|er|º|°))?\s+(?:de\s+|d['’]\s+|del\s+|am\s+|le\s+|il\s+|el\s+)?([A-Za-zÀ-ÿ]+)\s*(?:de\s+|del\s+|d['’]\s+)?,?\s*(\d{4})/);
   if (dayFirst) {
     const month = monthNames[dayFirst[2].toLowerCase()];
     if (month) return formatIsoDate(Number(dayFirst[3]), month, Number(dayFirst[1]));
@@ -138,10 +144,10 @@ export function parseReviewVariant(value: string): string | null {
 export function parseHelpfulVotes(value: string): number | null {
   const text = value.replace(/\s+/g, " ").trim();
   if (!text) return null;
-  if (/^(one|eine[rn]?|uno|une|1人)\b/i.test(text)) return 1;
-  const match = text.match(/(\d[\d,，.]*)/);
+  if (/^(?:a\s+)?(?:one|eine[rn]?|uno|une|una|1人)\b/i.test(text)) return 1;
+  const match = text.match(/(\d{1,3}(?:[.,， \t\u00A0\u202F]\d{3})+|\d+)/);
   if (!match) return null;
-  const parsed = Number(match[1].replace(/[,,，.]/g, ""));
+  const parsed = Number(match[1].replace(/[.,， \t\u00A0\u202F]/g, ""));
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
@@ -176,18 +182,18 @@ function formatIsoDate(year: number, month: number, day: number): string | null 
 }
 
 const monthNamesByNumber: string[][] = [
-  ["january", "januar", "janvier", "enero", "gennaio", "janeiro", "janeiro"],
-  ["february", "februar", "février", "febrero", "febbraio", "fevereiro"],
-  ["march", "märz", "marz", "mars", "marzo", "março"],
+  ["january", "januar", "janvier", "enero", "gennaio", "janeiro"],
+  ["february", "februar", "février", "fevrier", "febrero", "febbraio", "fevereiro"],
+  ["march", "märz", "marz", "maerz", "mars", "marzo", "março"],
   ["april", "avril", "abril", "aprile"],
   ["may", "mai", "mayo", "maggio", "maio"],
   ["june", "juni", "juin", "junio", "giugno", "junho"],
   ["july", "juli", "juillet", "julio", "luglio", "julho"],
-  ["august", "augustus", "agosto", "août"],
-  ["september", "setiembre", "septembre", "setembro"],
+  ["august", "augustus", "agosto", "août", "aout"],
+  ["september", "septiembre", "setiembre", "septembre", "settembre", "setembro"],
   ["october", "oktober", "octobre", "octubre", "ottobre", "outubro"],
   ["november", "novembre", "noviembre", "novembro"],
-  ["december", "dezember", "décembre", "diciembre", "dicembre", "dezembro"]
+  ["december", "dezember", "décembre", "decembre", "diciembre", "dicembre", "dezembro"]
 ];
 
 function monthNameToNumber(): Record<string, number> {

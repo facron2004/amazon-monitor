@@ -2,7 +2,7 @@ import type { StoreDatabase } from "./store-database.js";
 import { buildWhere, whereEq } from "./sql-utils.js";
 import type { CollectionFreshness, ProductSyncStatus } from "@amazon-monitor/shared";
 
-type TaskType = CollectionFreshness["taskType"];
+type TaskType = CollectionFreshness["taskType"] | "competitor_voc";
 type JobStatus = CollectionFreshness["lastStatus"];
 
 interface QueueFreshnessRow {
@@ -93,6 +93,16 @@ function latestSnapshotFreshness(
       `).get(scope, scope) as SnapshotFreshnessRow | undefined;
     return row ?? null;
   }
+  if (taskType === "competitor_voc") {
+    const row = db.prepare(`
+        SELECT 'amazon_playwright' AS data_source, state.last_success_at AS last_synced_at, state.sync_status
+        FROM amazon_competitor_review_sync state
+        WHERE (CAST(? AS TEXT) IS NULL OR state.org_id = ?) AND state.last_success_at IS NOT NULL
+        ORDER BY state.last_success_at DESC
+        LIMIT 1
+      `).get(scope, scope) as SnapshotFreshnessRow | undefined;
+    return row ?? null;
+  }
   const bySynced = snapshotCandidate(db, `
       SELECT snapshot.data_source, snapshot.last_synced_at, snapshot.sync_status, snapshot.created_at, snapshot.id
       FROM amazon_bestseller_rank_snapshot snapshot
@@ -128,7 +138,7 @@ export function getCollectionFreshness(
   db: StoreDatabase,
   orgId?: number
 ): CollectionFreshness[] {
-  const taskTypes = ["category", "keyword", "review_voc"] as const;
+  const allTaskTypes = ["category", "competitor_voc", "keyword", "review_voc"] as const;
   const where = buildWhere({ clause: "q.task_type = ?" }, whereEq("q.org_id", orgId));
   // Materialize each single-row aggregate so PostgreSQL can plan each type
   // independently without scheduling parallel workers for the union.
@@ -144,10 +154,12 @@ export function getCollectionFreshness(
   `;
   const rows = db.prepare(`
     WITH category AS MATERIALIZED (${byTypeSql}),
+      competitor_voc AS MATERIALIZED (${byTypeSql}),
       keyword AS MATERIALIZED (${byTypeSql}),
       review_voc AS MATERIALIZED (${byTypeSql}),
       by_type AS (
         SELECT * FROM category
+        UNION ALL SELECT * FROM competitor_voc
         UNION ALL SELECT * FROM keyword
         UNION ALL SELECT * FROM review_voc
       )
@@ -156,7 +168,7 @@ export function getCollectionFreshness(
       latest.status AS last_status, latest.error_message AS last_error_message
     FROM by_type
     JOIN amazon_collect_job_queue latest ON latest.id = by_type.latest_id
-  `).all(...taskTypes.flatMap((taskType) => [taskType, taskType, ...where.params])) as unknown as QueueFreshnessRow[];
+  `).all(...allTaskTypes.flatMap((taskType) => [taskType, taskType, ...where.params])) as unknown as QueueFreshnessRow[];
   const queueByType = new Map(rows.map((row) => [row.task_type, row]));
   const configured = db.prepare(`
     SELECT
@@ -166,20 +178,40 @@ export function getCollectionFreshness(
         WHERE (CAST(? AS TEXT) IS NULL OR org_id = ?)) AS category_count,
       (SELECT COUNT(*) FROM own_products
         WHERE status = 'active' AND asin IS NOT NULL AND TRIM(asin) <> ''
-          AND (CAST(? AS TEXT) IS NULL OR org_id = ?)) AS review_voc_count
-  `).get(orgId ?? null, orgId ?? null, orgId ?? null, orgId ?? null, orgId ?? null, orgId ?? null) as {
+          AND (CAST(? AS TEXT) IS NULL OR org_id = ?)) AS review_voc_count,
+      (SELECT COUNT(*) FROM amazon_competitor_pool
+        WHERE status = 1 AND asin IS NOT NULL AND TRIM(asin) <> ''
+          AND (CAST(? AS TEXT) IS NULL OR org_id = ?)) AS competitor_voc_count
+  `).get(
+    orgId ?? null, orgId ?? null,
+    orgId ?? null, orgId ?? null,
+    orgId ?? null, orgId ?? null,
+    orgId ?? null, orgId ?? null
+  ) as {
     keyword_count: number;
     category_count: number;
     review_voc_count: number;
+    competitor_voc_count: number;
   };
+
+  const competitorSnapshot = latestSnapshotFreshness(db, "competitor_voc", orgId);
+  const includeCompetitorVoc =
+    Number(configured.competitor_voc_count) > 0 ||
+    queueByType.has("competitor_voc") ||
+    competitorSnapshot !== null;
+  const taskTypes = includeCompetitorVoc
+    ? allTaskTypes
+    : (["category", "keyword", "review_voc"] as const);
 
   return taskTypes.map((taskType) => {
     const queue = queueByType.get(taskType);
-    const snapshot = latestSnapshotFreshness(db, taskType, orgId);
+    const snapshot = taskType === "competitor_voc"
+      ? competitorSnapshot
+      : latestSnapshotFreshness(db, taskType, orgId);
     const lastStatus = queue?.last_status ?? null;
     const syncStatus = resolveSyncStatus(lastStatus, snapshot?.sync_status ?? null);
     return {
-      taskType,
+      taskType: taskType as CollectionFreshness["taskType"],
       lastCompletedAt: queue?.last_completed_at ?? null,
       lastStartedAt: queue?.last_started_at ?? null,
       lastStatus,

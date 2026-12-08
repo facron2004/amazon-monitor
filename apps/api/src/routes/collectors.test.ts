@@ -2,8 +2,11 @@ import { DatabaseSync } from "node:sqlite";
 import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { isoDate } from "@amazon-monitor/shared";
+import { resetCollectionBreakers, recordCollectionBlocked } from "../collect-breaker.js";
 import { createApiApp } from "../server.js";
 import { createStore, initSchema } from "../store.js";
+import type { WorkerHeartbeatWithRuntimeInput } from "../store/worker-store.js";
+import { resetReviewCollectionCircuitBreaker } from "../review-voc-pipeline.js";
 import { workerSpawnOptions } from "./collectors.js";
 import { restartWorkerInProcess } from "../worker.js";
 import { recordDetailCacheMiss, resetDetailCacheStats } from "../amazon/detail-cache-stats.js";
@@ -13,6 +16,9 @@ vi.mock("../worker.js", () => ({ restartWorkerInProcess: vi.fn() }));
 afterEach(() => {
   delete process.env.AMAZON_MONITOR_API_KEY;
   delete process.env.RUN_WORKER;
+  resetCollectionBreakers();
+  resetReviewCollectionCircuitBreaker();
+  resetDetailCacheStats();
   vi.mocked(restartWorkerInProcess).mockReset();
 });
 
@@ -558,15 +564,26 @@ describe("collector routes", () => {
       concurrentPeak: expect.any(Number),
       activeLeases: expect.any(Number),
       idleCloses: expect.any(Number),
+      breakers: expect.any(Array),
+      pacers: expect.objectContaining({
+        search: expect.any(Object),
+        category: expect.any(Object),
+        detail: expect.any(Object),
+        review: expect.any(Object)
+      }),
+      source: "local",
+      snapshotAt: null,
       // Proxy-pool diagnostics: how often a launch had to fall back to a direct connection.
       proxy: expect.objectContaining({
         configuredStaticProxies: expect.any(Number),
         activeStaticProxies: expect.any(Number),
+        coolingDownStaticProxies: expect.any(Number),
         maxFailures: expect.any(Number),
         dynamicApiConfigured: expect.any(Boolean),
         dynamicApiFailureCount: expect.any(Number),
         directConnectionRequests: expect.any(Number),
-        exhaustedEvents: expect.any(Number)
+        exhaustedEvents: expect.any(Number),
+        failClosed: expect.any(Boolean)
       })
     });
     expect(response.body.activeLeases).toBeGreaterThanOrEqual(0);
@@ -889,9 +906,12 @@ describe("collector routes", () => {
     expect(response.body.category.viewport.width).toBeGreaterThan(0);
     expect(response.body.detail.concurrency).toBeGreaterThanOrEqual(1);
     expect(response.body.detail.cacheMaxItems).toBeGreaterThan(0);
-    expect(["domcontentloaded", "commit", "load"]).toContain(response.body.detail.waitUntil);
+    expect(response.body.detail.waitUntil).toEqual(expect.stringMatching(/^(domcontentloaded|commit|load)$/));
     expect(response.body.detail.settleMs).toBeGreaterThanOrEqual(0);
+    expect(response.body.detail.detailFailureLimit).toBeGreaterThanOrEqual(1);
     expect(response.body.browser.waitForNetworkIdle).toEqual(expect.any(Boolean));
+    expect(response.body.browser.marketplaceFidelityMode).toEqual(expect.any(String));
+    expect(response.body.browser.proxyFailClosed).toEqual(expect.any(Boolean));
     expect(response.body.review.criticalNegativeThreshold).toBeGreaterThanOrEqual(1);
     expect(response.body.review.topPassSampleThreshold).toBeGreaterThanOrEqual(1);
     expect(response.body.review.topStarPages).toBeGreaterThanOrEqual(0);
@@ -901,6 +921,7 @@ describe("collector routes", () => {
     expect(response.body.review.retryCount).toBeGreaterThanOrEqual(0);
     expect(response.body.review.pageDelayMs).toBeGreaterThanOrEqual(0);
     expect(response.body.review.breakerPauseMs).toBeGreaterThanOrEqual(0);
+    expect(response.body.review.reviewBreakerThreshold).toBeGreaterThanOrEqual(1);
     expect(response.body.browser.reuseEnabled).toEqual(expect.any(Boolean));
     expect(response.body.review.maxPages).toBeGreaterThanOrEqual(1);
     expect(response.body.review.collectionConcurrency).toBeGreaterThanOrEqual(1);
@@ -917,6 +938,7 @@ describe("collector routes", () => {
     expect(response.body.thresholds.opportunityRatingFloor).toBeGreaterThan(0);
     expect(response.body.thresholds.opportunityRatingFloor).toBeLessThanOrEqual(5);
     expect(response.body.thresholds.opportunityMinProducts).toBeGreaterThanOrEqual(1);
+    expect(response.body.thresholds.collectBreakerThreshold).toBeGreaterThanOrEqual(1);
 
     db.close();
   });
@@ -1230,7 +1252,7 @@ describe("collector routes", () => {
     db.close();
   });
 
-  it("reports keyword SERP render coverage against the 16-per-page baseline", async () => {
+  it("reports keyword SERP render coverage against results_per_page or the 48-per-page default", async () => {
     const db = new DatabaseSync(":memory:");
     initSchema(db);
     const store = createStore(db);
@@ -1240,6 +1262,7 @@ describe("collector routes", () => {
     const today = new Date().toISOString().slice(0, 10);
     const thin = store.createKeyword({ keyword: "thin serp", marketplace: "amazon.com", status: "enabled" });
     const full = store.createKeyword({ keyword: "full serp", marketplace: "amazon.com", status: "enabled" });
+    const custom = store.createKeyword({ keyword: "custom serp", marketplace: "amazon.com", status: "enabled" });
     const snapshot = (keyword: { id: number; keyword: string; marketplace: string }, pageNo: number, position: number) => ({
       keywordId: keyword.id,
       keyword: keyword.keyword,
@@ -1247,8 +1270,8 @@ describe("collector routes", () => {
       snapshotDate: today,
       pageNo,
       positionInPage: position,
-      absoluteRank: (pageNo - 1) * 16 + position,
-      organicRank: (pageNo - 1) * 16 + position,
+      absoluteRank: (pageNo - 1) * 48 + position,
+      organicRank: (pageNo - 1) * 48 + position,
       sponsoredRank: null,
       asin: `B0SERP${keyword.id}${pageNo}${position}`,
       title: "Product",
@@ -1279,20 +1302,171 @@ describe("collector routes", () => {
     });
     const items = [];
     for (let pageNo = 1; pageNo <= 2; pageNo += 1) {
-      for (let position = 1; position <= 8; position += 1) items.push(snapshot(thin, pageNo, position));
-      for (let position = 1; position <= 16; position += 1) items.push(snapshot(full, pageNo, position));
+      for (let position = 1; position <= 24; position += 1) items.push(snapshot(thin, pageNo, position));
+      for (let position = 1; position <= 48; position += 1) items.push(snapshot(full, pageNo, position));
+      for (let position = 1; position <= 16; position += 1) items.push(snapshot(custom, pageNo, position));
     }
     store.insertSnapshots(items as never);
+    // Explicit summary overrides the 48-per-page default for custom serp.
+    store.replaceKeywordSerpForDate(
+      custom.id,
+      today,
+      items.filter((item) => item.keywordId === custom.id) as never,
+      [
+        {
+          keywordId: custom.id,
+          keyword: custom.keyword,
+          marketplace: custom.marketplace,
+          snapshotDate: today,
+          pageNo: 1,
+          resultStart: 1,
+          resultEnd: 16,
+          resultTotal: 200,
+          resultsPerPage: 16,
+          resultText: "1-16 of 200 results"
+        }
+      ]
+    );
 
     const response = await api.get("/api/collectors/keyword-serp-coverage?days=7").expect(200);
-    expect(response.body.rows).toHaveLength(2);
+    expect(response.body.rows).toHaveLength(3);
     const thinRow = response.body.rows.find((row: { keyword: string }) => row.keyword === "thin serp");
-    expect(thinRow).toMatchObject({ cards: 16, pages: 2, coverageRate: 50 });
+    expect(thinRow).toMatchObject({ cards: 48, pages: 2, coverageRate: 50 });
     const fullRow = response.body.rows.find((row: { keyword: string }) => row.keyword === "full serp");
-    expect(fullRow).toMatchObject({ cards: 32, pages: 2, coverageRate: 100 });
+    expect(fullRow).toMatchObject({ cards: 96, pages: 2, coverageRate: 100 });
+    const customRow = response.body.rows.find((row: { keyword: string }) => row.keyword === "custom serp");
+    expect(customRow).toMatchObject({ cards: 32, pages: 2, coverageRate: 100 });
     expect(response.body.lowCoverage.map((row: { keyword: string }) => row.keyword)).toEqual(["thin serp"]);
 
     db.close();
+  });
+
+  it("reads detached worker heartbeat telemetry and raises proxy_exhausted + breaker_open alerts", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    try {
+      const capturedAt = new Date().toISOString();
+      const workerSnapshot = {
+        capturedAt,
+        browserPool: { launches: 4, reuses: 12, concurrentPeak: 2, activeLeases: 1, idleCloses: 1 },
+        proxyPool: {
+          configuredStaticProxies: 2,
+          activeStaticProxies: 0,
+          coolingDownStaticProxies: 2,
+          maxFailures: 3,
+          dynamicApiConfigured: false,
+          dynamicApiFailureCount: 0,
+          directConnectionRequests: 1,
+          exhaustedEvents: 3,
+          lastExhaustedAt: capturedAt,
+          failClosed: true
+        },
+        pacers: {
+          search: { minIntervalMs: 3000, jitterMs: 1500, blockPenaltyMs: 30000, consecutiveBlocks: 2, cooldownRemainingMs: 12_000 }
+        },
+        breakers: [
+          {
+            taskType: "keyword_collect",
+            marketplace: "amazon.com",
+            consecutiveBlocks: 3,
+            pausedUntil: new Date(Date.now() + 600_000).toISOString(),
+            pausedForMs: 600_000
+          }
+        ],
+        detailCache: {
+          hits: 1,
+          misses: 15,
+          bySource: { keyword: { hits: 1, misses: 10 }, category: { hits: 0, misses: 5 } }
+        }
+      };
+
+      const heartbeatInput: WorkerHeartbeatWithRuntimeInput = {
+        workerId: "detached-worker-1",
+        pid: 424242,
+        host: "worker-host",
+        startedAt: capturedAt,
+        version: "1.0.0",
+        runtimeMetricsJson: JSON.stringify(workerSnapshot)
+      };
+      (store.recordWorkerHeartbeat as (input: WorkerHeartbeatWithRuntimeInput) => void)(heartbeatInput);
+
+      const pool = await api.get("/api/collectors/browser-pool").expect(200);
+      expect(pool.body).toMatchObject({
+        launches: 4,
+        reuses: 12,
+        source: "worker_heartbeat",
+        snapshotAt: capturedAt,
+        proxy: expect.objectContaining({ exhaustedEvents: 3, failClosed: true }),
+        breakers: [expect.objectContaining({ taskType: "keyword_collect", marketplace: "amazon.com" })]
+      });
+
+      const cache = await api.get("/api/collectors/detail-cache").expect(200);
+      expect(cache.body).toEqual(workerSnapshot.detailCache);
+
+      const overview = await api.get("/api/collectors/overview").expect(200);
+      expect(overview.body.detailCache).toEqual({ hits: 1, misses: 15, hitRate: 6 });
+
+      const alerts = await api.get("/api/collectors/alerts").expect(200);
+      const alertCodes = alerts.body.alerts.map((item: { code: string }) => item.code);
+      expect(alertCodes).toEqual(expect.arrayContaining(["proxy_exhausted", "breaker_open", "detail_cache_low"]));
+
+      // When RUN_WORKER=true, local in-process telemetry is preferred instead of heartbeat snapshot.
+      process.env.RUN_WORKER = "true";
+      recordCollectionBlocked("category_collect", "amazon.de", { threshold: 1, pauseMs: 120_000 });
+      const localPool = await api.get("/api/collectors/browser-pool").expect(200);
+      expect(localPool.body.source).toBe("local");
+      expect(localPool.body.breakers).toEqual([
+        expect.objectContaining({ taskType: "category_collect", marketplace: "amazon.de" })
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("enqueues S-tier keywords first on POST /api/collect/run and returns failure diagnostics in /failure-summary", async () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    const api = request.agent(createApiApp(store));
+    await api.post("/api/auth/login").send({ username: "admin", password: "admin123" }).expect(200);
+
+    try {
+      const cKw = store.createKeyword({ keyword: "tier c", marketplace: "amazon.com", priority: "C", status: "enabled" });
+      const sKw = store.createKeyword({ keyword: "tier s", marketplace: "amazon.com", priority: "S", status: "enabled" });
+      const aKw = store.createKeyword({ keyword: "tier a", marketplace: "amazon.com", priority: "A", status: "enabled" });
+
+      const collectRes = await api.post("/api/collect/run").send({ date: isoDate() }).expect(202);
+      expect(collectRes.body.map((job: { targetId: number }) => job.targetId)).toEqual([sKw.id, aKw.id, cKw.id]);
+
+      const now = new Date().toISOString();
+      store.insertTaskLog({
+        orgId: 1,
+        taskType: "keyword_collect",
+        keywordId: sKw.id,
+        keyword: sKw.keyword,
+        marketplace: "amazon.com",
+        status: "failed",
+        startTime: now,
+        endTime: now,
+        pageCount: 0,
+        successCount: 0,
+        failCount: 1,
+        errorMessage: "Amazon blocked search collection on page 1",
+        retryCount: 0
+      });
+
+      const summary = await api.get("/api/collectors/failure-summary?days=7").expect(200);
+      expect(summary.body.byErrorCategory).toEqual({ blocked: 1 });
+      expect(summary.body.byMarketplace).toEqual([
+        { marketplace: "amazon.com", totalJobs: 1, failedJobs: 1, blockedJobs: 1 }
+      ]);
+    } finally {
+      db.close();
+    }
   });
 
 });

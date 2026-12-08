@@ -576,7 +576,11 @@ CREATE TABLE amazon_collect_task_log (
   helpful_page_count BIGINT,
   helpful_review_count BIGINT,
   top_star_page_count BIGINT,
-  top_star_review_count BIGINT
+  top_star_review_count BIGINT,
+  error_category TEXT,
+  http_status BIGINT,
+  detail_breaker_tripped BIGINT,
+  zip_verified BIGINT
 );
 
 CREATE TABLE amazon_competitor_action_insight (
@@ -982,7 +986,8 @@ CREATE TABLE amazon_worker_heartbeat (
   last_beat_at TEXT NOT NULL,
   version TEXT NOT NULL,
   last_job_id BIGINT,
-  last_status TEXT
+  last_status TEXT,
+  runtime_metrics_json TEXT
 );
 
 CREATE TABLE asin_watch_states (

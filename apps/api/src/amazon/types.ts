@@ -29,4 +29,7 @@ export interface CollectionPhaseStats {
   detailCount: number;
   listMs: number;
   detailMs: number;
+  detailBreakerTripped?: boolean;
+  zipVerified?: boolean;
+  proxyUsed?: string | null;
 }

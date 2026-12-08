@@ -1,6 +1,6 @@
 import type { BestSellerProductInput, CategoryMonitor, KeywordMonitor, SerpProductInput } from "@amazon-monitor/shared";
 import type { Browser, BrowserContext } from "playwright";
-import { describe, expect, it, vi, afterEach } from "vitest";
+import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
 vi.mock("./browser.js", async () => {
   const actual = await vi.importActual<typeof import("./browser.js")>("./browser.js");
   return {
@@ -9,11 +9,29 @@ vi.mock("./browser.js", async () => {
   };
 });
 import { setDeliveryZipCode } from "./browser.js";
-import { createAmazonContext } from "./context.js";
-import { collectMissingBestSellerDetails, collectPageProductDetailRanks, type BestSellerDetailCacheValue, type DetailRankCacheValue } from "./detail-collector.js";
+import { createAmazonContext, isDeliveryZipInCooldown, resetDeliveryZipCooldown } from "./context.js";
+import { collectBestSellerDetailBatch, collectMissingBestSellerDetails, collectPageProductDetailRanks, type BestSellerDetailCacheValue, type DetailRankCacheValue } from "./detail-collector.js";
 import { detailCacheStats, resetDetailCacheStats } from "./detail-cache-stats.js";
-import { detailCacheKey, rememberBestSellerDetail, searchDetailCacheKey } from "./detail-collector-cache.js";
+import { applySearchDetailRanks, detailCacheKey, rememberBestSellerDetail, searchDetailCacheKey, searchDetailUrlKey } from "./detail-collector-cache.js";
 import { DetailFailureBreaker } from "./detail-failure-breaker.js";
+import { MarketplaceRedirectError } from "./marketplace-fidelity.js";
+import { AmazonThrottleError } from "./page-guards.js";
+import { ProxyPoolExhaustedError } from "./proxy-pool.js";
+import { resetSharedDetailRequestPacer } from "./request-pacer.js";
+
+beforeEach(() => {
+  vi.stubEnv("AMAZON_DETAIL_MIN_REQUEST_INTERVAL_MS", "0");
+  vi.stubEnv("AMAZON_DETAIL_JITTER_MS", "0");
+  vi.stubEnv("AMAZON_DETAIL_BLOCK_PENALTY_MS", "0");
+  vi.stubEnv("AMAZON_COLLECT_RETRY_JITTER_RATIO", "0");
+  resetSharedDetailRequestPacer();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  resetSharedDetailRequestPacer();
+  resetDeliveryZipCooldown();
+});
 
 describe("detail collector brand enrichment", () => {
   it("bypasses same-day bestseller detail cache for a forced refresh", async () => {
@@ -484,7 +502,10 @@ describe("detail collector brand enrichment", () => {
   });
 
   it("shares successful ZIP recovery across product pages in the same context", async () => {
-    const applyZip = vi.mocked(setDeliveryZipCode).mockClear();
+    const applyZip = vi
+      .mocked(setDeliveryZipCode)
+      .mockClear()
+      .mockImplementation(async () => new Promise((resolve) => setTimeout(resolve, 20)));
     const missing = createDetailPayload({ reviewCount: null });
     const recovered = createDetailPayload({ reviewCount: 123 });
     const pages = Array.from({ length: 4 }, () => createMockDetailPageSequence([missing, missing, recovered]));
@@ -1201,5 +1222,225 @@ describe("detail cache hit counters", () => {
     expect(result[0]).toMatchObject({ rating: 4.2, reviewCount: 120 });
     expect(context.newPage).not.toHaveBeenCalled();
     expect(detailCacheStats().hits).toBe(1);
+  });
+
+  it("canonicalizes /sspa/click sponsored URLs and preserves non-null SERP promos", () => {
+    const host = "www.amazon.com";
+    const organic = "https://www.amazon.com/Acme-Ice-Maker/dp/B0SSPA0001/ref=sr_1_2?keywords=ice&qid=123";
+    const sponsoredWithUrl =
+      "https://www.amazon.com/sspa/click?ie=UTF8&spc=abc&url=%2FAcme-Ice-Maker%2Fdp%2FB0SSPA0001%2Fref%3Dsr_1_1_sspa%3Fkeywords%3Dice%26qid%3D123%26sp_csd%3Dxyz";
+    const sponsoredBare = "https://www.amazon.com/sspa/click?ie=UTF8&spc=def";
+
+    expect(searchDetailUrlKey(organic, "B0SSPA0001", host)).toBe("https://www.amazon.com/dp/B0SSPA0001");
+    expect(searchDetailUrlKey(sponsoredWithUrl, "B0SSPA0001", host)).toBe("https://www.amazon.com/dp/B0SSPA0001");
+    expect(searchDetailUrlKey(sponsoredBare, "B0SSPA0001", host)).toBe("https://www.amazon.com/dp/B0SSPA0001");
+
+    const updated = applySearchDetailRanks(
+      createSerpProduct({ couponText: "Save $10 with coupon", dealBadge: "Limited time deal" }),
+      { ...createDetailPayload({ couponText: null, dealBadge: null }), detailCollectedAt: "2026-12-07T00:00:00.000Z" }
+    );
+    expect(updated.couponText).toBe("Save $10 with coupon");
+    expect(updated.dealBadge).toBe("Limited time deal");
+  });
+
+  it("supports tenant and delivery-scope isolation in detailCacheKey and records in-flight hits", async () => {
+    resetDetailCacheStats();
+    const keyA = detailCacheKey("2026-12-07", "amazon.com", "B0SCOPE1", { orgId: 1, deliveryScope: "verified", deliveryVariant: "97201" });
+    const keyB = detailCacheKey("2026-12-07", "amazon.com", "B0SCOPE1", { orgId: 2, deliveryScope: "verified", deliveryVariant: "97201" });
+    const keyC = detailCacheKey("2026-12-07", "amazon.com", "B0SCOPE1", { orgId: 1, deliveryScope: "unverified", deliveryVariant: "97201" });
+    expect(keyA).not.toBe(keyB);
+    expect(keyA).not.toBe(keyC);
+
+    const page = createMockDetailPage(createDetailPayload({ reviewCount: 77, bsrRank: 3 }));
+    const resume = pauseDetailNavigation(page);
+    const cache = new Map<string, DetailRankCacheValue>();
+    const keyword = createKeywordMonitor();
+    const product = createSerpProduct({ asin: "B0INFLIGHT" });
+
+    const first = collectPageProductDetailRanks(createMockContext([page]), keyword, [product], 1, "2026-12-07", 1, cache);
+    await vi.waitFor(() => expect(page.goto).toHaveBeenCalledOnce());
+    const second = collectPageProductDetailRanks(createMockContext([page]), { ...keyword, id: 2 }, [product], 1, "2026-12-07", 1, cache);
+    resume();
+    await Promise.all([first, second]);
+
+    expect(detailCacheStats().bySource.keyword).toEqual({ hits: 1, misses: 1 });
+  });
+});
+
+describe("detail resilience, bounded retries, and block propagation", () => {
+  it("retries once on retryable network / 503 / robot-gate-passed errors before succeeding", async () => {
+    const firstFailing = createMockDetailPage(createDetailPayload({}));
+    firstFailing.goto.mockRejectedValueOnce(new Error("net::ERR_HTTP2_PROTOCOL_ERROR"));
+    const recovered = createMockDetailPage(createDetailPayload({ bsrRank: 11, bsrCategory: "Ice Makers", reviewCount: 50 }));
+    const context = createMockContext([firstFailing, recovered]);
+
+    const result = await collectPageProductDetailRanks(
+      context,
+      createKeywordMonitor(),
+      [createSerpProduct({ asin: "B0NETRETRY" })],
+      1,
+      "2026-12-07",
+      1,
+      new Map()
+    );
+
+    expect(context.newPage).toHaveBeenCalledTimes(2);
+    expect(result.collectedCount).toBe(1);
+    expect(result.products[0].bsrRank).toBe(11);
+  });
+
+  it("propagates block, throttle, proxy exhaustion, and redirect errors in both search and category detail collection", async () => {
+    const errors: Error[] = [
+      new Error('Amazon blocked search collection for "ice maker" page 1. Screenshot: x.png'),
+      new AmazonThrottleError("Amazon throttled detail collection (HTTP 429)", 429, 20),
+      new ProxyPoolExhaustedError(),
+      new MarketplaceRedirectError(
+        { requestedHost: "www.amazon.com", servedHost: "www.amazon.sg", servedUrl: "https://www.amazon.sg/" },
+        "detail"
+      )
+    ];
+
+    for (const err of errors) {
+      resetSharedDetailRequestPacer();
+      const searchPage = createMockDetailPage(createDetailPayload({}));
+      searchPage.goto.mockRejectedValue(err);
+      const hooks = { shouldSkip: vi.fn(() => null), recordFailure: vi.fn(), recordSuccess: vi.fn() };
+      const breaker = new DetailFailureBreaker(5);
+      await expect(
+        collectPageProductDetailRanks(
+          createMockContext([searchPage]),
+          createKeywordMonitor(),
+          [createSerpProduct({ asin: "B0BLOCK001" })],
+          1,
+          "2026-12-07",
+          1,
+          new Map(),
+          { detailBreaker: breaker, detailRetry: hooks }
+        )
+      ).rejects.toThrow(err.message);
+      expect(hooks.recordFailure).not.toHaveBeenCalled();
+
+      resetSharedDetailRequestPacer();
+      const catPage = createMockDetailPage(createDetailPayload({}));
+      catPage.goto.mockRejectedValue(err);
+      await expect(
+        collectBestSellerDetailBatch(
+          createMockContext([catPage]),
+          createCategoryMonitor(),
+          [{ product: createBestSellerProduct({ asin: "B0BLOCK002" }), pageNo: 1 }],
+          "2026-12-07",
+          { detailRetry: hooks }
+        )
+      ).rejects.toThrow(err.message);
+      expect(hooks.recordFailure).not.toHaveBeenCalled();
+    }
+  });
+
+  it("does not feed timeouts into 24h detailRetry while still recording 404 not_found", async () => {
+    const timeoutPage = createMockDetailPage(createDetailPayload({}));
+    timeoutPage.goto.mockRejectedValue(new Error("page.goto: Timeout 15000ms exceeded"));
+    const hooks = { shouldSkip: vi.fn(() => null), recordFailure: vi.fn(), recordSuccess: vi.fn() };
+    await collectPageProductDetailRanks(
+      createMockContext([timeoutPage]),
+      createKeywordMonitor(),
+      [createSerpProduct({ asin: "B0TIMEOUT1" })],
+      1,
+      "2026-12-07",
+      1,
+      new Map(),
+      { detailRetry: hooks }
+    );
+    expect(hooks.recordFailure).not.toHaveBeenCalled();
+
+    const missingPage = createMockDetailPage(createDetailPayload({}));
+    missingPage.goto.mockRejectedValue(new Error("Amazon returned a missing page for detail B0MISSING1"));
+    const breaker = new DetailFailureBreaker(1);
+    await collectPageProductDetailRanks(
+      createMockContext([missingPage]),
+      createKeywordMonitor(),
+      [createSerpProduct({ asin: "B0MISSING1" })],
+      1,
+      "2026-12-07",
+      1,
+      new Map(),
+      { detailBreaker: breaker, detailRetry: hooks }
+    );
+    expect(hooks.recordFailure).toHaveBeenCalledWith("B0MISSING1", "amazon.com", expect.stringContaining("missing page"));
+    expect(breaker.isTripped).toBe(false);
+  });
+
+  it("enforces maxDetailProducts ceiling even when caller passes a higher limit", async () => {
+    vi.stubEnv("AMAZON_COLLECT_MAX_DETAIL_PRODUCTS", "1");
+    const page = createMockDetailPage(createDetailPayload({ bsrRank: 5 }));
+    const context = createMockContext([page]);
+    const products = [
+      createSerpProduct({ asin: "B0CAP00001", productUrl: "https://www.amazon.com/dp/B0CAP00001" }),
+      createSerpProduct({ asin: "B0CAP00002", productUrl: "https://www.amazon.com/dp/B0CAP00002" })
+    ];
+
+    const result = await collectPageProductDetailRanks(context, createKeywordMonitor(), products, 1, "2026-12-07", 50, new Map());
+    expect(context.newPage).toHaveBeenCalledTimes(1);
+    expect(result.collectedCount).toBe(1);
+  });
+
+  it("skips detail-worker ZIP recovery when the marketplace/ZIP is already cooling down", async () => {
+    const applyZip = vi.mocked(setDeliveryZipCode).mockClear().mockRejectedValueOnce(new Error("ZIP timeout"));
+    const setupPage = createMockDetailPage(createDetailPayload({}));
+    const detailPage = createMockDetailPage(createDetailPayload({ rating: null, reviewCount: null }));
+    const context = createMockContext([setupPage, detailPage]);
+    const browser = { newContext: vi.fn(async () => context) } as unknown as Browser;
+    const keyword = { ...createKeywordMonitor(), zipCode: "97201" };
+
+    const authedContext = await createAmazonContext(browser, {
+      locale: "en-US",
+      acceptLanguage: "en-US,en;q=0.9",
+      marketplace: keyword.marketplace,
+      zipCode: keyword.zipCode
+    });
+    expect(isDeliveryZipInCooldown(keyword.marketplace, keyword.zipCode, authedContext)).toBe(true);
+    applyZip.mockClear();
+
+    const result = await collectPageProductDetailRanks(
+      authedContext,
+      keyword,
+      [createSerpProduct({ asin: "B0ZIPCOOL1", rating: null, reviewCount: null })],
+      1,
+      "2026-12-07",
+      1,
+      new Map()
+    );
+    expect(applyZip).not.toHaveBeenCalled();
+    expect(detailPage.goto).toHaveBeenCalledTimes(1);
+    expect(result.products[0].reviewCount).toBeNull();
+  });
+
+  it("never caches Robot Check store titles as a product brand", async () => {
+    const detailPayload = createDetailPayload({
+      title: "Nugget Countertop Ice Maker",
+      brand: "Nugget",
+      storeUrl: "https://www.amazon.com/stores/RobotStore/page/123"
+    });
+    const blockedStorePage = createMockDetailPage(detailPayload, "Robot Check");
+    blockedStorePage.title = vi.fn().mockResolvedValueOnce("Amazon.com").mockResolvedValueOnce("Amazon.com: Robot Check");
+    blockedStorePage.locator = vi.fn(() => ({
+      first: vi.fn().mockReturnThis(),
+      isVisible: vi.fn(async () => true),
+      waitFor: vi.fn(async () => undefined),
+      innerText: vi.fn(async () => "Amazon product detail page"),
+      count: vi.fn(async () => 0)
+    })) as unknown as typeof blockedStorePage.locator;
+    const context = createMockContext([blockedStorePage]);
+
+    await expect(
+      collectPageProductDetailRanks(
+        context,
+        createKeywordMonitor(),
+        [createSerpProduct({ asin: "B0STOREBLK", brand: "Nugget", title: "Nugget Countertop Ice Maker" })],
+        1,
+        "2026-12-07",
+        1,
+        new Map()
+      )
+    ).rejects.toThrow(/Amazon blocked detail collection/);
   });
 });

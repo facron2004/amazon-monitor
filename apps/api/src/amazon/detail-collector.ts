@@ -1,13 +1,24 @@
 import type { BrowserContext, Page } from "playwright";
 import type { BestSellerProductInput, CategoryMonitor, KeywordMonitor, SerpProductInput } from "@amazon-monitor/shared";
-import { abortableWait, type AbortableCollectOptions, throwIfAborted } from "./abort.js";
-import { bestSellerDetailTopN, detailCacheMaxItems, maxDetailProducts } from "./config.js";
+import { abortableDelay, abortableWait, type AbortableCollectOptions, throwIfAborted } from "./abort.js";
+import { bestSellerDetailTopN, detailCacheMaxItems, maxDetailProducts, retryJitterRatio } from "./config.js";
 import { deliveryZipTarget, hasVerifiedDeliveryZip } from "./context.js";
 import { DETAIL_PAGE_BUDGET_MS, hasCollectionBudget } from "./deadline.js";
 import { recordDetailCacheHit, recordDetailCacheMiss } from "./detail-cache-stats.js";
-import { DetailFailureBreaker } from "./detail-failure-breaker.js";
+import { DetailFailureBreaker, type DetailFailureKind } from "./detail-failure-breaker.js";
 import { runDetailPageWorkers } from "./detail-page-workers.js";
+import { isMarketplaceRedirectError } from "./marketplace-fidelity.js";
 import { assertCategoryNotBlocked, assertNotBlocked } from "./page-guards.js";
+import { ProxyPoolExhaustedError } from "./proxy-pool.js";
+import { sharedDetailRequestPacer } from "./request-pacer.js";
+import {
+  classifyCollectionError,
+  computeRetryDelayMs,
+  isAmazonBlockError,
+  isAmazonThrottleError,
+  isRetryableAmazonNetworkError,
+  isRobotCheckGatePassed
+} from "./retry.js";
 import {
   applyCachedBestSellerDetails,
   applySearchDetailRanks,
@@ -50,11 +61,104 @@ export interface DetailCollectOptions extends AbortableCollectOptions {
    * applied to this context, so values read under different locations never mix.
    */
   detailCacheVariant?: string;
+  /** Optional tenant scope for the Best Sellers detail cache. */
+  detailCacheOrgId?: number;
 }
 
 type PendingDetails = Map<string, Promise<DetailRankCacheValue>>;
 const pendingSearchDetails = new WeakMap<Map<string, DetailRankCacheValue>, PendingDetails>();
 const pendingBestSellerDetails = new WeakMap<Map<string, BestSellerDetailCacheValue>, PendingDetails>();
+
+const DETAIL_TRANSIENT_MAX_ATTEMPTS = 2;
+const DETAIL_TRANSIENT_RETRY_BASE_MS = 1000;
+
+function resolveBestSellerCacheKey(
+  date: string,
+  marketplace: string,
+  asin: string,
+  options: DetailCollectOptions
+): string {
+  if (options.detailCacheOrgId !== undefined || options.detailCacheScope !== undefined) {
+    return detailCacheKey(date, marketplace, asin, {
+      orgId: options.detailCacheOrgId,
+      deliveryScope: options.detailCacheScope,
+      deliveryVariant: options.detailCacheVariant
+    });
+  }
+  return detailCacheKey(date, marketplace, asin, options.detailCacheVariant);
+}
+
+function hasCompleteCachedBestSellerDetail(cached: BestSellerDetailCacheValue | undefined): boolean {
+  return Boolean(cached && cached.rating !== null && cached.reviewCount !== null);
+}
+
+function isFatalDetailError(error: unknown): boolean {
+  return (
+    isAmazonBlockError(error) ||
+    isAmazonThrottleError(error) ||
+    error instanceof ProxyPoolExhaustedError ||
+    (error instanceof Error && error.name === "ProxyPoolExhaustedError") ||
+    isMarketplaceRedirectError(error)
+  );
+}
+
+function isBoundedRetryableDetailError(error: unknown): boolean {
+  const classified = classifyCollectionError(error);
+  if (classified.category === "network") {
+    return true;
+  }
+  if (classified.category === "throttled" && classified.httpStatus === 503) {
+    return true;
+  }
+  return isRobotCheckGatePassed(classified.message) || isRetryableAmazonNetworkError(classified.message);
+}
+
+function breakerKindForCategory(category: ReturnType<typeof classifyCollectionError>["category"]): DetailFailureKind {
+  if (category === "blocked") return "blocked";
+  if (category === "throttled") return "throttled";
+  if (category === "not_found") return "not_found";
+  return "transient";
+}
+
+function shouldRecordDetailRetryFailure(category: ReturnType<typeof classifyCollectionError>["category"]): boolean {
+  return category !== "blocked" && category !== "throttled" && category !== "timeout" && category !== "network" && category !== "proxy_exhausted" && category !== "redirect";
+}
+
+async function readDetailWithBoundedRetry(
+  url: string,
+  readPage: <Result>(targetUrl: string, read: (page: Page) => Promise<Result>) => Promise<Result>,
+  read: (page: Page) => Promise<DetailRankCacheValue>,
+  options: DetailCollectOptions
+): Promise<DetailRankCacheValue> {
+  for (let attempt = 1; attempt <= DETAIL_TRANSIENT_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      throwIfAborted(options.signal);
+      return await readPage(url, read);
+    } catch (error) {
+      throwIfAborted(options.signal);
+      if (attempt >= DETAIL_TRANSIENT_MAX_ATTEMPTS || !isBoundedRetryableDetailError(error)) {
+        throw error;
+      }
+      if (!hasCollectionBudget(options.deadlineAt, DETAIL_PAGE_BUDGET_MS)) {
+        throw error;
+      }
+      const classified = classifyCollectionError(error);
+      if (classified.category === "throttled") {
+        sharedDetailRequestPacer().noteBlock(classified.retryAfterMs);
+      }
+      if (!isRobotCheckGatePassed(classified.message)) {
+        const delayMs = computeRetryDelayMs({
+          baseDelayMs: DETAIL_TRANSIENT_RETRY_BASE_MS,
+          attempt,
+          jitterRatio: retryJitterRatio(),
+          retryAfterMs: classified.retryAfterMs
+        });
+        await abortableDelay(delayMs, options.signal);
+      }
+    }
+  }
+  throw new Error(`Detail read exhausted retries for ${url}`);
+}
 
 export async function collectMissingBestSellerDetails(
   context: BrowserContext,
@@ -68,7 +172,8 @@ export async function collectMissingBestSellerDetails(
   throwIfAborted(options.signal);
   const forceRefresh = options.forceRefresh === true;
   const detailBreaker = options.detailBreaker ?? new DetailFailureBreaker();
-  const cacheKeyFor = (product: BestSellerProductInput) => detailCacheKey(date, category.marketplace, product.asin, options.detailCacheVariant);
+  const cacheKeyFor = (product: BestSellerProductInput) =>
+    resolveBestSellerCacheKey(date, category.marketplace, product.asin, options);
   const withCachedDetails = forceRefresh
     ? products
     : products.map((product) => applyCachedBestSellerDetails(product, detailCache.get(cacheKeyFor(product))));
@@ -77,15 +182,17 @@ export async function collectMissingBestSellerDetails(
   // which dominated total runtime for large categories. We still visit the
   // top N (env-tunable) — products past the cap keep whatever data the
   // best-seller card already exposed (rank/title/price).
-  const detailCap = Math.max(1, Math.min(bestSellerDetailTopN(), maxDetailProducts()));
+  const detailCap = Math.max(0, Math.min(bestSellerDetailTopN(), maxDetailProducts()));
   if (!forceRefresh) {
-    const cacheHits = products.filter((product) => detailCache.has(cacheKeyFor(product))).length;
+    const cacheHits = products.filter((product) => hasCompleteCachedBestSellerDetail(detailCache.get(cacheKeyFor(product)))).length;
     for (let index = 0; index < cacheHits; index += 1) {
       recordDetailCacheHit("category");
     }
   }
   const candidates = withCachedDetails.filter(
-    (product) => shouldCollectBestSellerDetails(product) && (forceRefresh || !detailCache.has(cacheKeyFor(product)))
+    (product) =>
+      shouldCollectBestSellerDetails(product) &&
+      (forceRefresh || !hasCompleteCachedBestSellerDetail(detailCache.get(cacheKeyFor(product))))
   );
   const missing = prioritizeDetailCollection(candidates).slice(0, detailCap);
   if (missing.length === 0) {
@@ -135,7 +242,7 @@ export function collectBestSellerDetailBatch(
       const key = inFlight ? JSON.stringify([category.orgId, date, deliveryTarget, options.detailCacheVariant, product.asin, product.productUrl]) : "";
       const pending = inFlight?.get(key);
       if (pending) {
-        const shared = await abortableWait(pending, bestSellerDetailWaitSignal(options)).catch(() => undefined);
+        const shared = await abortableWait(pending, detailWaitSignal(options)).catch(() => undefined);
         throwIfAborted(options.signal);
         if (shared && (shared.storeBrand || !needsDetailStoreBrand(product, shared))) {
           recordDetailCacheHit("category");
@@ -144,38 +251,53 @@ export function collectBestSellerDetailBatch(
         if (detailBreaker.isTripped || !hasCollectionBudget(options.deadlineAt, DETAIL_PAGE_BUDGET_MS)) return product;
       }
 
-      const request = readPage(product.productUrl, (page) => readBestSellerDetail(page, category, product, pageNo, date, options));
+      const request = readDetailWithBoundedRetry(
+        product.productUrl,
+        readPage,
+        (page) => readBestSellerDetail(page, category, product, pageNo, date, options),
+        options
+      );
       inFlight?.set(key, request);
       const detail = await request.finally(() => {
         if (inFlight?.get(key) === request) inFlight.delete(key);
       });
       const enrichedProduct = applyBestSellerDetail(product, detail);
+      sharedDetailRequestPacer().recordSuccess();
       detailBreaker.recordSuccess();
       options.detailRetry?.recordSuccess(product.asin, category.marketplace);
       recordDetailCacheMiss("category");
       if (detailCache) {
         rememberBestSellerDetail(
           detailCache,
-          detailCacheKey(date, category.marketplace, product.asin, options.detailCacheVariant),
+          resolveBestSellerCacheKey(date, category.marketplace, product.asin, options),
           pickBestSellerDetail(enrichedProduct)
         );
       }
       return enrichedProduct;
     } catch (error) {
       throwIfAborted(options.signal);
-      options.detailRetry?.recordFailure(product.asin, category.marketplace, firstErrorLine(error));
-      if (detailBreaker.recordFailure()) {
+      const classified = classifyCollectionError(error);
+      if (classified.category === "blocked" || classified.category === "throttled") {
+        sharedDetailRequestPacer().noteBlock(classified.retryAfterMs);
+      }
+      if (shouldRecordDetailRetryFailure(classified.category)) {
+        options.detailRetry?.recordFailure(product.asin, category.marketplace, firstErrorLine(error));
+      }
+      if (detailBreaker.recordFailure(breakerKindForCategory(classified.category))) {
         console.warn(
           `[Collector] Detail collection stopped for category "${category.name}" after ${detailBreaker.threshold} ` +
             `consecutive failures; keeping the ${items.length} list rows already collected. Last error: ${firstErrorLine(error)}`
         );
+      }
+      if (isFatalDetailError(error)) {
+        throw error;
       }
       return product;
     }
   });
 }
 
-function bestSellerDetailWaitSignal({ signal, deadlineAt }: DetailCollectOptions): AbortSignal | undefined {
+function detailWaitSignal({ signal, deadlineAt }: DetailCollectOptions): AbortSignal | undefined {
   if (deadlineAt === undefined) return signal;
   const remaining = Math.max(0, Math.min(Math.ceil(deadlineAt - Date.now()), 2_147_483_647));
   const deadline = AbortSignal.timeout(remaining);
@@ -191,16 +313,24 @@ async function readBestSellerDetail(
   options: AbortableCollectOptions = {}
 ): Promise<DetailRankCacheValue> {
   throwIfAborted(options.signal);
-  await openDetailPage(page, product.productUrl);
+  await openDetailPage(page, product.productUrl, {
+    deadlineAt: options.deadlineAt,
+    marketplace: category.marketplace,
+    label: `category "${category.name}" detail ${product.asin}`
+  });
   await assertCategoryNotBlocked(page, category, pageNo, date);
   const detail = await recoverMissingCriticalMetrics(page, await readDetailWithRetry(page), {
     marketplace: category.marketplace,
     productUrl: product.productUrl,
+    deadlineAt: options.deadlineAt,
     assertPageReady: () => assertCategoryNotBlocked(page, category, pageNo, date)
   });
   throwIfAborted(options.signal);
   const storeBrand = needsDetailStoreBrand(product, detail)
-    ? await resolveBrandFromStorePage(page, detail.storeUrl, null, detail.title ?? product.title)
+    ? await resolveBrandFromStorePage(page, detail.storeUrl, null, detail.title ?? product.title, {
+        deadlineAt: options.deadlineAt,
+        marketplace: category.marketplace
+      })
     : undefined;
   return { ...detail, storeBrand, detailCollectedAt: new Date().toISOString() };
 }
@@ -263,11 +393,13 @@ export async function collectPageProductDetailRanks(
   const details = new Map<SerpProductInput, DetailRankCacheValue>();
   for (const [product, key] of keys) {
     const cached = canReadCache ? detailRankCache.get(key) : undefined;
-    if (cached && canReuseSearchDetail(product, cached)) details.set(product, cached);
-    if (cached && details.has(product)) recordDetailCacheHit();
+    if (cached && canReuseSearchDetail(product, cached)) {
+      details.set(product, cached);
+      recordDetailCacheHit();
+    }
   }
-  const toCollect = prioritizeDetailCollection(products.filter((product) => !details.has(product)))
-    .slice(0, Math.max(0, detailLimit));
+  const cappedLimit = Math.max(0, Math.min(detailLimit, maxDetailProducts()));
+  const toCollect = prioritizeDetailCollection(products.filter((product) => !details.has(product))).slice(0, cappedLimit);
 
   let collectedCount = 0;
   await runDetailPageWorkers(context, toCollect, options.signal, async (product, readPage) => {
@@ -290,22 +422,28 @@ export async function collectPageProductDetailRanks(
       const key = keys.get(product)!;
       const cached = canReadCache ? detailRankCache.get(key) : undefined;
       if (cached && canReuseSearchDetail(product, cached)) {
+        recordDetailCacheHit();
         details.set(product, cached);
         return;
       }
       const pending = inFlight?.get(key);
       if (pending) {
         // Another job may abort or fail in its own browser. Retry locally in that case.
-        const shared = await abortableWait(pending, options.signal).catch(() => undefined);
+        const shared = await abortableWait(pending, detailWaitSignal(options)).catch(() => undefined);
         throwIfAborted(options.signal);
         if (shared && canReuseSearchDetail(product, shared)) {
+          recordDetailCacheHit();
           details.set(product, shared);
           return;
         }
+        if (detailBreaker.isTripped || !hasCollectionBudget(options.deadlineAt, DETAIL_PAGE_BUDGET_MS)) return;
       }
 
-      const request = readPage(product.productUrl, (page) =>
-        collectProductDetailRanks(page, keyword, product, pageNo, date, options)
+      const request = readDetailWithBoundedRetry(
+        product.productUrl,
+        readPage,
+        (page) => collectProductDetailRanks(page, keyword, product, pageNo, date, options),
+        options
       );
       inFlight?.set(key, request);
       try {
@@ -315,6 +453,7 @@ export async function collectPageProductDetailRanks(
         recordDetailCacheMiss();
         details.set(product, detail);
         collectedCount += 1;
+        sharedDetailRequestPacer().recordSuccess();
         detailBreaker.recordSuccess();
         options.detailRetry?.recordSuccess(product.asin, keyword.marketplace);
       } finally {
@@ -322,15 +461,21 @@ export async function collectPageProductDetailRanks(
       }
     } catch (error) {
       throwIfAborted(options.signal);
-      if (error instanceof Error && error.message.includes("Amazon blocked collection")) {
-        throw error;
+      const classified = classifyCollectionError(error);
+      if (classified.category === "blocked" || classified.category === "throttled") {
+        sharedDetailRequestPacer().noteBlock(classified.retryAfterMs);
       }
-      options.detailRetry?.recordFailure(product.asin, keyword.marketplace, firstErrorLine(error));
-      if (detailBreaker.recordFailure()) {
+      if (shouldRecordDetailRetryFailure(classified.category)) {
+        options.detailRetry?.recordFailure(product.asin, keyword.marketplace, firstErrorLine(error));
+      }
+      if (detailBreaker.recordFailure(breakerKindForCategory(classified.category))) {
         console.warn(
           `[Collector] Detail collection stopped for keyword "${keyword.keyword}" after ${detailBreaker.threshold} ` +
             `consecutive failures; keeping the ${products.length} SERP rows of page ${pageNo}. Last error: ${firstErrorLine(error)}`
         );
+      }
+      if (isFatalDetailError(error)) {
+        throw error;
       }
       console.warn(`[Collector] Detail rank collection failed for ASIN ${product.asin}:`, error);
     }
@@ -364,18 +509,26 @@ async function collectProductDetailRanks(
   options: AbortableCollectOptions = {}
 ): Promise<DetailRankCacheValue> {
   throwIfAborted(options.signal);
-  await openDetailPage(page, product.productUrl);
+  await openDetailPage(page, product.productUrl, {
+    deadlineAt: options.deadlineAt,
+    marketplace: keyword.marketplace,
+    label: `keyword "${keyword.keyword}" detail ${product.asin}`
+  });
   await assertNotBlocked(page, keyword, pageNo, date);
   const detail = await recoverMissingCriticalMetrics(page, await readDetailWithRetry(page), {
     marketplace: keyword.marketplace,
     zipCode: keyword.zipCode,
     productUrl: product.productUrl,
+    deadlineAt: options.deadlineAt,
     assertPageReady: () => assertNotBlocked(page, keyword, pageNo, date)
   });
   throwIfAborted(options.signal);
   const detailCollectedAt = new Date().toISOString();
   const storeBrand = needsDetailStoreBrand(product, detail)
-    ? await resolveBrandFromStorePage(page, detail.storeUrl, null, detail.title ?? product.title)
+    ? await resolveBrandFromStorePage(page, detail.storeUrl, null, detail.title ?? product.title, {
+        deadlineAt: options.deadlineAt,
+        marketplace: keyword.marketplace
+      })
     : undefined;
   throwIfAborted(options.signal);
   return { ...detail, storeBrand, detailCollectedAt };

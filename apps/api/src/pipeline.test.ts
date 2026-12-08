@@ -1,11 +1,32 @@
 import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BestSellerProductInput, SerpProductInput } from "@amazon-monitor/shared";
 import type { AmazonSearchCollector, CollectedSearchPage } from "./amazon-collector.js";
-import { runCategoryCollectionForMonitor, type AmazonBestSellerCollector } from "./category-pipeline.js";
+import { AmazonThrottleError } from "./amazon/page-guards.js";
+import { MarketplaceRedirectError } from "./amazon/marketplace-fidelity.js";
+import { ProxyPool, ProxyPoolExhaustedError } from "./amazon/proxy-pool.js";
+import { runCategoryCollectionForAll, runCategoryCollectionForMonitor, type AmazonBestSellerCollector } from "./category-pipeline.js";
+import { getCollectionBreakerStates, resetCollectionBreakers } from "./collect-breaker.js";
 import { generateKeywordSnapshotDiffEvents } from "./insights/keyword-snapshot-diff-generator.js";
-import { runCollectionForKeyword } from "./pipeline.js";
+import { runCollectionForAll, runCollectionForKeyword } from "./pipeline.js";
 import { createStore, initSchema } from "./store.js";
+import { extractTaskLogTelemetry } from "./store/operational-store.js";
+
+function resetPipelineEnvAndBreakers(): void {
+  resetCollectionBreakers();
+  ProxyPool.resetInstance();
+  delete process.env.AMAZON_COLLECT_PROXIES;
+  delete process.env.AMAZON_COLLECT_PROXY_API;
+  delete process.env.AMAZON_COLLECT_BREAKER_THRESHOLD;
+  delete process.env.AMAZON_COLLECT_BREAKER_PAUSE_MS;
+  delete process.env.AMAZON_COLLECT_BLOCKED_COOLDOWN_MS;
+  delete process.env.AMAZON_COLLECT_PROXY_COOLDOWN_MS;
+  delete process.env.AMAZON_COLLECT_KEYWORD_CONCURRENCY;
+  delete process.env.AMAZON_COLLECT_CATEGORY_CONCURRENCY;
+}
+
+beforeEach(resetPipelineEnvAndBreakers);
+afterEach(resetPipelineEnvAndBreakers);
 
 class ControlledAmazonSearchCollector implements AmazonSearchCollector {
   constructor(private readonly productsByDate: Record<string, SerpProductInput[]>) {}
@@ -707,3 +728,158 @@ function categoryProduct(asin: string, title: string, rating: number): BestSelle
     bsrCategory: "Ice Makers"
   };
 }
+
+describe("pipeline circuit breaker and error classification telemetry", () => {
+  it("trips per-marketplace breaker for keyword collection and isolates other marketplaces and task types", async () => {
+    process.env.AMAZON_COLLECT_BREAKER_THRESHOLD = "2";
+    process.env.AMAZON_COLLECT_BREAKER_PAUSE_MS = "120000";
+    process.env.AMAZON_COLLECT_BLOCKED_COOLDOWN_MS = "30000";
+    process.env.AMAZON_COLLECT_KEYWORD_CONCURRENCY = "1";
+
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    try {
+      const us1 = store.createKeyword({ keyword: "us one", marketplace: "amazon.com", status: "enabled" });
+      const us2 = store.createKeyword({ keyword: "us two", marketplace: "amazon.com", status: "enabled" });
+      const us3 = store.createKeyword({ keyword: "us three", marketplace: "amazon.com", status: "enabled" });
+      const uk1 = store.createKeyword({ keyword: "uk one", marketplace: "amazon.co.uk", status: "enabled" });
+      const usCategory = store.createCategoryMonitor({ name: "US BSR", marketplace: "amazon.com", categoryUrl: "https://www.amazon.com/gp/bestsellers/home", crawlTopN: 1, status: "enabled" });
+
+      const visitedKeywords: string[] = [];
+      const searchCollector: AmazonSearchCollector = {
+        async collect(keyword, _date, opts) {
+          visitedKeywords.push(keyword.keyword);
+          if (keyword.marketplace === "amazon.com") {
+            opts?.onPhaseStats?.({
+              pageCount: 1,
+              cardCount: 0,
+              detailCount: 0,
+              listMs: 100,
+              detailMs: 0,
+              detailBreakerTripped: true,
+              zipVerified: false
+            });
+            throw new AmazonThrottleError("Amazon throttled search collection (HTTP 429)", 429, 45_000);
+          }
+          opts?.onPhaseStats?.({
+            pageCount: 1,
+            cardCount: 1,
+            detailCount: 1,
+            listMs: 50,
+            detailMs: 25,
+            detailBreakerTripped: false,
+            zipVerified: true
+          });
+          return [{ pageNo: 1, url: "u", products: [product("B0UKITEM01", "UK Kettle", 39.99, null, false)] }];
+        }
+      };
+
+      const categoryCollector: AmazonBestSellerCollector = {
+        async collect(_category, _date, opts) {
+          opts?.onPhaseStats?.({ pageCount: 1, cardCount: 1, detailCount: 0, listMs: 20, detailMs: 0, zipVerified: true });
+          return [{ pageNo: 1, url: "u", products: [categoryProduct("B0USBSR001", "US Top", 4.7)] }];
+        }
+      };
+
+      const logs = await runCollectionForAll(store, "2026-05-17", { collector: searchCollector, forceRefresh: true });
+      // us1 & us2 failed and tripped (keyword_collect, amazon.com); us3 skipped before collect; uk1 still ran.
+      expect(visitedKeywords).toEqual(["us one", "us two", "uk one"]);
+      expect(logs).toHaveLength(3);
+      expect(logs[0]).toMatchObject({ status: "failed", retryable: true });
+      expect(logs[0].retryAfterMs).toBeGreaterThanOrEqual(45_000);
+      expect(logs[2].status).toBe("success");
+
+      // Direct run for us3 even with forceRefresh: true is deferred immediately by breaker.
+      const deferred = await runCollectionForKeyword(store, us3.id, "2026-05-17", {
+        collector: searchCollector,
+        forceRefresh: true
+      });
+      expect(deferred).toMatchObject({ status: "failed", retryable: true, deferredByCooldown: true });
+      expect(deferred.retryAfterMs).toBeGreaterThan(0);
+      expect(visitedKeywords).toEqual(["us one", "us two", "uk one"]);
+
+      // Category collection on amazon.com has its own breaker and still succeeds.
+      const catResult = await runCategoryCollectionForMonitor(store, usCategory.id, "2026-05-17", { collector: categoryCollector });
+      expect(catResult.status).toBe("success");
+      const catTelemetry = extractTaskLogTelemetry(store.listTaskLogs(20).find((entry) => entry.id === catResult.id)!);
+      expect(catTelemetry.zipVerified).toBe(true);
+
+      const us1Telemetry = extractTaskLogTelemetry(store.listTaskLogs(20).find((entry) => entry.keyword === "us one")!);
+      expect(us1Telemetry).toMatchObject({
+        errorCategory: "throttled",
+        httpStatus: 429,
+        detailBreakerTripped: true,
+        zipVerified: false
+      });
+      expect(getCollectionBreakerStates()).toEqual([
+        expect.objectContaining({ taskType: "keyword_collect", marketplace: "amazon.com", consecutiveBlocks: 2 })
+      ]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("classifies redirect, proxy exhaustion, and category strict BSR failures accurately", async () => {
+    process.env.AMAZON_COLLECT_BREAKER_THRESHOLD = "1";
+    process.env.AMAZON_COLLECT_BREAKER_PAUSE_MS = "60000";
+    process.env.AMAZON_COLLECT_CATEGORY_CONCURRENCY = "1";
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const store = createStore(db);
+    try {
+      const kw = store.createKeyword({ keyword: "redirect test", marketplace: "amazon.de", status: "enabled" });
+      const redirectCollector: AmazonSearchCollector = {
+        async collect() {
+          throw new MarketplaceRedirectError("amazon.de", "amazon.com", "https://www.amazon.com/dp/X");
+        }
+      };
+
+      const withoutProxy = await runCollectionForKeyword(store, kw.id, "2026-05-17", { collector: redirectCollector });
+      expect(withoutProxy).toMatchObject({ status: "failed", retryable: false });
+      expect(withoutProxy.retryAfterMs).toBeUndefined();
+      expect(extractTaskLogTelemetry(store.listTaskLogs(10)[0])).toMatchObject({ errorCategory: "redirect" });
+
+      process.env.AMAZON_COLLECT_PROXIES = "http://user:pass@127.0.0.1:8080";
+      ProxyPool.resetInstance();
+      const withProxy = await runCollectionForKeyword(store, kw.id, "2026-05-17", { collector: redirectCollector });
+      expect(withProxy).toMatchObject({ status: "failed", retryable: true });
+
+      const exhaustedCollector: AmazonSearchCollector = {
+        async collect() {
+          throw new ProxyPoolExhaustedError("All static proxies exhausted");
+        }
+      };
+      const exhausted = await runCollectionForKeyword(store, kw.id, "2026-05-17", { collector: exhaustedCollector });
+      expect(exhausted).toMatchObject({ status: "failed", retryable: true });
+      expect(exhausted.retryAfterMs).toBeGreaterThan(0);
+
+      // Category pipeline breaker stops runCategoryCollectionForAll cleanly while StrictBsrCountError stays retryable.
+      const c1 = store.createCategoryMonitor({ name: "DE BSR 1", marketplace: "amazon.de", categoryUrl: "https://www.amazon.de/gp/bestsellers/a", crawlTopN: 10, status: "enabled" });
+      const c2 = store.createCategoryMonitor({ name: "DE BSR 2", marketplace: "amazon.de", categoryUrl: "https://www.amazon.de/gp/bestsellers/b", crawlTopN: 10, status: "enabled" });
+      const strictResult = await runCategoryCollectionForMonitor(store, c1.id, "2026-05-17", {
+        collector: { async collect() { return [{ pageNo: 1, url: "u", products: [] }]; } }
+      });
+      expect(strictResult).toMatchObject({ status: "failed", retryable: true });
+
+      const categoryCalls: number[] = [];
+      const catLogs = await runCategoryCollectionForAll(store, "2026-05-17", {
+        collector: {
+          async collect(cat) {
+            categoryCalls.push(cat.id);
+            throw new Error("Amazon blocked category collection on page 1");
+          }
+        }
+      });
+      expect(categoryCalls).toEqual([c1.id]);
+      expect(catLogs).toHaveLength(1);
+      expect(catLogs[0]).toMatchObject({ status: "failed", retryable: true });
+      expect(catLogs[0].retryAfterMs).toBeGreaterThan(0);
+      expect(extractTaskLogTelemetry(store.listTaskLogs(20).find((entry) => entry.id === catLogs[0].id)!))
+        .toMatchObject({ errorCategory: "blocked" });
+      void c2;
+    } finally {
+      db.close();
+    }
+  });
+});

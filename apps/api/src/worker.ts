@@ -16,19 +16,29 @@ import {
   retentionIntervalHours,
   retentionLogDays,
   retentionScreenshotDays,
-  retentionSnapshotDays
+  retentionSnapshotDays,
+  retryJitterRatio
 } from "./amazon/config.js";
 import { workerSettings } from "./worker-settings.js";
 import { runCategoryCollectionForMonitor } from "./category-pipeline.js";
 import { formatDuration, ts } from "./log.js";
 import { runCollectionForKeyword } from "./pipeline.js";
 import { runCompetitorVocCollectionForTarget } from "./competitor-voc-pipeline.js";
-import { runReviewVocCollectionForProduct } from "./review-voc-pipeline.js";
+import {
+  getReviewCollectionBreakerState,
+  reviewCollectionPausedForMs,
+  runReviewVocCollectionForProduct
+} from "./review-voc-pipeline.js";
 import { runSpApiSyncJob } from "./services/sp-api-sync-runner.js";
 import type { ClaimedCollectJob, Store } from "./store.js";
 import { openServiceStore } from "./store/service-store.js";
+import type { WorkerHeartbeatWithRuntimeInput, WorkerRuntimeMetricsSnapshot } from "./store/worker-store.js";
 import type { CollectJobResult } from "./worker-types.js";
-import { closeSharedAmazonBrowser } from "./amazon/browser.js";
+import { amazonBrowserPoolStats, closeSharedAmazonBrowser } from "./amazon/browser.js";
+import { detailCacheStats } from "./amazon/detail-cache-stats.js";
+import { ProxyPool } from "./amazon/proxy-pool.js";
+import { getCollectorPacerDiagnostics } from "./amazon/request-pacer.js";
+import { getCollectionBreakerStates } from "./collect-breaker.js";
 import { pruneOldCollectorScreenshots } from "./collectors/screenshot-retention.js";
 import { startRetentionSweeper } from "./collectors/retention-sweeper.js";
 
@@ -243,15 +253,17 @@ export async function startWorker(storeInstance?: Store, overrides: WorkerStartO
       console.error(`[${ts()}] [Worker:${workerId}] renewJobLeases failed (leases keep their previous expiry):`, err);
     }
     try {
-      store.recordWorkerHeartbeat({
+      const heartbeatPayload: WorkerHeartbeatWithRuntimeInput = {
         workerId,
         pid: process.pid,
         host: hostname(),
         startedAt: workerStartedAt,
         version: appVersion,
         lastJobId: lastJob?.id ?? null,
-        lastStatus: lastJob?.status ?? null
-      });
+        lastStatus: lastJob?.status ?? null,
+        runtimeMetricsJson: JSON.stringify(buildWorkerRuntimeMetricsSnapshot())
+      };
+      (store.recordWorkerHeartbeat as (input: WorkerHeartbeatWithRuntimeInput) => void)(heartbeatPayload);
     } catch (err) {
       console.error(`[${ts()}] [Worker:${workerId}] recordWorkerHeartbeat failed:`, err);
     }
@@ -299,7 +311,11 @@ export async function startWorker(storeInstance?: Store, overrides: WorkerStartO
           try {
             const log = await runJobWithTimeout(store, job, configuredJobTimeoutMs, runner, controller.signal);
             if (log.status === "failed") {
-              jobMaxRetries = log.retryable === false ? 1 : configuredMaxRetries;
+              jobMaxRetries = log.retryable === false
+                ? 1
+                : log.deferredByCooldown === true
+                  ? Math.max(configuredMaxRetries, job.retryCount + 2)
+                  : configuredMaxRetries;
               retryAfterMs = log.retryAfterMs;
               throw new Error(log.errorMessage ?? "Collection failed");
             }
@@ -431,18 +447,38 @@ export function retryDelayMsWithJitter(
   random = Math.random
 ): number {
   const baseDelayMs = retryDelayMs(retryCount, retryAfterMs);
-  if (retryAfterMs !== undefined && Number.isFinite(retryAfterMs)) return baseDelayMs;
   const sampled = random();
   const randomValue = Number.isFinite(sampled) ? Math.max(0, Math.min(sampled, 0.999999)) : 0;
+  if (retryAfterMs !== undefined && Number.isFinite(retryAfterMs)) {
+    const ratio = retryJitterRatio();
+    const factor = 1 + (randomValue * 2 - 1) * ratio;
+    return Math.max(0, Math.min(Math.round(baseDelayMs * factor), RETRY_AFTER_MAX_MS));
+  }
   return Math.min(baseDelayMs + Math.floor(baseDelayMs * randomValue), RETRY_BACKOFF_MAX_MS);
+}
+
+function buildWorkerRuntimeMetricsSnapshot(): WorkerRuntimeMetricsSnapshot {
+  const breakers = [...getCollectionBreakerStates()];
+  const reviewBreaker = getReviewCollectionBreakerState();
+  if (reviewBreaker) {
+    breakers.push(reviewBreaker);
+  }
+  return {
+    capturedAt: new Date().toISOString(),
+    browserPool: amazonBrowserPoolStats(),
+    proxyPool: ProxyPool.getInstance().getDiagnostics(),
+    pacers: getCollectorPacerDiagnostics(),
+    breakers,
+    detailCache: detailCacheStats()
+  };
 }
 
 /**
  * Queue runner for one competitor review job (`targetId` = competitor pool id).
  *
- * Review pages are the most rate-sensitive surface, so a skipped target (freshness
- * TTL / cooldown) completes the job with a zero-count log instead of failing it —
- * the queue must not retry a target that was deliberately skipped.
+ * A fresh target within TTL completes cleanly with a zero-count log, while an
+ * active cooldown or circuit breaker yields a failed retryable result so the
+ * queue reschedules it instead of marking the job completed.
  */
 export async function runCompetitorVocQueueJob(
   store: Store,
@@ -469,6 +505,36 @@ export async function runCompetitorVocQueueJob(
     }
   );
   if (log) return log;
+
+  const pausedMs = reviewCollectionPausedForMs();
+  const syncState = store.getCompetitorReviewSyncState(job.orgId, competitor.marketplace, competitor.asin);
+  const blockedMs = syncState?.blockedUntil ? new Date(syncState.blockedUntil).getTime() - Date.now() : 0;
+  if (pausedMs > 0 || blockedMs > 0) {
+    const cooldownMs = Math.max(pausedMs, blockedMs, 1_000);
+    const now = new Date().toISOString();
+    return {
+      id: 0,
+      orgId: job.orgId,
+      taskType: "competitor_voc_collect",
+      keywordId: null,
+      keyword: `ASIN ${competitor.asin}`,
+      marketplace: competitor.marketplace,
+      status: "failed",
+      startTime: now,
+      endTime: now,
+      pageCount: 0,
+      successCount: 0,
+      failCount: 1,
+      errorMessage: `cooldown active; retry in ${cooldownMs}ms`,
+      retryCount: 0,
+      createdAt: now,
+      retryable: true,
+      retryAfterMs: cooldownMs,
+      deferredByCooldown: true
+    };
+  }
+
+  const now = new Date().toISOString();
   return {
     id: 0,
     orgId: job.orgId,
@@ -477,14 +543,14 @@ export async function runCompetitorVocQueueJob(
     keyword: `ASIN ${competitor.asin}`,
     marketplace: competitor.marketplace,
     status: "success",
-    startTime: new Date().toISOString(),
-    endTime: new Date().toISOString(),
+    startTime: now,
+    endTime: now,
     pageCount: 0,
     successCount: 0,
     failCount: 0,
-    errorMessage: "skipped: within freshness TTL or cooling down",
+    errorMessage: "skipped: within freshness TTL",
     retryCount: 0,
-    createdAt: new Date().toISOString()
+    createdAt: now
   };
 }
 

@@ -1,5 +1,6 @@
 import type { Locator, Page } from "playwright";
 import { defaultZipCode, expectedDeliveryLocation, intEnv, normalizeMarketplaceHost, timeoutMs } from "./config.js";
+import { assertMarketplaceFidelity } from "./marketplace-fidelity.js";
 
 const LOCATION_TRIGGER_SELECTORS = [
   "#nav-global-location-popover-link",
@@ -18,7 +19,15 @@ const ZIP_INPUT_SELECTORS = [
   'input[placeholder*="ZIP"]',
   'input[placeholder*="zip"]',
   'input[placeholder*="postal"]',
-  "#GLUXZipUpdateInput_0"
+  "#GLUXZipUpdateInput_0",
+  'input[placeholder*="Postleitzahl"]',
+  'input[placeholder*="PLZ"]',
+  'input[placeholder*="code postal"]',
+  'input[placeholder*="CAP"]',
+  'input[placeholder*="código postal"]',
+  'input[placeholder*="郵便番号"]',
+  'input[placeholder*="Postcode"]',
+  'input[placeholder*="postcode"]'
 ];
 
 const SELECT_LOCATION_BUTTON_SELECTORS = [
@@ -26,7 +35,9 @@ const SELECT_LOCATION_BUTTON_SELECTORS = [
   "#GLUXCountryValue",
   '.a-popover-wrapper input[data-action-type="SELECT_LOCATION"]',
   '.a-popover-wrapper button:has-text("Choose location")',
-  '.a-popover-wrapper button:has-text("Select delivery location")'
+  '.a-popover-wrapper button:has-text("Select delivery location")',
+  "#GLUXChangePostalCodeLink",
+  '.a-popover-wrapper a[data-action="GLUXChangePostalCodeAction"]'
 ];
 
 const APPLY_BUTTON_SELECTORS = [
@@ -34,7 +45,9 @@ const APPLY_BUTTON_SELECTORS = [
   "#GLUXZipUpdate .a-button-input",
   'input[aria-labelledby="GLUXZipUpdate-announce"]',
   "#GLUXZipUpdate .a-popover-footer .a-button-input",
-  'input[data-action="GLUXPostalUpdateAction"]'
+  'input[data-action="GLUXPostalUpdateAction"]',
+  '#GLUXZipUpdate button[type="submit"]',
+  'span[data-action="GLUXPostalUpdateAction"] input'
 ];
 
 const CONFIRM_BUTTON_SELECTORS = [
@@ -42,9 +55,22 @@ const CONFIRM_BUTTON_SELECTORS = [
   'button:has-text("Continue")',
   ".a-popover-footer .a-button-primary input",
   "#GLUXConfirmClose",
-  'input[name="glowDoneButton"]'
+  'input[name="glowDoneButton"]',
+  "#GLUXConfirmClose-announce",
+  ".a-popover-footer .a-button-primary button",
+  'button:has-text("Fertig")',
+  'button:has-text("Weiter")',
+  'button:has-text("Terminé")',
+  'button:has-text("Continuer")',
+  'button:has-text("Fine")',
+  'button:has-text("Continua")',
+  'button:has-text("Listo")',
+  'button:has-text("Continuar")',
+  'button:has-text("完了")',
+  'button:has-text("続行")'
 ];
 
+const DELIVERY_LOCATION_LABEL_PRIMARY_SELECTOR = "#glow-ingress-line2, #nav-global-location-popover-link";
 const DELIVERY_LOCATION_LABEL_SELECTOR = "#nav-global-location-popover-link, #glow-ingress-block, #nav-global-location-slot";
 const DELIVERY_LOCATION_SETTLE_MS = 1000;
 
@@ -94,6 +120,28 @@ async function dismissBlockingOverlay(page: Page): Promise<void> {
 }
 
 /**
+ * Splits a two-part postal code (such as Canada `M5V 2T6` or Japan `100-0001`)
+ * into `[part0, part1]` when Amazon renders `#GLUXZipUpdateInput_0` + `#GLUXZipUpdateInput_1`.
+ */
+export function splitPostalCodeParts(zip: string): [string, string] | null {
+  const trimmed = zip.trim();
+  if (!trimmed) return null;
+  const byDelimiter = trimmed.split(/[\s-]+/).filter(Boolean);
+  if (byDelimiter.length === 2) {
+    return [byDelimiter[0], byDelimiter[1]];
+  }
+  const caMatch = /^([A-Za-z]\d[A-Za-z])(\d[A-Za-z]\d)$/.exec(trimmed);
+  if (caMatch) {
+    return [caMatch[1], caMatch[2]];
+  }
+  const jpMatch = /^(\d{3})(\d{4})$/.exec(trimmed);
+  if (jpMatch) {
+    return [jpMatch[1], jpMatch[2]];
+  }
+  return null;
+}
+
+/**
  * Type into the ZIP input without going through the pointer.
  *
  * `Locator.fill` focuses the element directly, so it does not need the element
@@ -102,7 +150,18 @@ async function dismissBlockingOverlay(page: Page): Promise<void> {
  */
 async function typeZipCode(page: Page, zipInput: Locator, zip: string): Promise<void> {
   const timeout = zipInteractionTimeoutMs();
+  const secondInput = page.locator("#GLUXZipUpdateInput_1").first();
+  const hasSecondInput = await secondInput.isVisible().catch(() => false);
+  const splitParts = hasSecondInput ? splitPostalCodeParts(zip) : null;
+
   const write = async () => {
+    if (hasSecondInput && splitParts) {
+      await zipInput.fill("", { timeout, force: true });
+      await zipInput.fill(splitParts[0], { timeout, force: true });
+      await secondInput.fill("", { timeout, force: true });
+      await secondInput.fill(splitParts[1], { timeout, force: true });
+      return;
+    }
     await zipInput.fill("", { timeout, force: true });
     await zipInput.fill(zip, { timeout, force: true });
   };
@@ -127,8 +186,16 @@ export async function setDeliveryZipCode(page: Page, marketplace: string, zipCod
   if (!zip) return;
 
   const zipTimeout = Math.min(timeoutMs(), 15000);
-  const homeUrl = `https://${normalizeMarketplaceHost(marketplace)}/`;
-  await page.goto(homeUrl, { waitUntil: "domcontentloaded", timeout: zipTimeout });
+  const host = normalizeMarketplaceHost(marketplace);
+  const homeUrl = `https://${host}/`;
+  const response = await page.goto(homeUrl, { waitUntil: "domcontentloaded", timeout: zipTimeout });
+  if (response && typeof response.status === "function") {
+    const status = response.status();
+    if (status === 429 || status === 503 || status === 403) {
+      throw new Error(`Amazon delivery location page returned HTTP ${status} for ${host}.`);
+    }
+  }
+  await assertMarketplaceFidelity(page, marketplace, `delivery location (${host})`);
   await dismissBlockingOverlay(page);
 
   const zipInput = await openDeliveryLocationEditor(page, zipTimeout);
@@ -162,11 +229,15 @@ async function waitForZipConfirmation(
   marketplace: string
 ): Promise<Locator | "verified" | null> {
   const confirmation = firstVisibleLocator(page, CONFIRM_BUTTON_SELECTORS, 5000);
-  const exactZip = new RegExp(`\\b${escapeRegExp(zip)}\\b`);
+  const exactZip = new RegExp(`(?<![A-Za-z0-9])${escapeRegExp(zip.trim()).replace(/\s+/g, "\\s*")}(?![A-Za-z0-9])`, "i");
   const matchingLocationLabel = (tab: Page) => tab.locator(DELIVERY_LOCATION_LABEL_SELECTOR)
     .first()
     .filter({ hasText: exactZip, visible: true });
-  if (await zipInput.isVisible().catch(() => true) || !(await matchingLocationLabel(page).isVisible().catch(() => false))) {
+  if (
+    typeof page.context !== "function"
+    || await zipInput.isVisible().catch(() => true)
+    || !(await matchingLocationLabel(page).isVisible().catch(() => false))
+  ) {
     return confirmation;
   }
 
@@ -180,10 +251,10 @@ async function waitForZipConfirmation(
       return confirmation;
     }
     probe = tab;
-    const response = await tab.goto(homeUrl, { waitUntil: "domcontentloaded", timeout: Math.min(2000, zipTimeout) });
+    const response = await tab.goto(homeUrl, { waitUntil: "domcontentloaded", timeout: Math.min(5000, zipTimeout) });
     if (!response?.ok() || new URL(tab.url()).origin !== new URL(homeUrl).origin) return confirmation;
     await tab.waitForTimeout(DELIVERY_LOCATION_SETTLE_MS);
-    await matchingLocationLabel(tab).waitFor({ state: "visible", timeout: 1500 });
+    await matchingLocationLabel(tab).waitFor({ state: "visible", timeout: 2000 });
     await assertDeliveryZipCodeApplied(tab, zip, marketplace);
     return "verified" as const;
   })().catch(() => confirmation);
@@ -196,27 +267,35 @@ async function waitForZipConfirmation(
 }
 
 async function openDeliveryLocationEditor(page: Page, zipTimeout: number): Promise<Locator> {
+  const deadline = Date.now() + zipTimeout;
   for (const selector of LOCATION_TRIGGER_SELECTORS) {
-    const trigger = await firstVisibleLocator(page, [selector], 1200);
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+
+    const trigger = await firstVisibleLocator(page, [selector], Math.min(1200, remaining));
     if (!trigger) {
       continue;
     }
 
     await trigger.click({ timeout: zipInteractionTimeoutMs() }).catch(() => undefined);
 
-    const zipInput = await waitForZipInput(page, 2500);
+    const zipInput = await waitForZipInput(page, Math.min(2500, Math.max(250, deadline - Date.now())));
     if (zipInput) {
       return zipInput;
     }
 
-    const selectLocationButton = await firstVisibleLocator(page, SELECT_LOCATION_BUTTON_SELECTORS, 2500);
+    const selectLocationButton = await firstVisibleLocator(
+      page,
+      SELECT_LOCATION_BUTTON_SELECTORS,
+      Math.min(2500, Math.max(250, deadline - Date.now()))
+    );
     if (!selectLocationButton) {
       continue;
     }
 
     await selectLocationButton.click({ timeout: zipInteractionTimeoutMs() }).catch(() => undefined);
 
-    const revealedZipInput = await waitForZipInput(page, zipTimeout);
+    const revealedZipInput = await waitForZipInput(page, Math.max(250, deadline - Date.now()));
     if (revealedZipInput) {
       return revealedZipInput;
     }
@@ -251,27 +330,36 @@ async function firstVisibleLocator(page: Page, selectors: string[], timeout: num
   const ready = await preferredVisibleLocator();
   if (ready) return ready;
 
-  // Wait for any layout within the previous total wait budget.
+  const totalWait = Math.min(timeout, perSelectorTimeout * Math.min(locators.length, 4));
   const anyVisible = page.locator(selectors.map((selector) => `${selector}:visible`).join(", ")).first();
-  if (!(await isLocatorVisible(anyVisible, perSelectorTimeout * locators.length))) return null;
+  if (!(await isLocatorVisible(anyVisible, totalWait))) return null;
   return (await preferredVisibleLocator()) ?? anyVisible;
 }
 
-async function assertDeliveryZipCodeApplied(page: Page, zip: string, marketplace: string): Promise<void> {
-  const locationText = await page
+async function readHeaderLocationText(page: Page): Promise<string> {
+  const primary = await page
+    .locator(DELIVERY_LOCATION_LABEL_PRIMARY_SELECTOR)
+    .first()
+    .innerText({ timeout: 3000 })
+    .catch(() => "");
+  if (primary.trim()) {
+    return primary;
+  }
+  return page
     .locator(DELIVERY_LOCATION_LABEL_SELECTOR)
     .first()
-    .innerText({ timeout: 5000 })
+    .innerText({ timeout: 3000 })
     .catch(() => "");
-  const bodySample = await page
-    .locator("body")
-    .innerText({ timeout: 5000 })
-    .then((text) => text.slice(0, 2000))
-    .catch(() => "");
-  const text = `${locationText}\n${bodySample}`;
+}
+
+async function assertDeliveryZipCodeApplied(page: Page, zip: string, marketplace: string): Promise<void> {
+  const locationText = await readHeaderLocationText(page);
   const expectedLocation = expectedDeliveryLocation(zip, marketplace);
 
-  if (/Deliver to\s+Hong Kong|ship to Hong Kong|items that ship to Hong Kong/i.test(text) || !expectedLocation.test(text)) {
+  if (
+    /Deliver to\s+Hong Kong|ship to Hong Kong|items that ship to Hong Kong/i.test(locationText)
+    || !expectedLocation.test(locationText)
+  ) {
     throw new Error(`Amazon delivery location did not apply zip ${zip}. Current location text: ${locationText || "unknown"}`);
   }
 }

@@ -5,15 +5,35 @@ import {
   blockCategoryResources,
   blockHeavyResources,
   browserIdleCloseMs,
+  browserMaxAgeMs,
+  browserMaxUses,
   browserReuseEnabled,
   waitForNetworkIdle
 } from "./config.js";
 export { setDeliveryZipCode } from "./delivery-location.js";
-import { ProxyPool } from "./proxy-pool.js";
+import { getProxyRawUrl, ProxyPool, redactProxyUrl, type ParsedProxy } from "./proxy-pool.js";
+
+const browserProxyIds = new WeakMap<Browser, string>();
+const activeLaunchedBrowsers = new Set<Browser>();
+
+function fallbackProxyIdentifier(proxy: ParsedProxy): string {
+  if (!proxy.username && !proxy.password) {
+    return proxy.server;
+  }
+  try {
+    const url = new URL(proxy.server);
+    if (proxy.username) url.username = encodeURIComponent(proxy.username);
+    if (proxy.password) url.password = encodeURIComponent(proxy.password);
+    return url.toString().replace(/\/$/, "");
+  } catch {
+    return proxy.server;
+  }
+}
 
 export async function launchAmazonBrowser(): Promise<Browser> {
   const proxyPool = ProxyPool.getInstance();
   const proxy = await proxyPool.getProxy();
+  const rawProxyId = proxy ? (getProxyRawUrl(proxy) ?? fallbackProxyIdentifier(proxy)) : null;
 
   const baseOptions: Parameters<typeof chromium.launch>[0] = {
     headless: process.env.PLAYWRIGHT_HEADLESS !== "false",
@@ -43,29 +63,53 @@ export async function launchAmazonBrowser(): Promise<Browser> {
   for (const attempt of attempts) {
     try {
       const browser = await chromium.launch(attempt.options);
-      if (proxy) {
-        (browser as Browser & { _proxyUrl?: string })._proxyUrl = proxy.server;
+      if (rawProxyId) {
+        browserProxyIds.set(browser, rawProxyId);
       }
+      activeLaunchedBrowsers.add(browser);
+      (browser as Partial<Pick<Browser, "on">>).on?.("disconnected", () => {
+        activeLaunchedBrowsers.delete(browser);
+      });
       return browser;
     } catch (error) {
       errors.push(`${attempt.label}: ${error instanceof Error ? firstErrorLine(error.message) : String(error)}`);
     }
   }
+  if (rawProxyId) {
+    proxyPool.reportFailure(rawProxyId);
+  }
   throw new Error(`Unable to launch Playwright browser. Tried ${errors.join(" | ")}`);
 }
 
+/** Report that a collection attempt over this browser's proxy failed or was blocked/redirected. */
 export function reportBrowserProxyFailure(browser: Browser): void {
-  const proxyUrl = (browser as Browser & { _proxyUrl?: string })._proxyUrl;
-  if (proxyUrl) {
-    ProxyPool.getInstance().reportFailure(proxyUrl);
+  const proxyId = browserProxyIds.get(browser);
+  if (proxyId) {
+    ProxyPool.getInstance().reportFailure(proxyId);
   }
+}
+
+/** Report that a collection attempt over this browser's proxy succeeded. */
+export function reportBrowserProxySuccess(browser: Browser): void {
+  const proxyId = browserProxyIds.get(browser);
+  if (proxyId) {
+    ProxyPool.getInstance().reportSuccess(proxyId);
+  }
+}
+
+/** Redacted proxy host (`scheme://host[:port]`) bound to `browser`, or `null` if direct. */
+export function getBrowserProxyUrl(browser: Browser): string | null {
+  const proxyId = browserProxyIds.get(browser);
+  return proxyId ? redactProxyUrl(proxyId) : null;
 }
 
 const browserPool = createBrowserPool({
   launch: () => launchAmazonBrowser(),
   close: (browser) => closeBrowser(browser),
   reuseEnabled: () => browserReuseEnabled(),
-  idleMs: () => browserIdleCloseMs()
+  idleMs: () => browserIdleCloseMs(),
+  maxUses: () => browserMaxUses(),
+  maxAgeMs: () => browserMaxAgeMs()
 });
 
 /**
@@ -81,12 +125,18 @@ export function amazonBrowserPoolStats(): import("./browser-lease.js").BrowserPo
   return browserPool.stats();
 }
 
-/** Close the warm browser (shutdown hooks / tests). */
-export function closeSharedAmazonBrowser(): Promise<void> {
-  return browserPool.closeShared();
+/** Close the warm browser and any active unpooled browsers (shutdown hooks / tests). */
+export async function closeSharedAmazonBrowser(): Promise<void> {
+  await browserPool.closeShared();
+  const remaining = [...activeLaunchedBrowsers];
+  activeLaunchedBrowsers.clear();
+  for (const browser of remaining) {
+    await closeBrowser(browser);
+  }
 }
 
 export async function closeBrowser(browser: Browser): Promise<void> {
+  activeLaunchedBrowsers.delete(browser);
   browserPool.forget(browser);
   await browser.close().catch(() => undefined);
 }

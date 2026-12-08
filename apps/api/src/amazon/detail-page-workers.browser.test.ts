@@ -1,12 +1,14 @@
 import { chromium, type BrowserContext } from "playwright";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runDetailPageWorkers } from "./detail-page-workers.js";
+import { resetSharedDetailRequestPacer } from "./request-pacer.js";
 
 const origin = "https://detail-fixture.invalid";
 const frameOrigin = "https://embedded-fixture.invalid";
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  resetSharedDetailRequestPacer();
 });
 
 describe("detail page workers", { timeout: 20_000 }, () => {
@@ -30,20 +32,24 @@ describe("detail page workers", { timeout: 20_000 }, () => {
     });
   });
 
-  it("opens a new tab after a foreign frame, a failed read, or a failed reset", async () => {
+  it("keeps recycling across foreign iframes but opens a new tab after a foreign main-frame navigation, failed read, or failed reset", async () => {
     await withFixtureContext(1, async (context) => {
       const created = vi.spyOn(context, "newPage");
       vi.spyOn(context, "newCDPSession").mockRejectedValueOnce(new Error("Reset unavailable"));
-      const paths = ["foreign-frame", "failed-read", "failed-reset", "normal", "reused"];
+      const paths = ["embedded-iframe", "foreign-main", "failed-read", "failed-reset", "normal", "reused"];
       const results = await runDetailPageWorkers(context, paths, undefined, (path, readPage) =>
         readPage(`${origin}/${path}`, async (page) => {
           await page.goto(`${origin}/${path}`);
+          if (path === "foreign-main") {
+            await page.goto(`${frameOrigin}/redirect`);
+            return "redirected";
+          }
           if (path === "failed-read") throw new Error("Fixture read failed");
           return page.locator("#state").innerText();
         }).catch(() => "fallback")
       );
 
-      expect(results).toEqual(["clean", "fallback", "clean", "clean", "clean"]);
+      expect(results).toEqual(["clean", "redirected", "fallback", "clean", "clean", "clean"]);
       expect(created).toHaveBeenCalledTimes(4);
       expect(context.pages()).toHaveLength(0);
     });
@@ -75,6 +81,9 @@ describe("detail page workers", { timeout: 20_000 }, () => {
 async function withFixtureContext(concurrency: number, run: (context: BrowserContext) => Promise<void>): Promise<void> {
   vi.stubEnv("AMAZON_COLLECT_DETAIL_CONCURRENCY", String(concurrency));
   vi.stubEnv("AMAZON_COLLECT_BLOCK_RESOURCES", "false");
+  vi.stubEnv("AMAZON_DETAIL_MIN_REQUEST_INTERVAL_MS", "0");
+  vi.stubEnv("AMAZON_DETAIL_JITTER_MS", "0");
+  resetSharedDetailRequestPacer();
   const browser = await chromium.launch({ headless: true });
   try {
     const context = await browser.newContext();
@@ -94,7 +103,7 @@ async function withFixtureContext(concurrency: number, run: (context: BrowserCon
             window.name = location.pathname;
             window.addEventListener("pagehide", () => sessionStorage.setItem("product", "unloaded"));
           </script>
-          ${url.pathname === "/foreign-frame" ? `<iframe src="${frameOrigin}/embed"></iframe>` : ""}`
+          ${url.pathname === "/embedded-iframe" ? `<iframe src="${frameOrigin}/embed"></iframe>` : ""}`
       });
     });
     await run(context);

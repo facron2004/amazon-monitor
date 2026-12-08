@@ -164,4 +164,25 @@ describe("ReviewRequestPacer", () => {
     await pacer.waitForSlot();
     expect(waits[0]).toBeGreaterThanOrEqual(30_000);
   });
+
+  it("supports escalating noteBlock(retryAfterMs?), cooldownRemainingMs, and recordSuccess", () => {
+    const clock = controlledClock();
+    const pacer = new ReviewRequestPacer({
+      minIntervalMs: () => 8_000,
+      jitterMs: () => 0,
+      blockPenaltyMs: () => 30_000,
+      now: clock.now
+    });
+
+    expect(pacer.cooldownRemainingMs()).toBe(0);
+    pacer.noteBlock();
+    expect(pacer.cooldownRemainingMs()).toBe(30_000);
+    pacer.noteBlock();
+    expect(pacer.cooldownRemainingMs()).toBe(60_000);
+    pacer.noteBlock(150_000);
+    expect(pacer.cooldownRemainingMs()).toBe(150_000);
+
+    pacer.recordSuccess();
+    expect(pacer.cooldownRemainingMs()).toBe(0);
+  });
 });

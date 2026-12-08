@@ -3,10 +3,14 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { ElButton } from "element-plus";
 import { Activity, AlertTriangle, Clock3, RefreshCw, Server } from "@lucide/vue";
+import type { CollectFailureSummary, CollectorLimitValue } from "../../api-types";
 import { formatLocalDateTime } from "../../utils/formatters";
+import { cleanCollectorError } from "../../utils/collector-error-display";
 import { useCollectorsStore } from "../../stores/collectors";
 import {
   collectionFreshnessState,
+  collectErrorCategoryBreakdown,
+  collectMarketplaceBreakdown,
   collectorDetailShareWarning,
   collectorHealthAdvice,
   collectorHealthScore,
@@ -15,8 +19,10 @@ import {
   collectFailureTrendLabel,
   collectorTypeLabel,
   qualityGapStreaks,
+  queueRetryBackoffSummary,
   queueSummaryDetail,
   keywordSerpCoverageDetail,
+  keywordSerpCoverageSummary,
   collectorLimitGroupLabel,
   collectorLimitKeyLabel,
   formatCollectorLimitValue,
@@ -87,6 +93,7 @@ const keywordCoverageDetail = computed(() => {
   const top = keywordCoverage.value?.topKeywords ?? [];
   return top.length > 0 ? `高频 partial：${top.map((item) => `${item.keyword} ×${item.partialJobs}`).join(" · ")}` : undefined;
 });
+const serpCoverage = computed(() => keywordSerpCoverageSummary(keywordSerpCoverage.value));
 const keywordCoverageTitle = computed(() => {
   const parts = [keywordSerpCoverageDetail(keywordSerpCoverage.value), keywordCoverageDetail.value].filter(
     (part): part is string => typeof part === "string" && part.length > 0
@@ -112,10 +119,11 @@ const queueOldestWait = computed(() => {
   if (!summary) return null;
   return Math.max(0, ...summary.rows.map((row) => row.oldestPendingMinutes ?? 0));
 });
+const queueBackoff = computed(() => queueRetryBackoffSummary(queueSummary.value, queueStats.value));
 const queueSummaryTone = computed(() => {
   const summary = queueSummary.value;
   if (!summary) return "is-healthy";
-  return summary.totals.failed > 0 || (queueOldestWait.value ?? 0) >= 30 || summary.totals.pending > 20
+  return summary.totals.failed > 0 || (queueOldestWait.value ?? 0) >= 30 || summary.totals.pending > 20 || queueBackoff.value.count > 0
     ? "is-warning"
     : "is-healthy";
 });
@@ -135,6 +143,7 @@ const throughputTotals = computed(() => {
     { jobs: 0, failures: 0 }
   );
 });
+const throughputMarketplaceItems = computed(() => collectMarketplaceBreakdown(null, throughput.value));
 const throughputTitle = computed(() => {
   const parts = [throughputDetail(throughput.value), throughputMarketplaceDetail(throughput.value)].filter(
     (part): part is string => typeof part === "string" && part.length > 0
@@ -189,29 +198,82 @@ if (autoRefresh.value) {
   syncAutoRefresh(true);
 }
 
+function isCollectorLimitValue(value: unknown): value is CollectorLimitValue {
+  if (typeof value === "number" || typeof value === "string" || typeof value === "boolean") return true;
+  if (value !== null && typeof value === "object") {
+    return (
+      "width" in value &&
+      "height" in value &&
+      typeof value.width === "number" &&
+      typeof value.height === "number"
+    );
+  }
+  return false;
+}
+
+function isCollectorLimitGroup(value: unknown): value is Record<string, CollectorLimitValue | undefined> {
+  return value !== null && typeof value === "object" && !Array.isArray(value) && !isCollectorLimitValue(value);
+}
+
 const limitsOpen = ref(false);
-const limitGroups = computed(() =>
-  Object.entries(limits.value ?? {}).map(([group, values]) => ({
-    group,
-    label: collectorLimitGroupLabel(group),
-    rows: Object.entries(values).map(([key, value]) => ({
-      key,
-      label: collectorLimitKeyLabel(key),
-      value: formatCollectorLimitValue(value)
-    }))
-  }))
-);
+const limitGroups = computed(() => {
+  const groups: Array<{ group: string; label: string; rows: Array<{ key: string; label: string; value: string }> }> = [];
+  const topLevelRows: Array<{ key: string; label: string; value: string }> = [];
+  for (const [group, values] of Object.entries(limits.value ?? {})) {
+    if (isCollectorLimitGroup(values)) {
+      const rows = Object.entries(values)
+        .filter((entry): entry is [string, CollectorLimitValue] => entry[1] !== undefined)
+        .map(([key, value]) => ({
+          key,
+          label: collectorLimitKeyLabel(key),
+          value: formatCollectorLimitValue(value)
+        }));
+      if (rows.length > 0) {
+        groups.push({ group, label: collectorLimitGroupLabel(group), rows });
+      }
+    } else if (isCollectorLimitValue(values)) {
+      topLevelRows.push({
+        key: group,
+        label: collectorLimitKeyLabel(group),
+        value: formatCollectorLimitValue(values)
+      });
+    }
+  }
+  if (topLevelRows.length > 0) {
+    groups.push({
+      group: "antiBlock",
+      label: collectorLimitGroupLabel("antiBlock"),
+      rows: topLevelRows
+    });
+  }
+  return groups;
+});
 const alertItems = computed(() => alerts.value?.alerts ?? []);
 const healthTone = computed(() => `is-${healthScore.value.tone}`);
 const healthLabel = computed(() => ({ healthy: "良好", warning: "注意", danger: "风险" })[healthScore.value.tone]);
 const healthDetail = computed(() =>
   healthScore.value.breakdown.length > 0 ? healthScore.value.breakdown.join("；") : "失败率、补采率、冷却页与耗时占比均正常"
 );
-const failureRows = computed(() => failureSummary.value?.byType ?? []);
-const failureTrend = computed(() => collectFailureTrendLabel(failureSummary.value?.daily ?? []));
-const failureRate = computed(() => collectFailureRateLabel(failureSummary.value?.byType ?? []));
+const failureDetails = computed<CollectFailureSummary | null>(() => failureSummary.value);
+const failureRows = computed(() => failureDetails.value?.byType ?? []);
+const errorCategoryEntries = computed(() => collectErrorCategoryBreakdown(failureDetails.value));
+const topErrorRows = computed(() => failureDetails.value?.topErrors ?? []);
+const marketplaceBreakdown = computed(() => collectMarketplaceBreakdown(failureDetails.value, throughput.value));
+const hasFailureSection = computed(
+  () =>
+    failureRows.value.length > 0 ||
+    errorCategoryEntries.value.length > 0 ||
+    topErrorRows.value.length > 0 ||
+    marketplaceBreakdown.value.length > 0
+);
+const failureTrend = computed(() => collectFailureTrendLabel(failureDetails.value?.daily ?? []));
+const failureRate = computed(() => collectFailureRateLabel(failureDetails.value?.byType ?? []));
+const taskTypeLabelsByKey: Record<string, string> = collectorTaskTypeLabels;
+function freshnessTaskLabel(taskType: string): string {
+  return taskTypeLabelsByKey[taskType] ?? collectorTypeLabel(taskType);
+}
 function topErrorFor(taskType: string): string | null {
-  return failureSummary.value?.topErrors.find((row) => row.taskType === taskType)?.message ?? null;
+  return failureDetails.value?.topErrors.find((row) => row.taskType === taskType)?.message ?? null;
 }
 const oldestWait = computed(() =>
   queueStats.value?.pendingCount
@@ -224,8 +286,8 @@ const oldestWait = computed(() =>
   <div class="collector-health-grid">
     <section v-if="alertItems.length" class="collector-alerts">
       <article
-        v-for="alert in alertItems.slice(0, 3)"
-        :key="alert.code"
+        v-for="(alert, index) in alertItems"
+        :key="`${alert.code}-${index}`"
         :class="['collector-alert', alert.severity === 'warning' ? 'is-warning' : 'is-info']"
       >
         <strong>{{ alert.title }}</strong>
@@ -260,6 +322,11 @@ const oldestWait = computed(() =>
         <span>关键词采集覆盖</span>
         <strong>{{ keywordCoverage ? `${keywordCoverage.jobs - keywordCoverage.partialJobs}/${keywordCoverage.jobs}` : "—" }}</strong>
         <small :title="keywordCoverageTitle">{{ keywordCoverageLabel }}</small>
+        <small v-if="serpCoverage" class="collector-card-note">{{ serpCoverage.label }}</small>
+        <small v-if="serpCoverage?.lowItems.length" class="collector-card-note">
+          低渲染：{{ serpCoverage.lowItems.map((row) => `${row.keyword} ${row.coverageRate}%（${row.date}）`).join(" · ") }}
+        </small>
+        <small v-if="keywordCoverageDetail" class="collector-card-note">{{ keywordCoverageDetail }}</small>
       </div>
     </article>
     <article class="collector-health-card">
@@ -276,6 +343,9 @@ const oldestWait = computed(() =>
         <span>队列等待</span>
         <strong>{{ queueSummary ? queueSummary.totals.pending + queueSummary.totals.processing : "—" }}</strong>
         <small :title="queueSummaryDetail(queueSummary)">{{ queueSummaryLabel }}</small>
+        <small v-if="queueBackoff.count > 0 || queueBackoff.nextRetryAt" class="collector-card-note">
+          重试退避 {{ queueBackoff.count }} 个<template v-if="queueBackoff.nextRetryAt"> · 下次 {{ formatLocalDateTime(queueBackoff.nextRetryAt) }}</template>
+        </small>
       </div>
     </article>
     <article class="collector-health-card">
@@ -284,6 +354,9 @@ const oldestWait = computed(() =>
         <span>近 7 天吞吐</span>
         <strong>{{ throughputTotals ? throughputTotals.jobs : "—" }}</strong>
         <small :title="throughputTitle">{{ throughputLabel }}</small>
+        <small v-if="throughputMarketplaceItems.length" class="collector-card-note">
+          站点：{{ throughputMarketplaceItems.map((row) => `${row.marketplace} ${row.totalJobs}次/败${row.failedJobs}`).join(" · ") }}
+        </small>
       </div>
     </article>
     <article class="collector-health-card">
@@ -324,11 +397,11 @@ const oldestWait = computed(() =>
     </ul>
   </section>
 
-  <section v-if="failureRows.length > 0" class="panel collector-failure-panel">
+  <section v-if="hasFailureSection" class="panel collector-failure-panel">
     <header class="collector-section-head">
       <div>
         <p class="eyebrow">失败分布</p>
-        <h3>近 7 天采集失败</h3>
+        <h3>近 {{ failureDays }} 天采集失败</h3>
       </div>
       <div class="collector-failure-actions">
         <ElButton
@@ -342,12 +415,44 @@ const oldestWait = computed(() =>
       </div>
       <span v-if="failureTrend" :title="failureTrend.title">{{ failureTrend.label }}</span>
     </header>
-    <div class="collector-failure-list">
+    <div v-if="failureRows.length > 0" class="collector-failure-list">
       <article v-for="row in failureRows" :key="row.taskType" class="collector-failure-row">
         <strong>{{ collectorTypeLabel(row.taskType) }}</strong>
         <span>{{ row.failedJobs }} / {{ row.totalJobs }} 失败</span>
         <small :title="topErrorFor(row.taskType) ?? undefined">{{ topErrorFor(row.taskType) ?? "无错误信息" }}</small>
       </article>
+    </div>
+    <div v-if="errorCategoryEntries.length > 0" class="collector-failure-subblock">
+      <h4 class="collector-failure-subtitle">错误分类</h4>
+      <div class="collector-failure-pills">
+        <span
+          v-for="item in errorCategoryEntries"
+          :key="item.category"
+          :class="['ap-pill', `collector-pill--${item.tone}`]"
+        >{{ item.label }} {{ item.count }}</span>
+      </div>
+    </div>
+    <div v-if="marketplaceBreakdown.length > 0" class="collector-failure-subblock">
+      <h4 class="collector-failure-subtitle">站点失败 / 封锁分布</h4>
+      <div class="collector-failure-pills">
+        <span
+          v-for="row in marketplaceBreakdown"
+          :key="row.marketplace"
+          :class="['ap-pill', (row.blockedJobs ?? 0) > 0 ? 'collector-pill--danger' : row.failedJobs > 0 ? 'collector-pill--warning' : 'collector-pill--neutral']"
+        >
+          {{ row.marketplace }} · {{ row.failedJobs }}/{{ row.totalJobs }} 失败（{{ row.failureRate }}%）<template v-if="row.blockedJobs !== null && row.blockedJobs > 0"> · 封锁 {{ row.blockedJobs }}</template>
+        </span>
+      </div>
+    </div>
+    <div v-if="topErrorRows.length > 0" class="collector-failure-subblock">
+      <h4 class="collector-failure-subtitle">高频错误明细（Top {{ topErrorRows.length }}）</h4>
+      <ul class="collector-top-errors">
+        <li v-for="(err, index) in topErrorRows" :key="`${err.taskType}-${index}`">
+          <span class="collector-top-error-type">{{ collectorTypeLabel(err.taskType) }}</span>
+          <span class="collector-top-error-count">×{{ err.count }}</span>
+          <span class="collector-top-error-message" :title="cleanCollectorError(err.message)">{{ cleanCollectorError(err.message) }}</span>
+        </li>
+      </ul>
     </div>
   </section>
 
@@ -362,7 +467,7 @@ const oldestWait = computed(() =>
     <div class="collector-freshness-list">
       <article v-for="item in freshness" :key="item.taskType" class="collector-freshness-row">
         <div>
-          <strong>{{ collectorTaskTypeLabels[item.taskType] }}</strong>
+          <strong>{{ freshnessTaskLabel(item.taskType) }}</strong>
           <span>最近完成 {{ item.lastCompletedAt ? formatLocalDateTime(item.lastCompletedAt) : "-" }}</span>
         </div>
         <div class="collector-freshness-counts">
@@ -402,3 +507,87 @@ const oldestWait = computed(() =>
 </div>
   </section>
 </template>
+
+<style scoped>
+.collector-card-note {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  line-height: 1.4;
+}
+
+.collector-failure-subblock {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--apple-separator);
+}
+
+.collector-failure-subtitle {
+  margin: 0 0 6px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--apple-label);
+}
+
+.collector-failure-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.collector-pill--danger {
+  color: var(--apple-red-text);
+  background: var(--apple-red-tint);
+  border-color: var(--apple-red-border);
+}
+
+.collector-pill--warning {
+  color: var(--apple-orange-text);
+  background: var(--apple-orange-tint);
+  border-color: var(--apple-orange-border);
+}
+
+.collector-pill--info {
+  color: var(--color-info-text);
+  background: var(--apple-blue-tint);
+  border-color: var(--apple-blue-border);
+}
+
+.collector-pill--neutral {
+  color: var(--apple-label-secondary);
+  background: var(--apple-fill-tertiary);
+  border-color: var(--apple-separator);
+}
+
+.collector-top-errors {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 4px;
+}
+
+.collector-top-errors li {
+  display: grid;
+  grid-template-columns: 96px 48px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  font-size: var(--text-xs);
+  color: var(--apple-label-secondary);
+}
+
+.collector-top-error-type {
+  font-weight: 600;
+  color: var(--apple-label);
+}
+
+.collector-top-error-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--apple-red-text);
+}
+
+.collector-top-error-message {
+  word-break: break-word;
+  line-height: 1.4;
+}
+</style>

@@ -1,7 +1,13 @@
 import type { Browser, Page, BrowserContext } from "playwright";
 import type { CollectedReview } from "@amazon-monitor/shared";
-import { abortableDelay, abortableWait, throwIfAborted, type AbortableCollectOptions } from "./abort.js";
-import { installResourceBlocker, acquireAmazonBrowser, waitForNetworkIdleIfEnabled } from "./browser.js";
+import { abortableDelay, throwIfAborted, type AbortableCollectOptions } from "./abort.js";
+import {
+  acquireAmazonBrowser,
+  installResourceBlocker,
+  reportBrowserProxyFailure,
+  reportBrowserProxySuccess,
+  waitForNetworkIdleIfEnabled
+} from "./browser.js";
 import type { BrowserLease } from "./browser-lease.js";
 import {
   acceptLanguage,
@@ -12,7 +18,6 @@ import {
   reviewTopStarPositiveShareThreshold,
   reviewCriticalPages,
   reviewMaxPages,
-  reviewPageDelayMs,
   reviewRetryCount,
   reviewRetryDelayMs,
   reviewRetryJitterRatio,
@@ -21,11 +26,25 @@ import {
   reviewTopPassSampleThreshold
 } from "./config.js";
 import { closeAmazonContext, createAmazonContext } from "./context.js";
-import { assertMarketplaceFidelity } from "./marketplace-fidelity.js";
-import { assertReviewPageNotBlocked, saveReviewCollectorScreenshot } from "./page-guards.js";
+import { assertMarketplaceFidelity, isMarketplaceRedirectError } from "./marketplace-fidelity.js";
+import {
+  AmazonSignInWallError,
+  AmazonThrottleError,
+  assertResponseNotThrottled,
+  assertReviewPageNotBlocked,
+  saveReviewCollectorScreenshot
+} from "./page-guards.js";
 import { extractRawReviewCards, mapRawReviewCard, REVIEW_CARD_SELECTOR } from "./parsers/review-card-parser.js";
+import { ProxyPoolExhaustedError } from "./proxy-pool.js";
 import { sharedReviewRequestPacer } from "./review-rate-limiter.js";
-import { isAmazonReviewBlockError, isRetryableReviewError } from "./retry.js";
+import {
+  classifyCollectionError,
+  computeRetryDelayMs,
+  isAmazonBlockError,
+  isAmazonReviewBlockError,
+  isAmazonThrottleError,
+  isRetryableReviewError
+} from "./retry.js";
 import { buildReviewPageUrl } from "./urls.js";
 
 export interface ReviewCollectTarget {
@@ -73,7 +92,8 @@ export interface ReviewBrowserDeps {
 
 const defaultBrowserDeps: ReviewBrowserDeps = {
   acquireBrowser: acquireAmazonBrowser,
-  createContext: (browser, input, signal) => createAmazonContext(browser, { ...input, signal })
+  createContext: (browser, input, signal) =>
+    createAmazonContext(browser, { ...input, signal, skipDeliveryZip: true })
 };
 
 /**
@@ -90,7 +110,7 @@ export async function withReviewBrowser<T>(
   deps: ReviewBrowserDeps,
   input: ReviewContextInput,
   options: AbortableCollectOptions,
-  work: (context: BrowserContext) => Promise<T>
+  work: (context: BrowserContext, browser: Browser) => Promise<T>
 ): Promise<T> {
   const { signal } = options;
   throwIfAborted(signal);
@@ -102,7 +122,7 @@ export async function withReviewBrowser<T>(
     throwIfAborted(signal);
     context = await deps.createContext(lease.browser, input, signal);
     throwIfAborted(signal);
-    const result = await work(context);
+    const result = await work(context, lease.browser);
     throwIfAborted(signal);
     return result;
   } catch (error) {
@@ -128,6 +148,8 @@ export async function withReviewBrowser<T>(
  * 该补充页失败（非封锁类错误）不会让整次采集失败，只是放弃补采差评。
  */
 export class PlaywrightAmazonReviewCollector implements AmazonReviewCollector {
+  constructor(private readonly browserDeps: ReviewBrowserDeps = defaultBrowserDeps) {}
+
   public async collect(
     target: ReviewCollectTarget,
     date: string,
@@ -135,15 +157,16 @@ export class PlaywrightAmazonReviewCollector implements AmazonReviewCollector {
   ): Promise<CollectedReviewPage[]> {
     const language = reviewLanguageFor(target.marketplace);
     return withReviewBrowser(
-      defaultBrowserDeps,
+      this.browserDeps,
       { locale: normalizeLocale(language), acceptLanguage: acceptLanguage(language), marketplace: target.marketplace },
       options,
-      (context) => this.collectFromContext(context, target, date, options)
+      (context, browser) => this.collectFromContext(context, browser, target, date, options)
     );
   }
 
   private async collectFromContext(
     context: BrowserContext,
+    browser: Browser,
     target: ReviewCollectTarget,
     date: string,
     options: AbortableCollectOptions
@@ -154,6 +177,33 @@ export class PlaywrightAmazonReviewCollector implements AmazonReviewCollector {
     let page = await context.newPage();
     await installResourceBlocker(page);
 
+    const isFatalReviewError = (error: unknown): boolean =>
+      isAmazonBlockError(error) ||
+      isAmazonReviewBlockError(error) ||
+      isAmazonThrottleError(error) ||
+      error instanceof AmazonSignInWallError ||
+      isMarketplaceRedirectError(error) ||
+      error instanceof ProxyPoolExhaustedError ||
+      (error instanceof Error && error.name === "ProxyPoolExhaustedError");
+
+    const recordReviewFailureSignals = (error: unknown): void => {
+      const classified = classifyCollectionError(error);
+      if (
+        isAmazonBlockError(error) ||
+        isAmazonReviewBlockError(error) ||
+        isAmazonThrottleError(error) ||
+        error instanceof AmazonSignInWallError
+      ) {
+        pacer.noteBlock(classified.retryAfterMs);
+      }
+      if (
+        isFatalReviewError(error) ||
+        classified.category === "network"
+      ) {
+        reportBrowserProxyFailure(browser);
+      }
+    };
+
     const fetchPages = async (
       startPageNo: number,
       count: number,
@@ -161,11 +211,15 @@ export class PlaywrightAmazonReviewCollector implements AmazonReviewCollector {
       sortBy?: "helpful"
     ): Promise<void> => {
       for (let index = 0; index < count; index += 1) {
-        const pageNo = startPageNo + index;
+        // Every pass (recent, critical, helpful, five_star) paginates its own
+        // Amazon list from page 1 (`pageNumber = 1 + index`) while keeping
+        // internal `logPageNo` distinct for screenshots/result entries.
+        const amazonPageNo = 1 + index;
+        const logPageNo = startPageNo + index;
         const url = buildReviewPageUrl(
           target.marketplace,
           target.asin,
-          pageNo,
+          amazonPageNo,
           filterByStar ? { filterByStar } : sortBy ? { sortBy } : undefined
         );
         let collected: CollectedReviewPage | null = null;
@@ -173,115 +227,117 @@ export class PlaywrightAmazonReviewCollector implements AmazonReviewCollector {
           try {
             throwIfAborted(options.signal);
             await pacer.waitForSlot(options.signal);
-            await page.goto(url, { waitUntil: "domcontentloaded", timeout: reviewTimeoutMs() });
+            const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: reviewTimeoutMs() });
+            await assertResponseNotThrottled(
+              response ?? null,
+              `ASIN ${target.asin} reviews page ${logPageNo}`,
+              "Review",
+              () => saveReviewCollectorScreenshot(page, target.asin, logPageNo, date, "blocked")
+            );
             await waitForNetworkIdleIfEnabled(page, reviewTimeoutMs());
             // Geo-redirected reviews belong to another catalogue; refuse them before
             // they are attributed to an ASIN the monitor never asked about.
             await assertMarketplaceFidelity(page, target.marketplace, `reviews ASIN ${target.asin}`);
-            collected = await readReviewPage(page, pageNo, target.asin, date);
+            collected = await readReviewPage(page, logPageNo, target.asin, date, response ?? null);
             if (filterByStar) collected = { ...collected, filterByStar };
             if (sortBy) collected = { ...collected, sortBy };
+            pacer.recordSuccess();
             break;
           } catch (error) {
-            // A block is terminal for this run. Slow the shared pacer down so
-            // every later navigation in this process keeps a low profile, then
-            // propagate immediately — retrying a CAPTCHA would just hammer it.
-            // The pipeline cooldown + circuit breaker owns the backoff.
-            if (isAmazonReviewBlockError(error)) {
-              pacer.noteBlock();
-            }
+            recordReviewFailureSignals(error);
             if (attempt >= reviewRetryCount() || !isRetryableReviewError(error)) {
               throw error;
             }
             await page.close().catch(() => undefined);
-            const baseDelay = reviewRetryDelayMs() * attempt;
-            const jitterRatio = reviewRetryJitterRatio();
-            const retryDelay = Math.round(baseDelay * (1 - jitterRatio + Math.random() * 2 * jitterRatio));
+            const retryAfterMs = error instanceof AmazonThrottleError ? error.retryAfterMs : undefined;
+            const retryDelay = computeRetryDelayMs({
+              baseDelayMs: reviewRetryDelayMs(),
+              attempt,
+              jitterRatio: reviewRetryJitterRatio(),
+              retryAfterMs
+            });
             await abortableDelay(retryDelay, options.signal);
             page = await context.newPage();
             await installResourceBlocker(page);
           }
         }
         if (!collected) {
-          throw new Error(`Review collection for ASIN ${target.asin} page ${pageNo} ended without a result.`);
+          throw new Error(`Review collection for ASIN ${target.asin} page ${logPageNo} ended without a result.`);
         }
         pages.push(collected);
         // Only keep paginating when the current page looked like a full page —
         // requesting page N+1 of a short list is a waste of risk budget.
         const looksLikeFullPage = collected.reviews.length >= 8 && !collected.zeroReviewPage;
         if (index + 1 < count && !looksLikeFullPage) return;
-        if (index + 1 < count) {
-          await abortableWait(page.waitForTimeout(reviewPageDelayMs()), options.signal);
-        }
       }
     };
 
-    await fetchPages(1, pageCount);
+    try {
+      await fetchPages(1, pageCount);
 
-    const criticalPages = reviewCriticalPages();
-    if (
-      target.criticalPass !== false
-      && criticalPages > 0
-      && shouldCollectCriticalPass({ pages, threshold: reviewCriticalNegativeThreshold(), maxPages: criticalPages })
-    ) {
-      try {
-        await abortableWait(page.waitForTimeout(reviewPageDelayMs()), options.signal);
-        await fetchPages(pageCount + 1, criticalPages, "critical");
-      } catch (error) {
-        // A block must still abort the whole run (handled by the pipeline cooldown
-        // and circuit breaker); any other failure only loses the supplement.
-        if (isAmazonReviewBlockError(error)) throw error;
-        console.warn(
-          `[Collector] Critical-review supplement failed for ASIN ${target.asin}: ${firstErrorLine(error)}`
-        );
+      const criticalPages = reviewCriticalPages();
+      if (
+        target.criticalPass !== false
+        && criticalPages > 0
+        && shouldCollectCriticalPass({ pages, threshold: reviewCriticalNegativeThreshold(), maxPages: criticalPages })
+      ) {
+        try {
+          await fetchPages(pageCount + 1, criticalPages, "critical");
+        } catch (error) {
+          // Blocks, throttles, sign-in walls, proxy errors, and geo-redirects abort the run.
+          if (isFatalReviewError(error)) throw error;
+          console.warn(
+            `[Collector] Critical-review supplement failed for ASIN ${target.asin}: ${firstErrorLine(error)}`
+          );
+        }
       }
-    }
 
-    const topPages = reviewTopPassPages();
-    if (
-      target.topPass !== false
-      && topPages > 0
-      && shouldCollectTopPass({ pages, threshold: reviewTopPassSampleThreshold(), maxPages: topPages })
-    ) {
-      try {
-        await abortableWait(page.waitForTimeout(reviewPageDelayMs()), options.signal);
-        const criticalCollected = pages.filter((entry) => entry.filterByStar === "critical").length;
-        await fetchPages(pageCount + criticalCollected + 1, topPages, undefined, "helpful");
-      } catch (error) {
-        if (isAmazonReviewBlockError(error)) throw error;
-        console.warn(
-          `[Collector] Helpful-review supplement failed for ASIN ${target.asin}: ${firstErrorLine(error)}`
-        );
+      const topPages = reviewTopPassPages();
+      if (
+        target.topPass !== false
+        && topPages > 0
+        && shouldCollectTopPass({ pages, threshold: reviewTopPassSampleThreshold(), maxPages: topPages })
+      ) {
+        try {
+          const criticalCollected = pages.filter((entry) => entry.filterByStar === "critical").length;
+          await fetchPages(pageCount + criticalCollected + 1, topPages, undefined, "helpful");
+        } catch (error) {
+          if (isFatalReviewError(error)) throw error;
+          console.warn(
+            `[Collector] Helpful-review supplement failed for ASIN ${target.asin}: ${firstErrorLine(error)}`
+          );
+        }
       }
-    }
 
-    const topStarPages = reviewTopStarPages();
-    if (
-      target.topStarPass !== false
-      && topStarPages > 0
-      && shouldCollectTopStarPass({
-        pages,
-        threshold: reviewTopStarPositiveShareThreshold(),
-        minSample: REVIEW_TOP_STAR_MIN_SAMPLE
-      })
-    ) {
-      try {
-        await abortableWait(page.waitForTimeout(reviewPageDelayMs()), options.signal);
-        const supplements = pages.filter(
-          (entry) => entry.filterByStar === "critical" || entry.filterByStar === "five_star"
-        ).length;
-        const helpfulCollected = pages.filter((entry) => entry.sortBy === "helpful").length;
-        await fetchPages(pageCount + supplements + helpfulCollected + 1, topStarPages, "five_star");
-      } catch (error) {
-        // Blocks abort the run as usual; other failures only lose the supplement.
-        if (isAmazonReviewBlockError(error)) throw error;
-        console.warn(
-          `[Collector] Top-star review supplement failed for ASIN ${target.asin}: ${firstErrorLine(error)}`
-        );
+      const topStarPages = reviewTopStarPages();
+      if (
+        target.topStarPass !== false
+        && topStarPages > 0
+        && shouldCollectTopStarPass({
+          pages,
+          threshold: reviewTopStarPositiveShareThreshold(),
+          minSample: REVIEW_TOP_STAR_MIN_SAMPLE
+        })
+      ) {
+        try {
+          const supplements = pages.filter(
+            (entry) => entry.filterByStar === "critical" || entry.filterByStar === "five_star"
+          ).length;
+          const helpfulCollected = pages.filter((entry) => entry.sortBy === "helpful").length;
+          await fetchPages(pageCount + supplements + helpfulCollected + 1, topStarPages, "five_star");
+        } catch (error) {
+          if (isFatalReviewError(error)) throw error;
+          console.warn(
+            `[Collector] Top-star review supplement failed for ASIN ${target.asin}: ${firstErrorLine(error)}`
+          );
+        }
       }
-    }
 
-    return pages;
+      reportBrowserProxySuccess(browser);
+      return pages;
+    } finally {
+      await page.close().catch(() => undefined);
+    }
   }
 }
 
@@ -359,9 +415,16 @@ export function dedupeCollectedReviews(reviews: readonly CollectedReview[]): Col
   return unique;
 }
 
-const NO_REVIEWS_TEXT = /no reviews yet|no customer reviews yet|there are no reviews|keine bewertungen|aucune évaluation|まだ評価がありません|評価はまだありません|レビューはまだありません/i;
+export const NO_REVIEWS_TEXT =
+  /no reviews yet|no customer reviews yet|there are no reviews|keine bewertungen|aucune évaluation|no hay opiniones|aún no hay opiniones|todavía no hay reseñas|no hay reseñas de clientes|sé el primero en opinar|nessuna recensione|non ci sono ancora recensioni|ancora nessuna recensione|non sono presenti recensioni|まだ評価がありません|評価はまだありません|レビューはまだありません/i;
 
-async function readReviewPage(page: Page, pageNo: number, asin: string, date: string): Promise<CollectedReviewPage> {
+async function readReviewPage(
+  page: Page,
+  pageNo: number,
+  asin: string,
+  date: string,
+  response: import("playwright").Response | null = null
+): Promise<CollectedReviewPage> {
   const loadedUrl = page.url();
   // Zero-review products redirect /product-reviews/{asin} to the detail page.
   const redirectedToDetail = !loadedUrl.includes("/product-reviews/") && /\/dp\/[A-Z0-9]{10}/i.test(loadedUrl);
@@ -369,7 +432,7 @@ async function readReviewPage(page: Page, pageNo: number, asin: string, date: st
   const firstCard = page.locator(REVIEW_CARD_SELECTOR).first();
   // Reuse the guard's body text and check card visibility during the same round of page reads.
   const [bodyText, cardVisible] = await Promise.all([
-    assertReviewPageNotBlocked(page, asin, pageNo, date),
+    assertReviewPageNotBlocked(page, asin, pageNo, date, response),
     redirectedToDetail ? false : firstCard.isVisible().catch(() => false)
   ]);
   if (redirectedToDetail) return { pageNo, reviews: [], url: loadedUrl, zeroReviewPage: true };
@@ -380,6 +443,7 @@ async function readReviewPage(page: Page, pageNo: number, asin: string, date: st
     // Both review cards and the empty state can arrive after the first render.
     const ready = firstCard.or(page.getByText(NO_REVIEWS_TEXT)).filter({ visible: true }).first();
     await ready.waitFor({ timeout: reviewTimeoutMs() }).catch(async () => {
+      await assertReviewPageNotBlocked(page, asin, pageNo, date);
       const screenshot = await saveReviewCollectorScreenshot(page, asin, pageNo, date, "no-review-cards");
       throw new Error(`Timeout waiting for review cards (no-review-cards). Screenshot: ${screenshot}`);
     });
@@ -405,7 +469,7 @@ function firstErrorLine(error: unknown): string {
   return message.split("\n")[0] ?? message;
 }
 
-function reviewLanguageFor(marketplace: string): string {
+export function reviewLanguageFor(marketplace: string): string {
   const host = normalizeMarketplaceHost(marketplace).toLowerCase();
   if (host.includes(".co.jp")) return "ja_JP";
   if (host.includes(".de")) return "de_DE";
@@ -414,9 +478,15 @@ function reviewLanguageFor(marketplace: string): string {
   if (host.includes(".it")) return "it_IT";
   if (host.includes(".es")) return "es_ES";
   if (host.includes(".com.mx")) return "es_MX";
+  if (host.includes(".com.au")) return "en_AU";
   if (host.includes(".ca")) return "en_CA";
   if (host === "uk" || host === "gb") return "en_GB";
   if (host === "de") return "de_DE";
+  if (host === "fr") return "fr_FR";
+  if (host === "it") return "it_IT";
+  if (host === "es") return "es_ES";
+  if (host === "au") return "en_AU";
+  if (host === "ca") return "en_CA";
   if (host === "jp") return "ja_JP";
   return "en_US";
 }

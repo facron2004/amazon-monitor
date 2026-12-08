@@ -45,6 +45,8 @@ describe("ProxyPool exhaustion diagnostics", () => {
     const diagnostics = pool.getDiagnostics();
     expect(diagnostics.configuredStaticProxies).toBe(2);
     expect(diagnostics.activeStaticProxies).toBe(0);
+    expect(diagnostics.coolingDownStaticProxies).toBe(2);
+    expect(diagnostics.failClosed).toBe(false);
     expect(diagnostics.exhaustedEvents).toBe(1);
     expect(diagnostics.lastExhaustedAt).not.toBeNull();
     expect(warn).toHaveBeenCalledTimes(1);

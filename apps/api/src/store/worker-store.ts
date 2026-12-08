@@ -1,14 +1,37 @@
 import { kill } from "node:process";
 import { hostname } from "node:os";
-import type { StoreDatabase } from "./store-database.js";
 import type { WorkerStatus } from "@amazon-monitor/shared";
+import type { CollectionBreakerState } from "../collect-breaker.js";
+import type { BrowserPoolStats } from "../amazon/browser-lease.js";
+import type { DetailCacheStats } from "../amazon/detail-cache-stats.js";
+import type { ProxyPoolDiagnostics } from "../amazon/proxy-pool.js";
+import type { RequestPacerDiagnostics } from "../amazon/request-pacer.js";
+import { ensureColumn } from "./migration-utils.js";
 import { nowIso } from "./sql-utils.js";
-import type { Store } from "./types.js";
+import type { StoreDatabase } from "./store-database.js";
+import type { Store, WorkerHeartbeatInput } from "./types.js";
 
 type WorkerStoreMethods = Pick<
   Store,
   "recordWorkerHeartbeat" | "getWorkerStatus"
 >;
+
+export interface WorkerRuntimeMetricsSnapshot {
+  capturedAt: string;
+  browserPool: BrowserPoolStats;
+  proxyPool: ProxyPoolDiagnostics;
+  pacers: Record<string, RequestPacerDiagnostics>;
+  breakers: CollectionBreakerState[];
+  detailCache: DetailCacheStats;
+}
+
+export interface WorkerHeartbeatWithRuntimeInput extends WorkerHeartbeatInput {
+  runtimeMetricsJson?: string | null;
+}
+
+export interface WorkerStatusWithRuntime extends WorkerStatus {
+  runtimeMetrics?: WorkerRuntimeMetricsSnapshot | null;
+}
 
 /**
  * Freshness windows for the topbar "online / stale / offline" indicator.
@@ -22,15 +45,50 @@ type WorkerStoreMethods = Pick<
 const LIVE_THRESHOLD_MS = 15_000;
 const STALE_THRESHOLD_MS = 60_000;
 
+export function parseWorkerRuntimeMetricsJson(raw: string | null | undefined): WorkerRuntimeMetricsSnapshot | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    if (
+      typeof record.capturedAt !== "string" ||
+      !record.browserPool || typeof record.browserPool !== "object" ||
+      !record.proxyPool || typeof record.proxyPool !== "object" ||
+      !record.pacers || typeof record.pacers !== "object" ||
+      !Array.isArray(record.breakers) ||
+      !record.detailCache || typeof record.detailCache !== "object"
+    ) {
+      return null;
+    }
+    return parsed as WorkerRuntimeMetricsSnapshot;
+  } catch {
+    return null;
+  }
+}
+
+export function extractWorkerRuntimeMetrics(status: WorkerStatus | null | undefined): WorkerRuntimeMetricsSnapshot | null {
+  if (!status || typeof status !== "object" || !("runtimeMetrics" in status)) {
+    return null;
+  }
+  const value = (status as WorkerStatusWithRuntime).runtimeMetrics;
+  return value && typeof value === "object" ? value : null;
+}
+
 export function createWorkerStore(db: StoreDatabase): WorkerStoreMethods {
+  if (db.dialect !== "postgres") {
+    ensureColumn(db, "amazon_worker_heartbeat", "runtime_metrics_json", "TEXT");
+  }
+
   const upsertStmt = db.prepare(`
     INSERT INTO amazon_worker_heartbeat
-      (worker_id, pid, host, started_at, last_beat_at, version, last_job_id, last_status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      (worker_id, pid, host, started_at, last_beat_at, version, last_job_id, last_status, runtime_metrics_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(worker_id) DO UPDATE SET
       last_beat_at = excluded.last_beat_at,
       last_job_id = excluded.last_job_id,
-      last_status = excluded.last_status
+      last_status = excluded.last_status,
+      runtime_metrics_json = COALESCE(excluded.runtime_metrics_json, amazon_worker_heartbeat.runtime_metrics_json)
   `);
 
   return {
@@ -41,7 +99,7 @@ export function createWorkerStore(db: StoreDatabase): WorkerStoreMethods {
      * `lastStatus` are advisory — `null` when the Worker hasn't touched a
      * job since startup.
      */
-    recordWorkerHeartbeat(input) {
+    recordWorkerHeartbeat(input: WorkerHeartbeatWithRuntimeInput) {
       const beat = nowIso();
       upsertStmt.run(
         input.workerId,
@@ -51,7 +109,8 @@ export function createWorkerStore(db: StoreDatabase): WorkerStoreMethods {
         beat,
         input.version,
         input.lastJobId ?? null,
-        input.lastStatus ?? null
+        input.lastStatus ?? null,
+        input.runtimeMetricsJson ?? null
       );
     },
 
@@ -61,7 +120,7 @@ export function createWorkerStore(db: StoreDatabase): WorkerStoreMethods {
      * reported — a fresh DB still needs to be flagged so the user doesn't
      * assume the system is healthy before the first beat.
      */
-    getWorkerStatus(): WorkerStatus {
+    getWorkerStatus(): WorkerStatusWithRuntime {
       const rows = db
         .prepare(`SELECT * FROM amazon_worker_heartbeat ORDER BY last_beat_at DESC`)
         .all() as Array<{
@@ -73,6 +132,7 @@ export function createWorkerStore(db: StoreDatabase): WorkerStoreMethods {
           version: string;
           last_job_id: number | null;
           last_status: string | null;
+          runtime_metrics_json?: string | null;
         }>;
       const firstRow = rows[0];
 
@@ -108,6 +168,7 @@ export function createWorkerStore(db: StoreDatabase): WorkerStoreMethods {
         ?? candidates[0];
       const row = selected.candidate;
       const { ageMs, alive, stale, offline } = selected;
+      const runtimeMetrics = parseWorkerRuntimeMetricsJson(row.runtime_metrics_json);
 
       return {
         alive,
@@ -121,7 +182,8 @@ export function createWorkerStore(db: StoreDatabase): WorkerStoreMethods {
         lastBeatAt: row.last_beat_at,
         version: row.version,
         lastJobId: row.last_job_id,
-        lastStatus: (row.last_status as WorkerStatus["lastStatus"]) ?? null
+        lastStatus: (row.last_status as WorkerStatus["lastStatus"]) ?? null,
+        ...(runtimeMetrics ? { runtimeMetrics } : {})
       };
     }
   };

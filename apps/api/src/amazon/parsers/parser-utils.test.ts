@@ -10,7 +10,8 @@ import {
   couponPatterns,
   promoMatch,
   parseBoughtInPastMonth,
-  normalizeCardBadge
+  normalizeCardBadge,
+  reviewCandidate
 } from "./parser-utils.js";
 
 // ── parsePrice ────────────────────────────────────────────────────────────
@@ -64,11 +65,33 @@ describe("parsePrice", () => {
     it("parses a price with euro symbol before the number", () => {
       expect(parsePrice("€ 29,99")).toBe(29.99);
     });
+
+    it("parses dot-thousands without fractional cents", () => {
+      expect(parsePrice("1.299 €")).toBe(1299);
+      expect(parsePrice("€ 1.299")).toBe(1299);
+      expect(parsePrice("12.345.678 €")).toBe(12345678);
+    });
+
+    it("parses French space-thousands prices", () => {
+      expect(parsePrice("1 299 €")).toBe(1299);
+      expect(parsePrice("1\u00A0299,99\u00A0€")).toBe(1299.99);
+      expect(parsePrice("1\u202F299,50 €")).toBe(1299.5);
+    });
+
+    it("keeps small dot-decimal values under 1 without treating them as thousands", () => {
+      expect(parsePrice("$0.12")).toBe(0.12);
+      expect(parsePrice("$0.123")).toBe(0.12);
+    });
   });
 
   describe("JP format (yen symbol, no decimals)", () => {
     it("parses a price with thousands separator", () => {
       expect(parsePrice("¥1,299")).toBe(1299);
+    });
+
+    it("parses full-width yen and 円 suffix prices", () => {
+      expect(parsePrice("￥1,299")).toBe(1299);
+      expect(parsePrice("12,800円")).toBe(12800);
     });
 
     it("parses a larger price", () => {
@@ -122,6 +145,8 @@ describe("inferCurrency", () => {
 
     it("detects JPY from yen sign", () => {
       expect(inferCurrency("¥1,299")).toBe("JPY");
+      expect(inferCurrency("￥1,299")).toBe("JPY");
+      expect(inferCurrency("1,299円")).toBe("JPY");
     });
   });
 
@@ -148,10 +173,15 @@ describe("inferCurrency", () => {
 
     it("detects CAD from currency code", () => {
       expect(inferCurrency("CAD 49.99")).toBe("CAD");
+      expect(inferCurrency("CAD49.99")).toBe("CAD");
     });
 
     it("detects AUD from currency code", () => {
       expect(inferCurrency("AUD 39.99")).toBe("AUD");
+    });
+
+    it("does not match currency substrings inside ordinary words", () => {
+      expect(inferCurrency("Arcade $5.00")).toBe("$");
     });
   });
 
@@ -219,6 +249,19 @@ describe("parseInteger", () => {
 
     it("parses a large number with multiple comma groups", () => {
       expect(parseInteger("1,234,567")).toBe(1234567);
+    });
+
+    it("parses European dot and space thousands separators", () => {
+      expect(parseInteger("1.234")).toBe(1234);
+      expect(parseInteger("12.345.678")).toBe(12345678);
+      expect(parseInteger("1.234 Bewertungen")).toBe(1234);
+      expect(parseInteger("1 234")).toBe(1234);
+      expect(parseInteger("1\u00A0234")).toBe(1234);
+      expect(parseInteger("1\u202F234 évaluations")).toBe(1234);
+    });
+
+    it("does not merge numbers separated by newlines", () => {
+      expect(parseInteger("#1\n345 ratings")).toBe(1);
     });
   });
 });
@@ -417,6 +460,17 @@ describe("dealPatterns", () => {
 
   it("returns null for plain product text without deal markers", () => {
     expect(firstHit("This is a great ice maker, 4.6 stars")).toBeNull();
+    expect(firstHit("Great deal on this ice maker")).toBeNull();
+  });
+
+  it("matches localized DE/FR/ES/IT/JP deal badges", () => {
+    expect(firstHit("Befristetes Angebot")).toBe("Befristetes Angebot");
+    expect(firstHit("Blitzangebot")).toBe("Blitzangebot");
+    expect(firstHit("Offre à durée limitée")).toBe("Offre à durée limitée");
+    expect(firstHit("Vente flash")).toBe("Vente flash");
+    expect(firstHit("Oferta por tiempo limitado")).toBe("Oferta por tiempo limitado");
+    expect(firstHit("Offerta a tempo")).toBe("Offerta a tempo");
+    expect(firstHit("特選タイムセール")).toBe("特選タイムセール");
   });
 });
 
@@ -471,6 +525,16 @@ describe("couponPatterns", () => {
   it("returns null for plain product description", () => {
     expect(firstHit("Stainless steel ice maker, 4.5 stars")).toBeNull();
   });
+
+  it("matches localized DE/FR/ES/IT/JP coupon strings", () => {
+    expect(firstHit("10 % Coupon anwenden")).toBe("10 % Coupon anwenden");
+    expect(firstHit("5,00 € Rabattgutschein")).toBe("5,00 € Rabattgutschein");
+    expect(firstHit("Économisez 10 % avec coupon")).toBe("Économisez 10 % avec coupon");
+    expect(firstHit("Aplicar cupón de 10 %")).toBe("Aplicar cupón de 10 %");
+    expect(firstHit("Risparmia 10% con coupon")).toBe("Risparmia 10% con coupon");
+    expect(firstHit("5% OFF クーポンあり")).toBe("5% OFF クーポンあり");
+    expect(firstHit("500円OFFクーポン")).toBe("500円OFFクーポン");
+  });
 });
 
 // ── parseBoughtInPastMonth ──────────────────────────────────────────────────
@@ -516,5 +580,35 @@ describe("normalizeCardBadge", () => {
     expect(normalizeCardBadge("Save $20.02 with coupon")).toBeNull();
     expect(normalizeCardBadge("Nugget Ice Maker countertop appliance")).toBeNull();
     expect(normalizeCardBadge("")).toBeNull();
+  });
+
+  it("canonicalises localized badges across DE/FR/ES/IT/JP", () => {
+    expect(normalizeCardBadge("Amazons Tipp")).toBe("Amazon's Choice");
+    expect(normalizeCardBadge("Choix d'Amazon")).toBe("Amazon's Choice");
+    expect(normalizeCardBadge("Opción Amazon")).toBe("Amazon's Choice");
+    expect(normalizeCardBadge("Scelta Amazon")).toBe("Amazon's Choice");
+    expect(normalizeCardBadge("Amazon おすすめ")).toBe("Amazon's Choice");
+    expect(normalizeCardBadge("Bestseller Nr. 1")).toBe("Best Seller");
+    expect(normalizeCardBadge("N° 1 des ventes")).toBe("Best Seller");
+    expect(normalizeCardBadge("Más vendido")).toBe("Best Seller");
+    expect(normalizeCardBadge("Più venduto")).toBe("Best Seller");
+    expect(normalizeCardBadge("ベストセラー1位")).toBe("Best Seller");
+  });
+});
+
+// ── reviewCandidate ────────────────────────────────────────────────────────
+
+describe("reviewCandidate", () => {
+  it("extracts review counts across EN/DE/FR/ES/IT/JP without reading star ratings", () => {
+    expect(reviewCandidate("12,221 ratings")).toBe("12,221");
+    expect(reviewCandidate("1.234 Sternebeurteilungen")).toBe("1.234");
+    expect(reviewCandidate("1 234 évaluations")).toBe("1 234");
+    expect(reviewCandidate("1.234 valoraciones")).toBe("1.234");
+    expect(reviewCandidate("1.234 voti")).toBe("1.234");
+    expect(reviewCandidate("1,234個の評価")).toBe("1,234");
+    expect(reviewCandidate("4.5 out of 5 123 ratings")).toBe("123");
+    expect(reviewCandidate("4.5 out of 5 stars")).toBe("");
+    expect(reviewCandidate("4,5 von 5 Sternen")).toBe("");
+    expect(reviewCandidate("5つ星のうち4.5")).toBe("");
   });
 });

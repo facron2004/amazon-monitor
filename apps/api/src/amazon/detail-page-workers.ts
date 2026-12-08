@@ -3,6 +3,7 @@ import { throwIfAborted } from "./abort.js";
 import { installResourceBlocker } from "./browser.js";
 import { runLimitedConcurrency } from "./concurrency.js";
 import { detailConcurrency } from "./config.js";
+import { sharedDetailRequestPacer } from "./request-pacer.js";
 
 type ReadDetailPage = <T>(url: string, read: (page: Page) => Promise<T>) => Promise<T>;
 
@@ -53,6 +54,7 @@ export async function runDetailPageWorkers<T, R>(
     let sameOrigin = true;
     let keepTab = false;
     const watchFrame = (frame: Frame) => {
+      if (typeof tab.page.mainFrame === "function" && frame !== tab.page.mainFrame()) return;
       const frameUrl = frame.url();
       if (!frameUrl.startsWith("about:") && getOrigin(frameUrl) !== origin) sameOrigin = false;
     };
@@ -61,6 +63,8 @@ export async function runDetailPageWorkers<T, R>(
       ensureActive();
       if (isNew) await installResourceBlocker(tab.page);
       if (canRecycle) tab.page.on("framenavigated", watchFrame);
+      await sharedDetailRequestPacer().waitForSlot(signal);
+      ensureActive();
       const result = await read(tab.page);
       if (canRecycle && sameOrigin && started < items.length && !finished && !signal?.aborted) {
         // Leaving the product document first lets unload handlers finish before clearing storage.

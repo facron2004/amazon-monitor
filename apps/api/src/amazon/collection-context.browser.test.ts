@@ -157,31 +157,39 @@ it("cancels an in-flight review page without interrupting another browser contex
   vi.mocked(acquireAmazonBrowser).mockResolvedValue({ browser, release });
   vi.stubEnv("AMAZON_COLLECT_BLOCK_RESOURCES", "false");
   vi.stubEnv("AMAZON_REVIEW_JITTER_MS", "0");
+  vi.stubEnv("AMAZON_REVIEW_MIN_REQUEST_INTERVAL_MS", "0");
+  resetSharedReviewRequestPacer();
+  const zipSpy = vi.mocked(setDeliveryZipCode).mockClear();
   const controller = new AbortController();
   const requested = vi.fn();
-  vi.mocked(setDeliveryZipCode).mockImplementationOnce(async (page) => {
-    await page.context().route("**/*", async (route) => {
-      if (new URL(route.request().url()).pathname.startsWith("/product-reviews/")) {
-        requested();
-        controller.abort();
-      }
-      await route.abort().catch(() => undefined);
-    });
-  });
 
   try {
     const otherContext = await browser.newContext();
     const otherPage = await otherContext.newPage();
     await otherPage.setContent("<h1>Other collection</h1>");
+    const originalNewContext = browser.newContext.bind(browser);
+    vi.spyOn(browser, "newContext").mockImplementationOnce(async (opts) => {
+      const ctx = await originalNewContext(opts);
+      await ctx.route("**/*", async (route) => {
+        if (new URL(route.request().url()).pathname.startsWith("/product-reviews/")) {
+          requested();
+          controller.abort();
+        }
+        await route.abort().catch(() => undefined);
+      });
+      return ctx;
+    });
     await expect(new PlaywrightAmazonReviewCollector().collect({ asin: "B0FIXTURE1", marketplace: "amazon.com" }, date, {
       signal: controller.signal
     })).rejects.toMatchObject({ name: "AbortError" });
 
+    expect(zipSpy).not.toHaveBeenCalled();
     expect(requested).toHaveBeenCalledOnce();
     expect(browser.contexts()).toEqual([otherContext]);
     await expect(otherPage.locator("h1").innerText()).resolves.toBe("Other collection");
     expect(release).toHaveBeenCalledOnce();
   } finally {
+    resetSharedReviewRequestPacer();
     await browser.close();
   }
 }, 20_000);
@@ -193,8 +201,11 @@ it("waits for late review cards or a visible localized empty state", async () =>
   vi.stubEnv("AMAZON_REVIEW_JITTER_MS", "0");
   vi.stubEnv("AMAZON_REVIEW_MIN_REQUEST_INTERVAL_MS", "0");
   resetSharedReviewRequestPacer();
+  const zipSpy = vi.mocked(setDeliveryZipCode).mockClear();
   const target = { marketplace: "amazon.com", maxPages: 1, criticalPass: false, topPass: false, topStarPass: false };
   const collector = new PlaywrightAmazonReviewCollector();
+  const originalNewContext = browser.newContext.bind(browser);
+  const newContextSpy = vi.spyOn(browser, "newContext");
 
   try {
     for (const content of [
@@ -203,8 +214,9 @@ it("waits for late review cards or a visible localized empty state", async () =>
     ]) {
       const requested = vi.fn();
       const isEmpty = !content.includes('data-hook="review"');
-      vi.mocked(setDeliveryZipCode).mockImplementationOnce(async (page) => {
-        await page.context().route("**/*", async (route) => {
+      newContextSpy.mockImplementationOnce(async (opts) => {
+        const ctx = await originalNewContext(opts);
+        await ctx.route("**/*", async (route) => {
           requested();
           await route.fulfill({
             contentType: "text/html",
@@ -213,8 +225,10 @@ it("waits for late review cards or a visible localized empty state", async () =>
             </script>`
           });
         });
+        return ctx;
       });
       const pages = await collector.collect({ ...target, asin: "B0FIXTURE1" }, date);
+      expect(zipSpy).not.toHaveBeenCalled();
       expect(requested).toHaveBeenCalledOnce();
       expect(pages).toMatchObject([{
         zeroReviewPage: isEmpty,

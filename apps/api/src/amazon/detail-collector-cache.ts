@@ -122,8 +122,8 @@ export function applySearchDetailRanks(product: SerpProductInput, detail: Detail
     ...product,
     title: detail.title ?? product.title,
     brand: needsDetailStoreBrand(product, detail) ? detail.storeBrand ?? brand : brand,
-    couponText: detail.couponText,
-    dealBadge: detail.dealBadge,
+    couponText: detail.couponText ?? product.couponText ?? null,
+    dealBadge: detail.dealBadge ?? product.dealBadge ?? null,
     rating: detail.rating ?? product.rating,
     reviewCount: detail.reviewCount ?? product.reviewCount,
     iceType: detail.iceType ?? product.iceType ?? null,
@@ -162,7 +162,13 @@ export function rememberDetailRanks(cache: Map<string, DetailRankCacheValue>, ke
   cache.set(key, detail);
 }
 
-const SEARCH_TRACKING_PARAMS = ["dib", "dib_tag", "keywords", "qid", "sr"];
+const SEARCH_TRACKING_PARAMS = ["dib", "dib_tag", "keywords", "qid", "sr", "sp_csd", "spLa"];
+
+export interface DetailCacheKeyScope {
+  orgId?: number;
+  deliveryScope?: "verified" | "unverified";
+  deliveryVariant?: string;
+}
 
 /**
  * Cache key for a keyword detail read.
@@ -186,14 +192,31 @@ export function searchDetailCacheKey(
   ]);
 }
 
-function searchDetailUrlKey(productUrl: string, asin: string, host: string): string {
+export function searchDetailUrlKey(productUrl: string, asin: string, host: string): string {
   try {
     const url = new URL(productUrl);
-    const detailPath = /^(?:\/[^/]+)?\/dp\/([a-z\d]{10})(?:\/ref=sr_[^/]+)?\/?$/i.exec(url.pathname);
-    if (url.origin === `https://${host}` && detailPath?.[1].toUpperCase() === asin.toUpperCase()) {
-      url.pathname = `/dp/${asin.toUpperCase()}`;
-      for (const param of SEARCH_TRACKING_PARAMS) url.searchParams.delete(param);
-      return url.href;
+    if (url.origin === `https://${host}`) {
+      if (url.pathname.startsWith("/sspa/click")) {
+        const embedded = url.searchParams.get("url");
+        if (embedded) {
+          const embeddedUrl = new URL(embedded, url.origin);
+          const embeddedPath = /^(?:\/[^/]+)?\/dp\/([a-z\d]{10})(?:\/ref=[^/]+)?\/?$/i.exec(embeddedUrl.pathname);
+          if (embeddedUrl.origin === url.origin && embeddedPath?.[1].toUpperCase() === asin.toUpperCase()) {
+            embeddedUrl.pathname = `/dp/${asin.toUpperCase()}`;
+            for (const param of SEARCH_TRACKING_PARAMS) embeddedUrl.searchParams.delete(param);
+            return embeddedUrl.href;
+          }
+        }
+        if (/^[a-z\d]{10}$/i.test(asin)) {
+          return `https://${host}/dp/${asin.toUpperCase()}`;
+        }
+      }
+      const detailPath = /^(?:\/[^/]+)?\/dp\/([a-z\d]{10})(?:\/ref=[^/]+)?\/?$/i.exec(url.pathname);
+      if (detailPath?.[1].toUpperCase() === asin.toUpperCase()) {
+        url.pathname = `/dp/${asin.toUpperCase()}`;
+        for (const param of SEARCH_TRACKING_PARAMS) url.searchParams.delete(param);
+        return url.href;
+      }
     }
   } catch {
     // Keep the original key when the link cannot be parsed.
@@ -205,12 +228,24 @@ export function detailCacheKey(
   date: string,
   marketplace: string,
   asin: string,
-  variant = ""
+  variantOrScope: string | DetailCacheKeyScope = ""
 ): string {
   // Version 11: "date first available" joined the cached detail value.
   const parserVersion = "v11";
-  const suffix = variant ? `|${variant}` : "";
-  return `${parserVersion}|${date}|${normalizeMarketplaceHost(marketplace)}|${asin}${suffix}`;
+  if (typeof variantOrScope === "string") {
+    const suffix = variantOrScope ? `|${variantOrScope}` : "";
+    return `${parserVersion}|${date}|${normalizeMarketplaceHost(marketplace)}|${asin}${suffix}`;
+  }
+  const parts = [
+    parserVersion,
+    variantOrScope.orgId !== undefined ? `org:${variantOrScope.orgId}` : "",
+    date,
+    normalizeMarketplaceHost(marketplace),
+    asin,
+    variantOrScope.deliveryScope ?? "",
+    variantOrScope.deliveryVariant ?? ""
+  ].filter(Boolean);
+  return parts.join("|");
 }
 
 /**

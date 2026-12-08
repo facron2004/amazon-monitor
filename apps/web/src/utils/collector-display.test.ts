@@ -1,12 +1,28 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { CategoryMonitor, CollectJob, CollectTaskLog, KeywordMonitor, OwnedProductListItem } from "@amazon-monitor/shared";
+import type { CategoryMonitor, CollectJob, KeywordMonitor, OwnedProductListItem } from "@amazon-monitor/shared";
+import type { CollectorTaskLog as CollectTaskLog } from "../api-types";
 import {
   collectorDetailShareWarning,
+  collectorErrorCategoryLabel,
+  collectorErrorCategoryTone,
+  collectorLogPhaseTitle,
+  collectorLogTargetLabel,
+  collectorMaxQueueRetries,
+  collectorPacerLabel,
+  collectorPageCountText,
+  collectorTargetLabel,
   collectorTrendSummary,
   collectorTypeLabel,
+  collectErrorCategoryBreakdown,
   collectFailureRateLabel,
+  collectMarketplaceBreakdown,
+  isCompetitorVocLog,
+  keywordSerpCoverageSummary,
   qualityGapStreaks,
   collectorHealthAdvice,
+  queueRetryBackoffSummary,
   queueSummaryDetail,
   collectorLimitGroupLabel,
   collectorLimitKeyLabel,
@@ -21,6 +37,7 @@ import {
   reviewPassMixSummary,
   reviewCriticalPassTotals,
   reviewVocEvidence,
+  reviewVocRetryText,
   reviewVocRetryable,
   type CollectorCatalog
 } from "./collector-display";
@@ -509,5 +526,231 @@ describe("keywordSerpCoverageDetail", () => {
   it("returns undefined when every keyword renders fully", () => {
     expect(keywordSerpCoverageDetail({ lowCoverage: [] })).toBeUndefined();
     expect(keywordSerpCoverageDetail(null)).toBeUndefined();
+  });
+});
+
+describe("competitor_voc_collect and task log display helpers", () => {
+  it("labels competitor_voc_collect and formats review vs competitor targets cleanly", () => {
+    expect(collectorTypeLabel("competitor_voc_collect")).toBe("竞品评论");
+    expect(isCompetitorVocLog({ taskType: "competitor_voc_collect" })).toBe(true);
+    expect(isCompetitorVocLog({ taskType: "review_voc_collect" })).toBe(false);
+    expect(collectorLogTargetLabel({ taskType: "review_voc_collect", keyword: "SKU-3" })).toBe("SKU SKU-3");
+    expect(collectorLogTargetLabel({ taskType: "review_voc_collect", keyword: "SKU 3" })).toBe("SKU 3");
+    expect(collectorLogTargetLabel({ taskType: "competitor_voc_collect", keyword: "B00COMP123" })).toBe("ASIN B00COMP123");
+    expect(collectorLogTargetLabel({ taskType: "competitor_voc_collect", keyword: "ASIN B00COMP123" })).toBe("ASIN B00COMP123");
+    expect(collectorTargetLabel(
+      { taskType: "competitor_voc", targetId: 42 },
+      catalog,
+      log({ taskType: "competitor_voc_collect", keyword: "ASIN B00COMP123", marketplace: "amazon.de" })
+    )).toEqual({
+      label: "ASIN B00COMP123",
+      detail: "amazon.de · 竞品 #42"
+    });
+    expect(collectorTargetLabel({ taskType: "competitor_voc", targetId: 42 }, catalog, null)).toEqual({
+      label: "竞品 #42",
+      detail: "竞品 #42"
+    });
+    expect(collectorPageCountText({ taskType: "competitor_voc_collect", pageCount: 0 })).toBe("0 页");
+  });
+
+  it("includes topStar and anti-block telemetry in collectorLogPhaseTitle", () => {
+    const title = collectorLogPhaseTitle(log({
+      listMs: 900,
+      detailMs: 12_500,
+      cardCount: 48,
+      detailCount: 15,
+      criticalPageCount: 1,
+      criticalReviewCount: 10,
+      helpfulPageCount: 1,
+      helpfulReviewCount: 8,
+      topStarPageCount: 2,
+      topStarReviewCount: 18,
+      httpStatus: 429,
+      detailBreakerTripped: true,
+      zipVerified: false,
+      proxyUsed: "proxy-1.local:8080"
+    }));
+    expect(title).toContain("列表 900ms");
+    expect(title).toContain("详情 12.5 秒");
+    expect(title).toContain("五星补采 2 页 / 18 条");
+    expect(title).toContain("HTTP 429");
+    expect(title).toContain("触发详情熔断");
+    expect(title).toContain("配送邮编未校验");
+    expect(title).toContain("代理 proxy-1.local:8080");
+    expect(collectorLogPhaseTitle(log())).toBeUndefined();
+  });
+});
+
+describe("error categories, pacers, and dynamic maxRetries", () => {
+  it("maps error categories to Chinese labels and tones with safe fallback", () => {
+    expect(collectorErrorCategoryLabel("blocked")).toBe("风控封锁");
+    expect(collectorErrorCategoryTone("blocked")).toBe("danger");
+    expect(collectorErrorCategoryLabel("throttled")).toBe("限流降速");
+    expect(collectorErrorCategoryTone("throttled")).toBe("warning");
+    expect(collectorErrorCategoryLabel("proxy_exhausted")).toBe("代理耗尽");
+    expect(collectorErrorCategoryTone("proxy_exhausted")).toBe("danger");
+    expect(collectorErrorCategoryLabel("not_found")).toBe("目标缺失");
+    expect(collectorErrorCategoryTone("not_found")).toBe("neutral");
+    expect(collectorErrorCategoryLabel("transient")).toBe("临时异常");
+    expect(collectorErrorCategoryTone("transient")).toBe("warning");
+    expect(collectorErrorCategoryLabel("cooldown")).toBe("熔断冷却");
+    expect(collectorErrorCategoryTone("cooldown")).toBe("info");
+    expect(collectorErrorCategoryLabel("custom_err")).toBe("custom_err");
+    expect(collectorErrorCategoryLabel(null)).toBe("-");
+    expect(collectorPacerLabel("search")).toBe("搜索限速");
+    expect(collectorPacerLabel("custom_lane")).toBe("custom_lane");
+  });
+
+  it("computes retryability using configured limits.worker.maxRetries across task types", () => {
+    expect(collectorMaxQueueRetries(null)).toBe(3);
+    expect(collectorMaxQueueRetries({ worker: { maxRetries: 5 } })).toBe(5);
+    expect(collectorMaxQueueRetries({ worker: { maxRetries: 0 } })).toBe(0);
+
+    const pendingKeyword = job({
+      taskType: "keyword",
+      status: "pending",
+      completedAt: null,
+      errorMessage: "Amazon blocked search collection",
+      retryCount: 3,
+      nextAttemptAt: "2026-11-19T02:00:00.000Z"
+    });
+    expect(reviewVocRetryable(pendingKeyword, 3)).toBe(false);
+    expect(reviewVocRetryText(pendingKeyword, 3)).toBe("不再重试");
+    expect(reviewVocRetryable(pendingKeyword, 5)).toBe(true);
+    expect(reviewVocRetryText(pendingKeyword, 5)).toBe("将重试（3/5）");
+
+    expect(reviewVocRetryable(job({
+      taskType: "category",
+      status: "failed",
+      errorMessage: "MarketplaceRedirectError: redirected",
+      retryCount: 1
+    }), 5)).toBe(false);
+    expect(reviewVocRetryable(job({
+      taskType: "keyword",
+      status: "failed",
+      errorMessage: "Amazon blocked search collection",
+      retryCount: 5
+    }), 5)).toBe(true);
+  });
+});
+
+describe("queue backoff, SERP coverage summary, and failure breakdowns", () => {
+  it("surfaces retryBackoffCount and nextRetryAt in queueSummaryDetail and aggregates totals", () => {
+    const detail = queueSummaryDetail({
+      rows: [
+        {
+          taskType: "keyword",
+          pending: 3,
+          processing: 1,
+          failed: 0,
+          oldestPendingMinutes: 8,
+          retryBackoffCount: 2,
+          nextRetryAt: "2026-12-07T12:15:00.000Z"
+        }
+      ]
+    });
+    expect(detail).toContain("重试等待 2（下次 2026-12-07T12:15:00.000Z）");
+
+    expect(queueRetryBackoffSummary({
+      rows: [
+        { taskType: "keyword", pending: 2, processing: 0, failed: 0, oldestPendingMinutes: 1, oldestPendingAt: null, retryBackoffCount: 1, nextRetryAt: "2026-12-07T12:20:00.000Z" },
+        { taskType: "category", pending: 1, processing: 0, failed: 0, oldestPendingMinutes: 1, oldestPendingAt: null, retryBackoffCount: 2, nextRetryAt: "2026-12-07T12:10:00.000Z" }
+      ]
+    })).toEqual({
+      count: 3,
+      nextRetryAt: "2026-12-07T12:10:00.000Z"
+    });
+  });
+
+  it("summarizes SERP coverage, error categories, marketplaces, and new limit keys", () => {
+    expect(keywordSerpCoverageSummary({
+      rows: [
+        { keyword: "ice maker", marketplace: "amazon.com", date: "2026-12-07", cards: 24, pages: 1, coverageRate: 50 },
+        { keyword: "blender", marketplace: "amazon.com", date: "2026-12-07", cards: 48, pages: 1, coverageRate: 100 }
+      ],
+      lowCoverage: [
+        { keyword: "ice maker", marketplace: "amazon.com", date: "2026-12-07", cards: 24, pages: 1, coverageRate: 50 }
+      ]
+    })).toMatchObject({
+      rowCount: 2,
+      lowCount: 1,
+      avgCoverageRate: 75,
+      label: "SERP 渲染均值 75%（2 词日 · 低渲染 1）"
+    });
+
+    expect(collectErrorCategoryBreakdown({
+      byType: [],
+      topErrors: [],
+      daily: [],
+      byErrorCategory: { network: 2, blocked: 7, ignored: 0 }
+    })).toEqual([
+      { category: "blocked", label: "风控封锁", count: 7, tone: "danger" },
+      { category: "network", label: "网络错误", count: 2, tone: "warning" }
+    ]);
+
+    expect(collectMarketplaceBreakdown(
+      {
+        byType: [],
+        topErrors: [],
+        daily: [],
+        byMarketplace: [{ marketplace: "amazon.de", totalJobs: 10, failedJobs: 4, blockedJobs: 3 }]
+      },
+      { rows: [], byMarketplace: [{ marketplace: "amazon.com", jobs: 5, failures: 1 }] }
+    )).toEqual([
+      { marketplace: "amazon.de", totalJobs: 10, failedJobs: 4, blockedJobs: 3, failureRate: 40 }
+    ]);
+
+    expect(collectorLimitGroupLabel("proxy")).toBe("代理池");
+    expect(collectorLimitKeyLabel("reviewBreakerThreshold")).toBe("Review 熔断阈值");
+    expect(collectorLimitKeyLabel("collectBreakerThreshold")).toBe("采集熔断阈值");
+    expect(collectorLimitKeyLabel("detailFailureLimit")).toBe("详情失败熔断阈值");
+    expect(collectorLimitKeyLabel("marketplaceFidelityMode")).toBe("站点校验模式");
+    expect(collectorLimitKeyLabel("proxyFailClosed")).toBe("代理失败阻断直连");
+  });
+});
+
+describe("collector observability Vue panels wiring", () => {
+  const collectorsComponentDir = fileURLToPath(new URL("../components/collectors/", import.meta.url));
+  const readCollectorPanel = (fileName: string) => readFileSync(collectorsComponentDir + fileName, "utf8");
+
+  it("DetailRetryCooldownPanel surfaces activeLeases, proxy health, breakers, and pacers", () => {
+    const source = readCollectorPanel("DetailRetryCooldownPanel.vue");
+    expect(source).toContain("browserPoolStats.activeLeases");
+    expect(source).toContain("proxyStats.activeStaticProxies");
+    expect(source).toContain("proxyStats.configuredStaticProxies");
+    expect(source).toContain("proxyStats.coolingDownStaticProxies");
+    expect(source).toContain("proxyStats.exhaustedEvents");
+    expect(source).toContain("proxyStats.dynamicApiFailureCount");
+    expect(source).toContain("proxyStats.directConnectionRequests");
+    expect(source).toContain("proxyStats.lastExhaustedAt");
+    expect(source).toContain("activeBreakers");
+    expect(source).toContain("activePacers");
+  });
+
+  it("CollectorHealthPanel removes alert truncation and renders topErrors, byErrorCategory, byMarketplace, backoff, and SERP coverage visibly", () => {
+    const source = readCollectorPanel("CollectorHealthPanel.vue");
+    expect(source).not.toContain("alertItems.slice(0, 3)");
+    expect(source).toContain("v-for=\"(alert, index) in alertItems\"");
+    expect(source).toContain("serpCoverage");
+    expect(source).toContain("queueBackoff");
+    expect(source).toContain("errorCategoryEntries");
+    expect(source).toContain("marketplaceBreakdown");
+    expect(source).toContain("topErrorRows");
+    expect(source).toContain("throughputMarketplaceItems");
+  });
+
+  it("CollectorJobsTable and CollectorTaskLogs wire maxRetries, competitor_voc_collect, topStar phase title, and error category badges", () => {
+    const jobsSource = readCollectorPanel("CollectorJobsTable.vue");
+    expect(jobsSource).toContain("collectorMaxQueueRetries(limits.value)");
+    expect(jobsSource).toContain("collectorErrorCategoryLabel");
+    expect(jobsSource).toContain("job.taskType === \"competitor_voc\"");
+    expect(jobsSource).not.toContain("v-if=\"job.taskType === 'review_voc'\"");
+
+    const logsSource = readCollectorPanel("CollectorTaskLogs.vue");
+    expect(logsSource).toContain("collectorTypeLabel(log.taskType)");
+    expect(logsSource).toContain("collectorLogPhaseTitle(log)");
+    expect(logsSource).toContain("collectorLogTargetLabel(log)");
+    expect(logsSource).toContain("collectorErrorCategoryLabel");
+    expect(logsSource).toContain("collectorMaxQueueRetries(limits.value)");
   });
 });

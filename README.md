@@ -6,7 +6,7 @@
 <p>从关键词与类目采集，到竞品洞察、SKU 经营与人工确认的 AI 行动。</p>
 
 <p>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.24.0-2563eb?style=flat-square" alt="版本 1.24.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.25.0-2563eb?style=flat-square" alt="版本 1.25.0"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/Node.js-22.12%2B-339933?style=flat-square&amp;logo=nodedotjs&amp;logoColor=white" alt="Node.js 22.12.0 及以上"></a>
   <a href="apps/web/package.json"><img src="https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&amp;logo=vuedotjs&amp;logoColor=white" alt="Vue 3"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&amp;logo=typescript&amp;logoColor=white" alt="TypeScript 5.9"></a>

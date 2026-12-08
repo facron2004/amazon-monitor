@@ -622,7 +622,8 @@ export function createQueueStore(db: StoreDatabase): QueueStoreMethods {
 
     /** Recover expired execution leases, leaving legacy rows for startup recovery. */
     recoverExpiredJobLeases(maxRetries) {
-      const now = nowIso();
+      const nowMs = Date.now();
+      const now = new Date(nowMs).toISOString();
       // An empty SQLite UPDATE would still contend for the writer lock.
       if (!postgres) {
         findExpiredLeaseStatement ??= db.prepare(
@@ -631,14 +632,22 @@ export function createQueueStore(db: StoreDatabase): QueueStoreMethods {
         if (!findExpiredLeaseStatement.get(now)) return [];
       }
 
+      const staggeredRetryTimes = [1_000, 2_000, 3_000, 4_000, 5_000].map(
+        (delayMs) => new Date(nowMs + delayMs).toISOString()
+      );
       recoverExpiredLeasesStatement ??= db.prepare(`
-        WITH candidates AS MATERIALIZED (
+        WITH locked_candidates AS MATERIALIZED (
           SELECT id AS candidate_id, lease_token AS candidate_token,
                  COALESCE(retry_count, 0) + 1 >= CAST(? AS DOUBLE PRECISION) AS exhausted
           FROM amazon_collect_job_queue
           WHERE ${expiredLeaseCondition}
           ORDER BY id ASC LIMIT 100
           ${postgres ? "FOR UPDATE SKIP LOCKED" : ""}
+        ),
+        candidates AS (
+          SELECT candidate_id, candidate_token, exhausted,
+                 (ROW_NUMBER() OVER (ORDER BY candidate_id ASC) - 1) % 5 AS retry_slot
+          FROM locked_candidates
         )
         UPDATE amazon_collect_job_queue AS job
         SET status = CASE WHEN candidates.exhausted THEN 'failed' ELSE 'pending' END,
@@ -646,14 +655,28 @@ export function createQueueStore(db: StoreDatabase): QueueStoreMethods {
             completed_at = CASE WHEN candidates.exhausted THEN ? ELSE job.completed_at END,
             error_message = CASE WHEN candidates.exhausted THEN ? ELSE ? END,
             retry_count = COALESCE(job.retry_count, 0) + 1,
-            next_attempt_at = NULL, lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL
+            next_attempt_at = CASE
+              WHEN candidates.exhausted THEN NULL
+              WHEN candidates.retry_slot = 0 THEN ?
+              WHEN candidates.retry_slot = 1 THEN ?
+              WHEN candidates.retry_slot = 2 THEN ?
+              WHEN candidates.retry_slot = 3 THEN ?
+              ELSE ?
+            END,
+            lease_owner = NULL, lease_token = NULL, lease_expires_at = NULL
         FROM candidates
         WHERE job.id = candidates.candidate_id AND job.lease_token = candidates.candidate_token
           AND job.status = 'processing' AND job.lease_expires_at <= ?
         RETURNING id
       `);
       const rows = recoverExpiredLeasesStatement.all(
-        maxRetries, now, now, "任务租约已过期，已自动回收", "任务租约已过期，已自动回收，准备重试", now
+        maxRetries,
+        now,
+        now,
+        "任务租约已过期，已自动回收",
+        "任务租约已过期，已自动回收，准备重试",
+        ...staggeredRetryTimes,
+        now
       ) as Array<{ id: number }>;
       return rows.map((row) => row.id).sort((a, b) => a - b);
     }

@@ -1,9 +1,10 @@
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from "playwright";
 import { throwIfAborted } from "./abort.js";
-import { setDeliveryZipCode } from "./browser.js";
-import { defaultZipCode, intEnv, normalizeMarketplaceHost } from "./config.js";
+import { getBrowserProxyUrl, setDeliveryZipCode } from "./browser.js";
+import { blockHeavyResources, defaultZipCode, intEnv, normalizeMarketplaceHost } from "./config.js";
 
 const verifiedDeliveryTargets = new WeakMap<BrowserContext, string>();
+const contextProxyKeys = new WeakMap<BrowserContext, string>();
 const closingContexts = new WeakMap<BrowserContext, Promise<void>>();
 
 export async function closeAmazonContext(context?: BrowserContext): Promise<void> {
@@ -24,31 +25,83 @@ export function hasVerifiedDeliveryZip(context: BrowserContext, target: string):
   return verifiedDeliveryTargets.get(context) === target;
 }
 
+export function markDeliveryZipVerified(context: BrowserContext, target: string): void {
+  verifiedDeliveryTargets.set(context, target);
+  const proxyKey = contextProxyKeys.get(context);
+  if (proxyKey) {
+    zipFailureCooldownUntil.delete(`${proxyKey}|${target}`);
+    return;
+  }
+  for (const key of zipFailureCooldownUntil.keys()) {
+    if (key === target || key.endsWith(`|${target}`)) {
+      zipFailureCooldownUntil.delete(key);
+    }
+  }
+}
+
+const TIMEZONE_BY_CODE: Record<string, string> = {
+  US: "America/New_York",
+  CA: "America/Toronto",
+  UK: "Europe/London",
+  GB: "Europe/London",
+  DE: "Europe/Berlin",
+  FR: "Europe/Paris",
+  IT: "Europe/Rome",
+  ES: "Europe/Madrid",
+  JP: "Asia/Tokyo",
+  AU: "Australia/Sydney",
+  MX: "America/Mexico_City",
+  BR: "America/Sao_Paulo",
+  NL: "Europe/Amsterdam",
+  SE: "Europe/Stockholm",
+  PL: "Europe/Warsaw",
+  BE: "Europe/Brussels",
+  TR: "Europe/Istanbul",
+  SG: "Asia/Singapore",
+  IN: "Asia/Kolkata",
+  AE: "Asia/Dubai",
+  SA: "Asia/Riyadh",
+  EG: "Africa/Cairo"
+};
+
+/** Longest suffixes first so `amazon.com.au`/`amazon.com.mx` are not read as `amazon.com`. */
+const TIMEZONE_BY_HOST_SUFFIX: ReadonlyArray<readonly [string, string]> = [
+  ["amazon.com.au", "Australia/Sydney"],
+  ["amazon.com.mx", "America/Mexico_City"],
+  ["amazon.com.br", "America/Sao_Paulo"],
+  ["amazon.com.tr", "Europe/Istanbul"],
+  ["amazon.co.uk", "Europe/London"],
+  ["amazon.co.jp", "Asia/Tokyo"],
+  ["amazon.ca", "America/Toronto"],
+  ["amazon.de", "Europe/Berlin"],
+  ["amazon.fr", "Europe/Paris"],
+  ["amazon.it", "Europe/Rome"],
+  ["amazon.es", "Europe/Madrid"],
+  ["amazon.nl", "Europe/Amsterdam"],
+  ["amazon.se", "Europe/Stockholm"],
+  ["amazon.pl", "Europe/Warsaw"],
+  ["amazon.be", "Europe/Brussels"],
+  ["amazon.sg", "Asia/Singapore"],
+  ["amazon.in", "Asia/Kolkata"],
+  ["amazon.ae", "Asia/Dubai"],
+  ["amazon.sa", "Asia/Riyadh"],
+  ["amazon.eg", "Africa/Cairo"],
+  ["amazon.com", "America/New_York"]
+];
+
 /**
  * Maps marketplace identifiers to the appropriate browser timezone.
  * Using the correct timezone for each marketplace avoids a common bot fingerprint.
  */
 function resolveTimezone(marketplace: string): string {
   const lower = marketplace.trim().toLowerCase();
-  if (lower.includes("amazon.co.uk") || lower.includes("amazon.co.jp")) {
-    if (lower.includes(".co.jp")) return "Asia/Tokyo";
-    return "Europe/London";
+  if (lower.length <= 2) {
+    return TIMEZONE_BY_CODE[lower.toUpperCase()] ?? "America/New_York";
   }
-  if (lower.includes("amazon.de")) return "Europe/Berlin";
-  if (lower.includes("amazon.ca")) return "America/Toronto";
-  if (lower.includes("amazon.fr")) return "Europe/Paris";
-  if (lower.includes("amazon.it")) return "Europe/Rome";
-  if (lower.includes("amazon.es")) return "Europe/Madrid";
-  if (lower.includes("amazon.com.au")) return "Australia/Sydney";
-  if (lower === "uk" || lower === "gb") return "Europe/London";
-  if (lower === "de") return "Europe/Berlin";
-  if (lower === "jp") return "Asia/Tokyo";
-  if (lower === "ca") return "America/Toronto";
-  if (lower === "fr") return "Europe/Paris";
-  if (lower === "it") return "Europe/Rome";
-  if (lower === "es") return "Europe/Madrid";
-  if (lower === "au") return "Australia/Sydney";
-  return "America/New_York"; // default: US
+  for (const [suffix, timezone] of TIMEZONE_BY_HOST_SUFFIX) {
+    if (lower.includes(suffix)) return timezone;
+  }
+  return "America/New_York";
 }
 
 const CURRENCY_BY_MARKETPLACE_CODE: Record<string, string> = {
@@ -60,27 +113,49 @@ const CURRENCY_BY_MARKETPLACE_CODE: Record<string, string> = {
   FR: "EUR",
   IT: "EUR",
   ES: "EUR",
+  NL: "EUR",
+  BE: "EUR",
   JP: "JPY",
-  AU: "AUD"
+  AU: "AUD",
+  MX: "MXN",
+  BR: "BRL",
+  SE: "SEK",
+  PL: "PLN",
+  TR: "TRY",
+  SG: "SGD",
+  IN: "INR",
+  AE: "AED",
+  SA: "SAR",
+  EG: "EGP"
 };
 
-/** Longest suffixes first so `amazon.com.au` is not read as `amazon.com`. */
+/** Longest suffixes first so `amazon.com.au`/`amazon.com.mx` are not read as `amazon.com`. */
 const CURRENCY_BY_HOST_SUFFIX: ReadonlyArray<readonly [string, string]> = [
   ["amazon.com.au", "AUD"],
-  ["amazon.ca", "CAD"],
+  ["amazon.com.mx", "MXN"],
+  ["amazon.com.br", "BRL"],
+  ["amazon.com.tr", "TRY"],
   ["amazon.co.uk", "GBP"],
   ["amazon.co.jp", "JPY"],
+  ["amazon.ca", "CAD"],
   ["amazon.de", "EUR"],
   ["amazon.fr", "EUR"],
   ["amazon.it", "EUR"],
   ["amazon.es", "EUR"],
+  ["amazon.nl", "EUR"],
+  ["amazon.be", "EUR"],
+  ["amazon.se", "SEK"],
+  ["amazon.pl", "PLN"],
+  ["amazon.sg", "SGD"],
+  ["amazon.in", "INR"],
+  ["amazon.ae", "AED"],
+  ["amazon.sa", "SAR"],
+  ["amazon.eg", "EGP"],
   ["amazon.com", "USD"]
 ];
 
 /**
- * Currency preference cookie per Amazon site. The US site needs an explicit USD
- * preference; the other sites default to their own currency, so returning null
- * keeps their native display instead of forcing a wrong one.
+ * Currency preference cookie per Amazon site.
  */
 export function marketplaceCurrency(marketplace: string): string | null {
   const lower = marketplace.trim().toLowerCase();
@@ -93,25 +168,35 @@ export function marketplaceCurrency(marketplace: string): string | null {
   return null;
 }
 
-/**
- * Generates a realistic Chrome User-Agent string with a randomized version.
- * The version range is kept recent to avoid triggering outdated-UA detection.
- */
-function buildUserAgent(): string {
-  // Chrome major version range: 130-136 (covers ~6 months of releases)
-  const major = 130 + Math.floor(Math.random() * 7);
-  const build = Math.floor(Math.random() * 7000);
-  const patch = Math.floor(Math.random() * 200);
-  return `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.${build}.${patch} Safari/537.36`;
+function hostPlatformToken(): string {
+  if (process.platform === "darwin") return "Macintosh; Intel Mac OS X 10_15_7";
+  if (process.platform === "linux") return "X11; Linux x86_64";
+  return "Windows NT 10.0; Win64; x64";
 }
 
-interface AmazonContextOptions {
+/**
+ * Generates a reduced Chrome User-Agent string aligned with the actual Chromium
+ * major version (`browser.version()`) and host OS so `User-Agent` and `Sec-CH-UA`
+ * Client Hints never diverge.
+ */
+function buildUserAgent(browser: Browser): string {
+  const rawVersion = typeof browser.version === "function" ? browser.version() : "";
+  const majorMatch = /^(\d+)/.exec(rawVersion.trim());
+  const major = majorMatch ? majorMatch[1] : "136";
+  return `Mozilla/5.0 (${hostPlatformToken()}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+}
+
+export interface AmazonContextOptions {
   locale: string;
   acceptLanguage: string;
   marketplace: string;
   zipCode?: string | null;
   viewport?: BrowserContextOptions["viewport"];
   signal?: AbortSignal;
+  /** Skip homepage delivery-ZIP setup (e.g., for review-only contexts). */
+  skipDeliveryZip?: boolean;
+  /** Optional cookies (such as `i18n-prefs`) added before delivery-ZIP setup. */
+  initialCookies?: Parameters<BrowserContext["addCookies"]>[0];
 }
 
 export async function createAmazonContext(browser: Browser, options: AmazonContextOptions): Promise<BrowserContext> {
@@ -120,22 +205,30 @@ export async function createAmazonContext(browser: Browser, options: AmazonConte
   const context = await browser.newContext({
     locale: options.locale,
     timezoneId: resolveTimezone(options.marketplace),
-    userAgent: buildUserAgent(),
+    userAgent: buildUserAgent(browser),
     extraHTTPHeaders: {
       "Accept-Language": options.acceptLanguage
     },
-    viewport: options.viewport ?? { width: 1920, height: 1080 },
-    ...(options.viewport ? { viewport: options.viewport } : {})
+    viewport: options.viewport ?? { width: 1920, height: 1080 }
   });
+  const proxyKey = resolveProxyKeyForBrowser(browser);
+  contextProxyKeys.set(context, proxyKey);
+
   if (signal) {
     const abortContext = () => { void closeAmazonContext(context); };
     signal.addEventListener("abort", abortContext, { once: true });
-    context.once("close", () => signal.removeEventListener("abort", abortContext));
+    context.once?.("close", () => signal.removeEventListener("abort", abortContext));
   }
   try {
     throwIfAborted(signal);
-    await applyDeliveryZipCodeSafely(context, options.marketplace, options.zipCode, signal);
-    throwIfAborted(signal);
+    if (options.initialCookies && options.initialCookies.length > 0 && typeof context.addCookies === "function") {
+      await context.addCookies(options.initialCookies);
+      throwIfAborted(signal);
+    }
+    if (!options.skipDeliveryZip) {
+      await applyDeliveryZipCodeSafely(context, options.marketplace, options.zipCode, signal, proxyKey);
+      throwIfAborted(signal);
+    }
     return context;
   } catch (error) {
     await closeAmazonContext(context);
@@ -144,10 +237,10 @@ export async function createAmazonContext(browser: Browser, options: AmazonConte
 }
 
 /**
- * When a marketplace+postal combination has just failed, the next jobs keep paying
- * the same setup cost (up to the ZIP setup cap) only to fail again. A per-process
- * cooldown turns a failing location into one warning per window instead of one per
- * keyword job. Set `AMAZON_ZIP_COOLDOWN_MS=0` to always retry.
+ * When a marketplace+postal combination has just failed for a given proxy/egress,
+ * the next jobs keep paying the same setup cost only to fail again. A per-process
+ * cooldown keyed by `${proxyKey}|${target}` prevents poisoning other healthy proxies
+ * while sparing the failing egress. Set `AMAZON_ZIP_COOLDOWN_MS=0` to always retry.
  */
 const zipFailureCooldownUntil = new Map<string, number>();
 
@@ -155,19 +248,75 @@ function zipFailureCooldownMs(): number {
   return intEnv("AMAZON_ZIP_COOLDOWN_MS", 300_000, 0, 86_400_000);
 }
 
+function resolveProxyKeyForBrowser(browser?: Browser | null): string {
+  if (!browser || typeof getBrowserProxyUrl !== "function") return "direct";
+  return getBrowserProxyUrl(browser) ?? "direct";
+}
+
+function resolveProxyKeyForScope(scope?: BrowserContext | Browser | null): string | null {
+  if (!scope) return null;
+  if (contextProxyKeys.has(scope as BrowserContext)) {
+    return contextProxyKeys.get(scope as BrowserContext) ?? "direct";
+  }
+  const maybeContext = scope as Partial<BrowserContext>;
+  if (typeof maybeContext.browser === "function") {
+    return resolveProxyKeyForBrowser(maybeContext.browser());
+  }
+  return resolveProxyKeyForBrowser(scope as Browser);
+}
+
 /** Clears the per-process ZIP failure cooldown (tests and manual retries). */
 export function resetDeliveryZipCooldown(): void {
   zipFailureCooldownUntil.clear();
 }
 
+/** Whether delivery-ZIP setup for this marketplace/ZIP is currently cooling down. */
+export function isDeliveryZipInCooldown(
+  marketplace: string,
+  zipCode?: string | null,
+  scope?: BrowserContext | Browser | null
+): boolean {
+  const target = deliveryZipTarget(marketplace, zipCode);
+  const now = Date.now();
+  const proxyKey = resolveProxyKeyForScope(scope);
+  if (proxyKey !== null) {
+    return (zipFailureCooldownUntil.get(`${proxyKey}|${target}`) ?? 0) > now;
+  }
+  if ((zipFailureCooldownUntil.get(`direct|${target}`) ?? 0) > now) {
+    return true;
+  }
+  for (const [key, until] of zipFailureCooldownUntil.entries()) {
+    if ((key === target || key.endsWith(`|${target}`)) && until > now) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function installZipResourceBlocker(page: Page): Promise<void> {
+  if (typeof page.route !== "function" || !blockHeavyResources()) {
+    return;
+  }
+  await page.route("**/*", (route) => {
+    const resourceType = route.request().resourceType();
+    if (resourceType === "image" || resourceType === "media" || resourceType === "font") {
+      route.abort().catch(() => undefined);
+      return;
+    }
+    route.continue().catch(() => undefined);
+  });
+}
+
 async function applyDeliveryZipCodeSafely(
   context: BrowserContext,
   marketplace: string,
-  zipCode?: string | null,
-  signal?: AbortSignal
+  zipCode: string | null | undefined,
+  signal: AbortSignal | undefined,
+  proxyKey: string
 ): Promise<void> {
   const target = deliveryZipTarget(marketplace, zipCode);
-  const cooldownUntil = zipFailureCooldownUntil.get(target) ?? 0;
+  const cooldownKey = `${proxyKey}|${target}`;
+  const cooldownUntil = zipFailureCooldownUntil.get(cooldownKey) ?? 0;
   if (cooldownUntil > Date.now()) {
     const seconds = Math.ceil((cooldownUntil - Date.now()) / 1000);
     console.warn(
@@ -178,16 +327,17 @@ async function applyDeliveryZipCodeSafely(
   let zipPage: Page | undefined;
   try {
     zipPage = await context.newPage();
+    await installZipResourceBlocker(zipPage);
     throwIfAborted(signal);
     await withTimeout(setDeliveryZipCode(zipPage, marketplace, zipCode), zipSetupTimeoutMs(), "Delivery ZIP setup");
     throwIfAborted(signal);
     verifiedDeliveryTargets.set(context, target);
-    zipFailureCooldownUntil.delete(target);
+    zipFailureCooldownUntil.delete(cooldownKey);
   } catch (error) {
     throwIfAborted(signal);
     const cooldown = zipFailureCooldownMs();
     if (cooldown > 0) {
-      zipFailureCooldownUntil.set(target, Date.now() + cooldown);
+      zipFailureCooldownUntil.set(cooldownKey, Date.now() + cooldown);
     }
     // A ZIP failure is not fatal, but it silently changes what the data means:
     // every price/BSR on this context is for whatever market Amazon picked. Say so

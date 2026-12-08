@@ -9,4 +9,6 @@ export type CollectJobResult = CollectTaskLog & {
   retryable?: boolean;
   /** Optional server-provided delay before the queue may retry this job. */
   retryAfterMs?: number;
+  /** True when execution was skipped only because a circuit breaker / cooldown was already active. */
+  deferredByCooldown?: boolean;
 };

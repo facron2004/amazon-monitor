@@ -8,7 +8,9 @@ import type {
   CategoryDailyKpiSnapshot,
   CategoryMonitor,
   CategorySignalLog,
-  CollectFailureSummaryResponse,
+  CollectFailureSummary as SharedCollectFailureSummary,
+  CollectFailureSummaryResponse as SharedCollectFailureSummaryResponse,
+  CollectTaskLog as SharedCollectTaskLog,
   NotificationSendLog,
   DailyChange,
   InsightEvent,
@@ -134,6 +136,33 @@ export interface CollectorAlertReadouts {
   keywordSerpCoverage: KeywordSerpCoverageResponse;
 }
 
+export interface CollectFailureMarketplaceRow {
+  marketplace: string;
+  totalJobs?: number;
+  failedJobs?: number;
+  jobs?: number;
+  failures?: number;
+  blockedJobs?: number;
+}
+
+export interface CollectFailureSummary extends SharedCollectFailureSummary {
+  byErrorCategory?: Record<string, number>;
+  byMarketplace?: CollectFailureMarketplaceRow[];
+}
+
+export interface CollectFailureSummaryResponse extends SharedCollectFailureSummaryResponse {
+  byErrorCategory?: Record<string, number>;
+  byMarketplace?: CollectFailureMarketplaceRow[];
+}
+
+export interface CollectorTaskLog extends SharedCollectTaskLog {
+  errorCategory?: string | null;
+  httpStatus?: number | null;
+  detailBreakerTripped?: boolean | null;
+  zipVerified?: boolean | null;
+  proxyUsed?: string | null;
+}
+
 export interface CollectorLimitsResponse {
   search: Record<string, CollectorLimitValue>;
   detail: Record<string, CollectorLimitValue>;
@@ -144,7 +173,16 @@ export interface CollectorLimitsResponse {
   budgets: Record<string, CollectorLimitValue>;
   retention: Record<string, CollectorLimitValue>;
   thresholds: Record<string, CollectorLimitValue>;
+  proxy?: Record<string, CollectorLimitValue>;
+  breaker?: Record<string, CollectorLimitValue>;
+  reviewBreakerThreshold?: number;
+  collectBreakerThreshold?: number;
+  detailFailureLimit?: number;
+  marketplaceFidelityMode?: string;
+  proxyFailClosed?: boolean;
 }
+
+export type CollectorLimits = CollectorLimitsResponse;
 
 export interface CollectorQueueSummaryRow {
   taskType: string;
@@ -153,6 +191,8 @@ export interface CollectorQueueSummaryRow {
   failed: number;
   oldestPendingMinutes: number | null;
   oldestPendingAt: string | null;
+  retryBackoffCount?: number;
+  nextRetryAt?: string | null;
 }
 
 export interface CollectorQueueSummaryResponse {
@@ -169,12 +209,46 @@ export interface DetailCacheStats {
   };
 }
 
+export interface BrowserPoolProxyStats {
+  configuredStaticProxies: number;
+  activeStaticProxies: number;
+  coolingDownStaticProxies?: number;
+  maxFailures: number;
+  dynamicApiConfigured: boolean;
+  dynamicApiFailureCount: number;
+  directConnectionRequests: number;
+  exhaustedEvents: number;
+  lastExhaustedAt: string | null;
+  failClosed?: boolean;
+}
+
+export interface CollectorBreakerState {
+  taskType: string;
+  marketplace: string;
+  consecutiveBlocks: number;
+  pausedUntil: string | null;
+  pausedForMs: number;
+}
+
+export interface CollectorPacerState {
+  minIntervalMs: number;
+  jitterMs: number;
+  blockPenaltyMs?: number;
+  consecutiveBlocks: number;
+  cooldownRemainingMs: number;
+}
+
 export interface BrowserPoolStats {
   launches: number;
   reuses: number;
   concurrentPeak: number;
   activeLeases: number;
   idleCloses: number;
+  proxy?: BrowserPoolProxyStats;
+  breakers?: CollectorBreakerState[];
+  pacers?: Record<string, CollectorPacerState>;
+  source?: "local" | "worker_heartbeat";
+  snapshotAt?: string | null;
 }
 
 export interface DetailRetryStatesResponse {

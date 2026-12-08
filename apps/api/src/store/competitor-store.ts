@@ -33,6 +33,7 @@ type CompetitorStoreMethods = Pick<
   | "upsertCompetitorsFromSnapshots"
   | "createManualCompetitor"
   | "createManualCompetitors"
+  | "listCompetitorReviewCandidates"
   | "listCompetitors"
   | "getCompetitor"
   | "listCompetitorFolders"
@@ -40,6 +41,10 @@ type CompetitorStoreMethods = Pick<
   | "getCompetitorKpiComparison"
   | "getProductLink"
 >;
+
+const competitorOrderSql = `cp.is_key_competitor DESC,
+  CASE cp.competitor_tier WHEN 'core' THEN 1 WHEN 'rising' THEN 2 WHEN 'activity' THEN 3 ELSE 4 END,
+  COALESCE(cp.latest_category_rank, cp.latest_bsr_rank, cp.latest_rank, 999999), cp.asin`;
 
 function hasCompetitorSortTie(previous: CompetitorRow | undefined, current: CompetitorRow): boolean {
   if (previous?.asin !== current.asin || previous.is_key_competitor !== current.is_key_competitor) return false;
@@ -160,9 +165,7 @@ export function createCompetitorStore(
         `SELECT cp.* FROM amazon_competitor_pool cp
        ${joins.join(" ")}
        ${where}
-       ORDER BY cp.is_key_competitor DESC,
-        CASE cp.competitor_tier WHEN 'core' THEN 1 WHEN 'rising' THEN 2 WHEN 'activity' THEN 3 ELSE 4 END,
-        COALESCE(cp.latest_category_rank, cp.latest_bsr_rank, cp.latest_rank, 999999), cp.asin`,
+       ORDER BY ${competitorOrderSql}`,
       ).all(...joinParams, ...params) as unknown as CompetitorRow[];
     }
 
@@ -281,6 +284,16 @@ export function createCompetitorStore(
     },
 
     listCompetitors,
+
+    listCompetitorReviewCandidates(orgId) {
+      const rows = db.prepare(`SELECT cp.id, cp.asin, cp.marketplace, cp.competitor_tier, cp.latest_rank
+        FROM amazon_competitor_pool cp WHERE cp.org_id = ? AND cp.status = 1
+        ORDER BY ${competitorOrderSql}`).all(orgId) as Array<Pick<CompetitorRow,
+          "id" | "asin" | "marketplace" | "competitor_tier" | "latest_rank">>;
+      return rows.map(({ id, asin, marketplace, competitor_tier, latest_rank }) => ({
+        id, asin, marketplace, competitorTier: normalizeCompetitorTier(competitor_tier), latestRank: latest_rank
+      }));
+    },
 
     captureCompetitorDailyKpiSnapshot(orgId, date) {
       // Ensure semantics: the HTTP read path (`GET /api/competitors/kpis`)

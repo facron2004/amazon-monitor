@@ -43,8 +43,8 @@ export function marketplaceFidelityMode(): MarketplaceFidelityMode {
  */
 function amazonSiteSuffix(host: string): string | null {
   const normalized = host.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/[/?#].*$/, "");
-  const withoutWww = normalized.replace(/^www\./, "").replace(/^smile\./, "");
-  const match = /^amazon\.(.+)$/.exec(withoutWww);
+  const withoutPrefix = normalized.replace(/^(?:www|m|smile)\./, "");
+  const match = /^amazon\.(.+)$/.exec(withoutPrefix);
   return match?.[1] ?? null;
 }
 
@@ -80,7 +80,11 @@ export function detectMarketplaceRedirect(pageUrl: string, marketplace: string):
   if (requestedSuffix && servedSuffix) {
     return requestedSuffix === servedSuffix
       ? null
-      : { requestedHost: `www.${requestedHost}`, servedHost: `www.${servedHost}`, servedUrl: pageUrl };
+      : {
+          requestedHost: `www.${requestedHost}`,
+          servedHost: servedHost.startsWith("amazon.") ? `www.${servedHost}` : servedHost,
+          servedUrl: pageUrl
+        };
   }
 
   // Non-Amazon (custom host in tests) — fall back to an exact host comparison.
@@ -101,6 +105,20 @@ export class MarketplaceRedirectError extends Error {
     this.name = "MarketplaceRedirectError";
     this.redirect = redirect;
   }
+}
+
+export function isMarketplaceRedirectError(error: unknown): error is MarketplaceRedirectError {
+  if (error instanceof MarketplaceRedirectError) {
+    return true;
+  }
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+  const maybe = error as { name?: unknown; message?: unknown };
+  if (maybe.name === "MarketplaceRedirectError") {
+    return true;
+  }
+  return typeof maybe.message === "string" && /^Amazon redirected .+ from .+ to .+/i.test(maybe.message);
 }
 
 const warnedHosts = new Set<string>();
@@ -133,7 +151,7 @@ export async function assertMarketplaceFidelity(page: Page, marketplace: string,
   if (mode === "off") {
     return;
   }
-  const currentUrl = page.url();
+  const currentUrl = typeof page.url === "function" ? page.url() : "";
   const redirect = detectMarketplaceRedirect(currentUrl, marketplace);
   if (!redirect) {
     return;

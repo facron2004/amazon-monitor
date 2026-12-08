@@ -14,20 +14,25 @@ import {
 } from "@amazon-monitor/shared";
 import { PlaywrightAmazonSearchCollector, runLimitedConcurrency, type AmazonSearchCollector } from "./amazon-collector.js";
 import { abortErrorIfSignaled, throwIfAborted } from "./amazon/abort.js";
-import { adsPressureThresholdPoints } from "./amazon/config.js";
+import { adsPressureThresholdPoints, intEnv, proxyCooldownMs } from "./amazon/config.js";
 import { createDetailRetryHooks } from "./amazon/detail-retry.js";
-import { buildDailyReportVocSection } from "./report-voc-section.js";
+import { ProxyPool } from "./amazon/proxy-pool.js";
+import { classifyCollectionError } from "./amazon/retry.js";
 import type { CollectionPhaseStats } from "./amazon/types.js";
-import { intEnv } from "./amazon/config.js";
+import { collectionPausedForMs, recordCollectionBlocked, recordCollectionSucceeded } from "./collect-breaker.js";
 import { resolveCollectionDataSource } from "./collection-provenance.js";
 import { generateKeywordSnapshotDiffEvents } from "./insights/keyword-snapshot-diff-generator.js";
 import { formatDuration, ts } from "./log.js";
+import { buildDailyReportVocSection } from "./report-voc-section.js";
 import type { Store } from "./store.js";
+import { insertTaskLogWithTelemetry } from "./store/operational-store.js";
+import type { CollectJobResult } from "./worker-types.js";
 
 export interface CollectionOptions {
   collector?: AmazonSearchCollector;
   signal?: AbortSignal;
   forceRefresh?: boolean;
+  ignoreCooldown?: boolean;
   dataSource?: string;
   ensureActive?: () => void;
   /**
@@ -44,13 +49,16 @@ export async function runCollectionForAll(
   store: Store,
   date = isoDate(),
   options: CollectionOptions = {}
-): Promise<CollectTaskLog[]> {
-  const logs: CollectTaskLog[] = [];
+): Promise<CollectJobResult[]> {
   const keywords = store.listKeywords({ status: "enabled" });
+  const logs = await runLimitedConcurrency(keywords, keywordCollectionConcurrency(), async (keyword) => {
+    if (options.ignoreCooldown !== true && collectionPausedForMs("keyword_collect", keyword.marketplace) > 0) {
+      return null;
+    }
+    return runCollectionForKeyword(store, keyword.id, date, options);
+  });
 
-  logs.push(...(await runLimitedConcurrency(keywords, keywordCollectionConcurrency(), (keyword) => runCollectionForKeyword(store, keyword.id, date, options))));
-
-  return logs;
+  return logs.filter((log): log is CollectJobResult => log !== null);
 }
 
 export async function runCollectionForKeyword(
@@ -58,7 +66,7 @@ export async function runCollectionForKeyword(
   keywordId: number,
   date = isoDate(),
   options: CollectionOptions = {}
-): Promise<CollectTaskLog> {
+): Promise<CollectJobResult> {
   const keyword = store.getKeyword(keywordId);
   if (!keyword) {
     throw new Error(`Keyword ${keywordId} not found`);
@@ -67,11 +75,42 @@ export async function runCollectionForKeyword(
   const startTime = new Date().toISOString();
   const t0 = Date.now();
   const collector = options.collector ?? defaultCollector;
+  const phaseStats: { value: CollectionPhaseStats | null } = { value: null };
 
   try {
     ensureCollectionActive(options);
+    const pausedForMs = options.ignoreCooldown === true
+      ? 0
+      : collectionPausedForMs("keyword_collect", keyword.marketplace);
+    if (pausedForMs > 0) {
+      const pauseReason = `Collection paused for ${keyword.marketplace} after repeated blocks; retry in ${formatDuration(pausedForMs)}`;
+      console.warn(`[${ts()}] [Pipeline] - Keyword "${keyword.keyword}" marketplace=${keyword.marketplace} paused: ${pauseReason}`);
+      const log = insertTaskLogWithTelemetry(store, {
+        orgId: keyword.orgId,
+        taskType: "keyword_collect",
+        keywordId: keyword.id,
+        keyword: keyword.keyword,
+        marketplace: keyword.marketplace,
+        status: "failed",
+        startTime,
+        endTime: new Date().toISOString(),
+        pageCount: 0,
+        successCount: 0,
+        failCount: 1,
+        errorMessage: pauseReason,
+        retryCount: 0,
+        errorCategory: "blocked"
+      });
+      markKeywordCollected(store, keyword, "failed");
+      return {
+        ...log,
+        retryable: true,
+        retryAfterMs: pausedForMs,
+        deferredByCooldown: true
+      };
+    }
+
     console.log(`[${ts()}] [Pipeline] Collecting keyword="${keyword.keyword}" marketplace=${keyword.marketplace} pages=${keyword.crawlPages}...`);
-    const phaseStats: { value: CollectionPhaseStats | null } = { value: null };
     const pages = await collector.collect(keyword, date, {
       signal: options.signal,
       forceRefresh: options.forceRefresh,
@@ -234,7 +273,7 @@ export async function runCollectionForKeyword(
     const totalMs = Date.now() - t0;
     console.log(`[${ts()}] [Pipeline] ✓ Keyword "${keyword.keyword}" stored in ${formatDuration(Date.now() - t2)}. Total: ${formatDuration(totalMs)}`);
 
-    const log = store.insertTaskLog({
+    const log = insertTaskLogWithTelemetry(store, {
       orgId: keyword.orgId,
       taskType: "keyword_collect",
       keywordId: keyword.id,
@@ -251,9 +290,12 @@ export async function runCollectionForKeyword(
       listMs: phaseStats.value?.listMs ?? null,
       detailMs: phaseStats.value?.detailMs ?? null,
       cardCount: phaseStats.value?.cardCount ?? null,
-      detailCount: phaseStats.value?.detailCount ?? null
+      detailCount: phaseStats.value?.detailCount ?? null,
+      detailBreakerTripped: phaseStats.value?.detailBreakerTripped ?? null,
+      zipVerified: phaseStats.value?.zipVerified ?? null
     });
     ensureCollectionActive(options);
+    recordCollectionSucceeded("keyword_collect", keyword.marketplace);
     markKeywordCollected(store, keyword, "success");
     return log;
   } catch (error) {
@@ -262,8 +304,32 @@ export async function runCollectionForKeyword(
     if (abortError) throw abortError;
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     const totalMs = Date.now() - t0;
-    console.error(`[${ts()}] [Pipeline] ✗ Keyword "${keyword.keyword}" FAILED after ${formatDuration(totalMs)}: ${error instanceof Error ? error.message : String(error)}`);
-    const log = store.insertTaskLog({
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[${ts()}] [Pipeline] ✗ Keyword "${keyword.keyword}" FAILED after ${formatDuration(totalMs)}: ${message}`);
+
+    const classified = classifyCollectionError(error);
+    let retryable = classified.retryable;
+    let retryAfterMs = classified.retryAfterMs;
+    if (classified.category === "blocked" || classified.category === "throttled") {
+      retryable = true;
+      retryAfterMs = recordCollectionBlocked("keyword_collect", keyword.marketplace, {
+        retryAfterMs: classified.retryAfterMs
+      });
+    } else if (classified.category === "proxy_exhausted") {
+      retryable = true;
+      retryAfterMs = Math.max(proxyCooldownMs(), retryAfterMs ?? 0);
+    } else if (classified.category === "redirect") {
+      retryable = hasConfiguredProxy();
+      retryAfterMs = retryable ? retryAfterMs : undefined;
+    } else if (classified.category === "unknown" && /No Amazon search cards collected/i.test(message)) {
+      retryable = true;
+    }
+    const normalizedRetryAfterMs =
+      retryable && retryAfterMs !== undefined && Number.isFinite(retryAfterMs)
+        ? Math.max(0, retryAfterMs)
+        : undefined;
+
+    const log = insertTaskLogWithTelemetry(store, {
       orgId: keyword.orgId,
       taskType: "keyword_collect",
       keywordId: keyword.id,
@@ -275,12 +341,29 @@ export async function runCollectionForKeyword(
       pageCount: keyword.crawlPages,
       successCount: 0,
       failCount: 1,
-      errorMessage: error instanceof Error ? error.message : String(error),
-      retryCount: 0
+      errorMessage: message,
+      retryCount: 0,
+      listMs: phaseStats.value?.listMs ?? null,
+      detailMs: phaseStats.value?.detailMs ?? null,
+      cardCount: phaseStats.value?.cardCount ?? null,
+      detailCount: phaseStats.value?.detailCount ?? null,
+      errorCategory: classified.category,
+      httpStatus: classified.httpStatus ?? null,
+      detailBreakerTripped: phaseStats.value?.detailBreakerTripped ?? null,
+      zipVerified: phaseStats.value?.zipVerified ?? null
     });
     markKeywordCollected(store, keyword, "failed");
-    return log;
+    return {
+      ...log,
+      retryable,
+      ...(normalizedRetryAfterMs === undefined ? {} : { retryAfterMs: normalizedRetryAfterMs })
+    };
   }
+}
+
+function hasConfiguredProxy(): boolean {
+  const diagnostics = ProxyPool.getInstance().getDiagnostics();
+  return diagnostics.configuredStaticProxies > 0 || diagnostics.dynamicApiConfigured;
 }
 
 function markKeywordCollected(store: Store, keyword: KeywordMonitor, status: "success" | "failed"): void {

@@ -2,24 +2,44 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  acceptLanguage,
   adsPressureThresholdPoints,
   brandConcentrationThresholdPoints,
+  browserMaxAgeMs,
+  browserMaxUses,
+  categoryBlockPenaltyMs,
+  categoryJitterMs,
+  categoryMinRequestIntervalMs,
+  collectBlockCooldownMs,
+  collectBreakerPauseMs,
+  collectBreakerThreshold,
   defaultZipCode,
+  detailBlockPenaltyMs,
   detailCacheMaxItems,
   detailConcurrency,
+  detailJitterMs,
+  detailMinRequestIntervalMs,
   expectedDeliveryLocation,
+  marketplaceLocale,
   opportunityMinProducts,
   opportunityRatingFloor,
   pageDelayMs,
+  proxyCooldownMs,
+  proxyDynamicTtlMs,
+  proxyFailClosed,
   queueStuckMinutes,
   retentionIntervalHours,
   retentionLogDays,
   retentionScreenshotDays,
+  retryJitterRatio,
   reviewCriticalPages,
   reviewTopStarPages,
   reviewTopStarPositiveShareThreshold,
   reviewMaxPages,
   reviewSyncTtlHours,
+  searchBlockPenaltyMs,
+  searchJitterMs,
+  searchMinRequestIntervalMs,
   searchRetryCount,
   timeoutMs
 } from "./config.js";
@@ -95,6 +115,63 @@ describe("amazon postal code defaults", () => {
     expect(pattern.test("Toronto M5V 2T6")).toBe(true);
     expect(pattern.test("Toronto M5V2T6")).toBe(true);
     expect(pattern.test("Deliver to Ottawa")).toBe(false);
+  });
+
+  it("does not allow custom user ZIP codes to match the fallback default city", () => {
+    const customUs = expectedDeliveryLocation("10001", "amazon.com");
+    expect(customUs.test("Deliver to Portland 97201")).toBe(false);
+    expect(customUs.test("Deliver to New York 10001")).toBe(true);
+    expect(expectedDeliveryLocation("97201", "amazon.com").test("Deliver to Portland")).toBe(true);
+    expect(expectedDeliveryLocation("2000", "amazon.com.au").test("2000W appliance")).toBe(false);
+    expect(expectedDeliveryLocation("2000", "amazon.com.au").test("Sydney 2000")).toBe(true);
+  });
+});
+
+describe("locale, pacing, proxy, and breaker config helpers", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("formats acceptLanguage cleanly with base tag and no duplicate en,en", () => {
+    expect(acceptLanguage("de_DE")).toBe("de-DE,de;q=0.9,en;q=0.8");
+    expect(acceptLanguage("ja_JP")).toBe("ja-JP,ja;q=0.9,en;q=0.8");
+    expect(acceptLanguage("en_US")).toBe("en-US,en;q=0.9");
+    expect(acceptLanguage("en_GB")).toBe("en-GB,en;q=0.9");
+    expect(acceptLanguage("en")).toBe("en");
+    expect(acceptLanguage("de")).toBe("de,en;q=0.9");
+  });
+
+  it("maps marketplaces to BCP-47 locales", () => {
+    expect(marketplaceLocale("amazon.com")).toBe("en-US");
+    expect(marketplaceLocale("DE")).toBe("de-DE");
+    expect(marketplaceLocale("www.amazon.co.jp")).toBe("ja-JP");
+    expect(marketplaceLocale("www.amazon.com.au")).toBe("en-AU");
+    expect(marketplaceLocale("www.amazon.com.mx")).toBe("es-MX");
+    expect(marketplaceLocale("UK")).toBe("en-GB");
+  });
+
+  it("syncs pacing, breaker, proxy, and browser rotation defaults with .env.example", () => {
+    expect(retryJitterRatio()).toBe(templateDefault("AMAZON_COLLECT_RETRY_JITTER_RATIO"));
+    expect(searchMinRequestIntervalMs()).toBe(templateDefault("AMAZON_SEARCH_MIN_REQUEST_INTERVAL_MS"));
+    expect(searchJitterMs()).toBe(templateDefault("AMAZON_SEARCH_JITTER_MS"));
+    expect(searchBlockPenaltyMs()).toBe(templateDefault("AMAZON_SEARCH_BLOCK_PENALTY_MS"));
+    expect(categoryMinRequestIntervalMs()).toBe(templateDefault("AMAZON_CATEGORY_MIN_REQUEST_INTERVAL_MS"));
+    expect(categoryJitterMs()).toBe(templateDefault("AMAZON_CATEGORY_JITTER_MS"));
+    expect(categoryBlockPenaltyMs()).toBe(templateDefault("AMAZON_CATEGORY_BLOCK_PENALTY_MS"));
+    expect(detailMinRequestIntervalMs()).toBe(templateDefault("AMAZON_DETAIL_MIN_REQUEST_INTERVAL_MS"));
+    expect(detailJitterMs()).toBe(templateDefault("AMAZON_DETAIL_JITTER_MS"));
+    expect(detailBlockPenaltyMs()).toBe(templateDefault("AMAZON_DETAIL_BLOCK_PENALTY_MS"));
+    expect(collectBlockCooldownMs()).toBe(templateDefault("AMAZON_COLLECT_BLOCKED_COOLDOWN_MS"));
+    expect(collectBreakerThreshold()).toBe(templateDefault("AMAZON_COLLECT_BREAKER_THRESHOLD"));
+    expect(collectBreakerPauseMs()).toBe(templateDefault("AMAZON_COLLECT_BREAKER_PAUSE_MS"));
+    expect(proxyCooldownMs()).toBe(templateDefault("AMAZON_COLLECT_PROXY_COOLDOWN_MS"));
+    expect(proxyDynamicTtlMs()).toBe(templateDefault("AMAZON_COLLECT_PROXY_TTL_MS"));
+    expect(proxyFailClosed()).toBe(false);
+    expect(browserMaxUses()).toBe(templateDefault("AMAZON_BROWSER_MAX_USES"));
+    expect(browserMaxAgeMs()).toBe(templateDefault("AMAZON_BROWSER_MAX_AGE_MS"));
+
+    vi.stubEnv("AMAZON_COLLECT_PROXY_FAIL_CLOSED", "true");
+    expect(proxyFailClosed()).toBe(true);
   });
 });
 

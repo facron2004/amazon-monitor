@@ -1,10 +1,14 @@
 import type { BrowserContext, Page } from "playwright";
 import { setDeliveryZipCode, waitForNetworkIdleIfEnabled } from "./browser.js";
 import { detailSettleMs, detailTimeoutMs, detailWaitUntil } from "./config.js";
-import { deliveryZipTarget, hasVerifiedDeliveryZip } from "./context.js";
+import { deliveryZipTarget, hasVerifiedDeliveryZip, isDeliveryZipInCooldown, markDeliveryZipVerified } from "./context.js";
+import { boundedTimeoutMs } from "./deadline.js";
 import { hasWeakBrandValue } from "./brand-quality.js";
+import { assertMarketplaceFidelity, isMarketplaceRedirectError } from "./marketplace-fidelity.js";
+import { AmazonSignInWallError, assertDetailPageNotBlocked, assertResponseNotThrottled } from "./page-guards.js";
 import { extractProductDetailRanks, type RequiredDetailMetrics } from "./parsers/product-detail-parser.js";
 import { extractStorePageBrand } from "./parsers/store-brand-parser.js";
+import { isAmazonBlockError, isAmazonThrottleError } from "./retry.js";
 
 export type DetailPayload = ReturnType<typeof extractProductDetailRanks>;
 
@@ -38,16 +42,37 @@ export async function readDetailWithRetry(page: Page): Promise<DetailPayload> {
   return mergeDetailPayload(detail, await readLateMetrics(page, detail));
 }
 
-export async function openDetailPage(page: Page, productUrl: string): Promise<void> {
+export interface DetailPageNavigationOptions {
+  deadlineAt?: number;
+  marketplace?: string;
+  label?: string;
+}
+
+export async function openDetailPage(
+  page: Page,
+  productUrl: string,
+  options: DetailPageNavigationOptions = {}
+): Promise<void> {
   const waitUntil = detailWaitUntil();
-  await page.goto(productUrl, { waitUntil, timeout: detailTimeoutMs() });
+  const navTimeout = boundedTimeoutMs(options.deadlineAt, detailTimeoutMs());
+  const response = await page.goto(productUrl, { waitUntil, timeout: navTimeout });
+  await assertResponseNotThrottled(response ?? null, options.label ?? productUrl, "Detail");
+  if (options.marketplace && typeof page.url === "function") {
+    await assertMarketplaceFidelity(page, options.marketplace, options.label ?? `detail page ${productUrl}`);
+  }
   if (waitUntil === "commit") {
     // `commit` resolves before the document is parsed; wait for the product shell
-    // so the parser never reads a half-built DOM.
-    await page.waitForSelector("#productTitle, #dp", { timeout: detailTimeoutMs() }).catch(() => undefined);
+    // and below-the-fold metric containers so the parser never reads a half-built DOM.
+    await page.waitForSelector("#productTitle, #dp", { timeout: boundedTimeoutMs(options.deadlineAt, detailTimeoutMs()) }).catch(() => undefined);
+    await page
+      .waitForSelector(
+        "#averageCustomerReviews, #detailBullets_feature_div, #prodDetails, #SalesRank, #corePriceDisplay_desktop_feature_div",
+        { timeout: Math.min(2500, boundedTimeoutMs(options.deadlineAt, detailTimeoutMs())) }
+      )
+      .catch(() => undefined);
   }
-  await waitForNetworkIdleIfEnabled(page, detailTimeoutMs());
-  await page.waitForTimeout(detailSettleMs());
+  await waitForNetworkIdleIfEnabled(page, boundedTimeoutMs(options.deadlineAt, detailTimeoutMs()));
+  await page.waitForTimeout(detailSettleMs()).catch(() => undefined);
 }
 
 export async function recoverMissingCriticalMetrics(
@@ -57,6 +82,7 @@ export async function recoverMissingCriticalMetrics(
     marketplace: string;
     zipCode?: string | null;
     productUrl: string;
+    deadlineAt?: number;
     assertPageReady(): Promise<void>;
   }
 ): Promise<DetailPayload> {
@@ -74,7 +100,11 @@ export async function recoverMissingCriticalMetrics(
     // instead of paying another settle + poll cycle per unrated product.
     return detail;
   }
-  await openDetailPage(page, options.productUrl);
+  await openDetailPage(page, options.productUrl, {
+    deadlineAt: options.deadlineAt,
+    marketplace: options.marketplace,
+    label: `detail recovery ${options.productUrl}`
+  });
   await options.assertPageReady();
   return mergeDetailPayload(detail, await readDetailWithRetry(page));
 }
@@ -108,10 +138,10 @@ async function reapplyDeliveryZipForContext(
   if (!previous && hasVerifiedDeliveryZip(context, target)) return "unchanged";
   if (previous?.target === target) {
     // A concurrent product already started the flow: its page is the one being
-    // navigated, and our document predates the ZIP, so it must be re-opened too.
+    // navigated, and our document predates the ZIP, so it must be re-opened if it succeeded.
     if (previous.attempt) {
       await previous.attempt.catch(() => undefined);
-      return "reloaded";
+      return previous.lastSucceeded ? "reloaded" : "unchanged";
     }
     if (previous.lastSucceeded) {
       return "unchanged";
@@ -119,6 +149,9 @@ async function reapplyDeliveryZipForContext(
     if (previous.attempts >= DELIVERY_ZIP_RECOVERY_ATTEMPTS) {
       return "unchanged";
     }
+  }
+  if (isDeliveryZipInCooldown(marketplace, zipCode, context)) {
+    return "unchanged";
   }
 
   const recovery: DeliveryZipRecovery = {
@@ -131,6 +164,7 @@ async function reapplyDeliveryZipForContext(
   recovery.attempt = setDeliveryZipCode(page, marketplace, zipCode).then(
     () => {
       recovery.lastSucceeded = true;
+      markDeliveryZipVerified(context, target);
     },
     () => {
       recovery.lastSucceeded = false;
@@ -138,7 +172,7 @@ async function reapplyDeliveryZipForContext(
   );
   await recovery.attempt;
   recovery.attempt = null;
-  return "reloaded";
+  return recovery.lastSucceeded ? "reloaded" : "unchanged";
 }
 
 export function preferCurrentPrice(existing: number | null | undefined, detailCurrent: number | null): number | null {
@@ -158,7 +192,8 @@ export async function resolveBrandFromStorePage(
   page: Page,
   storeUrl: string | null,
   currentBrand: string | null,
-  title: string
+  title: string,
+  options: DetailPageNavigationOptions = {}
 ): Promise<string | null> {
   const resolvedStoreUrl = storeUrl;
   if (!resolvedStoreUrl || !shouldVerifyBrandThroughStore(resolvedStoreUrl, currentBrand, title)) {
@@ -169,22 +204,50 @@ export async function resolveBrandFromStorePage(
   const cache = storeBrandCacheFor(page.context());
   let lookup = cache.get(resolvedStoreUrl);
   if (!lookup) {
-    lookup = readStorePageBrand(page, resolvedStoreUrl, title);
+    lookup = readStorePageBrand(page, resolvedStoreUrl, title, options);
     if (cache.size < STORE_BRAND_CACHE_MAX_ITEMS) cache.set(resolvedStoreUrl, lookup);
   }
 
   try {
     return (await lookup) ?? currentBrand;
-  } catch {
+  } catch (error) {
     if (cache.get(resolvedStoreUrl) === lookup) cache.delete(resolvedStoreUrl);
+    if (
+      isAmazonBlockError(error) ||
+      isAmazonThrottleError(error) ||
+      isMarketplaceRedirectError(error) ||
+      error instanceof AmazonSignInWallError
+    ) {
+      throw error;
+    }
     return currentBrand;
   }
 }
 
-async function readStorePageBrand(page: Page, url: string, title: string): Promise<string | null> {
-  await page.goto(url, { waitUntil: "domcontentloaded", timeout: detailTimeoutMs() });
-  await waitForNetworkIdleIfEnabled(page, detailTimeoutMs());
-  await page.waitForTimeout(detailSettleMs());
+function safeHostFromUrl(url: string): string | undefined {
+  try {
+    return new URL(url).hostname || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function readStorePageBrand(
+  page: Page,
+  url: string,
+  title: string,
+  options: DetailPageNavigationOptions = {}
+): Promise<string | null> {
+  const navTimeout = boundedTimeoutMs(options.deadlineAt, detailTimeoutMs());
+  const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: navTimeout });
+  await assertResponseNotThrottled(response ?? null, `storefront ${url}`, "Detail");
+  const targetMarketplace = options.marketplace ?? safeHostFromUrl(url);
+  if (targetMarketplace && typeof page.url === "function") {
+    await assertMarketplaceFidelity(page, targetMarketplace, `storefront ${url}`);
+  }
+  await assertDetailPageNotBlocked(page, `storefront ${url}`, response ?? null);
+  await waitForNetworkIdleIfEnabled(page, boundedTimeoutMs(options.deadlineAt, detailTimeoutMs()));
+  await page.waitForTimeout(detailSettleMs()).catch(() => undefined);
   const brand = await page.evaluate(extractStorePageBrand);
   return hasWeakBrandValue(brand, title) ? null : brand;
 }

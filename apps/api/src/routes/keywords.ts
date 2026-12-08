@@ -8,6 +8,7 @@ import type {
 import type { AmazonSearchCollector } from "../amazon-collector.js";
 import { ts } from "../log.js";
 import { isoDate } from "../pipeline.js";
+import { sortKeywordsByPriority } from "../services/keyword-priority.js";
 import type { Store } from "../store.js";
 import { asyncHandler, getDate, optionalBoolean, optionalNumber, optionalString } from "./http-utils.js";
 import {
@@ -152,7 +153,9 @@ export function registerKeywordRoutes(app: Express, store: Store, options: { col
       response.status(202).json(job);
       return;
     }
-    const keywords = store.listKeywords({ orgId: context.organization.id, status: "enabled" });
+    const keywords = sortKeywordsByPriority(
+      store.listKeywords({ orgId: context.organization.id, status: "enabled" })
+    );
     const jobs = store.pushJobs("keyword", keywords, date, { forceRefresh });
     console.log(`[${ts()}] [API] Collect all requested: ${jobs.length} keyword jobs queued, date=${date}`);
     response.status(202).json(jobs);

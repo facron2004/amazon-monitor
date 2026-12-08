@@ -1,21 +1,35 @@
 import type { Browser, BrowserContext, Page } from "playwright";
 import type { BestSellerProductInput, CategoryMonitor } from "@amazon-monitor/shared";
 import { abortableWait, type AbortableCollectOptions, throwIfAborted } from "./abort.js";
-import { closeBrowser, launchAmazonBrowser } from "./browser.js";
 import {
+  acquireAmazonBrowser,
+  closeBrowser,
+  getBrowserProxyUrl,
+  launchAmazonBrowser,
+  reportBrowserProxyFailure,
+  reportBrowserProxySuccess
+} from "./browser.js";
+import type { BrowserLease } from "./browser-lease.js";
+import {
+  acceptLanguage,
   bestSellerMinScrollPasses,
   bestSellerScrollDelayMs,
   bestSellerScrollPasses,
   bestSellerStablePasses,
   bestSellerViewportHeight,
   bestSellerViewportWidth,
+  marketplaceLocale,
   normalizeMarketplaceHost
 } from "./config.js";
-import { closeAmazonContext, createAmazonContext, marketplaceCurrency } from "./context.js";
+import { closeAmazonContext, createAmazonContext, deliveryZipTarget, hasVerifiedDeliveryZip, marketplaceCurrency } from "./context.js";
 import { DETAIL_PAGE_BUDGET_MS, hasCollectionBudget, SCROLL_PASS_BUDGET_MS } from "./deadline.js";
-import { collectBestSellerDetailBatch, type DetailCollectOptions } from "./detail-collector.js";
+import { collectBestSellerDetailBatch, type BestSellerDetailCacheValue, type DetailCollectOptions } from "./detail-collector.js";
+import { isMarketplaceRedirectError } from "./marketplace-fidelity.js";
 import { assertCategoryNotBlocked } from "./page-guards.js";
 import { probeBestSellerCards, type BestSellerCardCounts } from "./parsers/bestseller-card-parser.js";
+import { ProxyPool } from "./proxy-pool.js";
+import { sharedDetailRequestPacer } from "./request-pacer.js";
+import { classifyCollectionError, isAmazonBlockError, isAmazonThrottleError } from "./retry.js";
 
 export interface CollectedBestSellerPage {
   pageNo: number;
@@ -60,27 +74,30 @@ export async function extractBestSellerCardsWithScroll(
     previousCounts = result;
 
     await scrollBestSellerPage(page, pass);
-    await abortableWait(page.waitForTimeout(bestSellerScrollDelayMs()), options.signal);
+    await abortableWait(page.waitForTimeout(bestSellerScrollDelayMs()).catch(() => undefined), options.signal);
     await assertCategoryNotBlocked(page, category, pageNo, date);
   }
 }
 
 export async function createBestSellerContext(browser: Browser, marketplace: string, signal?: AbortSignal): Promise<BrowserContext> {
+  const locale = marketplaceLocale(marketplace);
+  const currency = marketplaceCurrency(marketplace);
+  const domain = `.${normalizeMarketplaceHost(marketplace).replace(/^www\./, "")}`;
+  const currencyCookie = currency ? [{ name: "i18n-prefs", value: currency, domain, path: "/" }] : undefined;
   const context = await createAmazonContext(browser, {
-    locale: "en-US",
-    acceptLanguage: "en-US,en;q=0.9",
+    locale,
+    acceptLanguage: acceptLanguage(locale),
     marketplace,
     signal,
+    initialCookies: currencyCookie,
     viewport: {
       width: bestSellerViewportWidth(),
       height: bestSellerViewportHeight()
     }
   });
   try {
-    const currency = marketplaceCurrency(marketplace);
-    if (currency) {
-      const domain = `.${normalizeMarketplaceHost(marketplace).replace(/^www\./, "")}`;
-      await context.addCookies([{ name: "i18n-prefs", value: currency, domain, path: "/" }]);
+    if (currencyCookie && typeof context.addCookies === "function") {
+      await context.addCookies(currencyCookie);
     }
     return context;
   } catch (error) {
@@ -89,12 +106,24 @@ export async function createBestSellerContext(browser: Browser, marketplace: str
   }
 }
 
+function shouldRotateRecoveryBrowser(sharedBrowser?: Browser): boolean {
+  if (!sharedBrowser) {
+    return false;
+  }
+  if (typeof getBrowserProxyUrl === "function" && getBrowserProxyUrl(sharedBrowser) !== null) {
+    return true;
+  }
+  const diag = ProxyPool.getInstance().getDiagnostics();
+  return diag.configuredStaticProxies > 0 || diag.dynamicApiConfigured;
+}
+
 export async function recoverMissingCriticalMetricsInFreshContext(
   category: CategoryMonitor,
   pages: Array<Pick<CollectedBestSellerPage, "pageNo" | "products">>,
   date: string,
   sharedBrowser?: Browser,
-  options: DetailCollectOptions = {}
+  options: DetailCollectOptions = {},
+  detailCache?: Map<string, BestSellerDetailCacheValue>
 ): Promise<void> {
   throwIfAborted(options.signal);
   if (options.detailBreaker?.isTripped || !hasCollectionBudget(options.deadlineAt, DETAIL_PAGE_BUDGET_MS)) {
@@ -109,16 +138,36 @@ export async function recoverMissingCriticalMetricsInFreshContext(
     return;
   }
 
-  // Reuse the caller's browser when available — a fresh *context* on the same
-  // browser still rotates cookies/fingerprint (the actual anti-detection win),
-  // while avoiding the cost of a second browser launch.
-  const browser = sharedBrowser ?? (await launchAmazonBrowser());
-  const ownsBrowser = sharedBrowser === undefined;
+  let lease: BrowserLease | undefined;
+  let browser: Browser;
+  let ownsLaunchedBrowser = false;
+  if (shouldRotateRecoveryBrowser(sharedBrowser)) {
+    lease = await acquireAmazonBrowser();
+    browser = lease.browser;
+  } else if (sharedBrowser) {
+    // Direct connection: reuse the caller's browser while rotating cookies/fingerprint via fresh context.
+    browser = sharedBrowser;
+  } else {
+    browser = await launchAmazonBrowser();
+    ownsLaunchedBrowser = true;
+  }
+
   let context: BrowserContext | undefined;
   try {
     if (!hasCollectionBudget(options.deadlineAt, DETAIL_PAGE_BUDGET_MS)) return;
     context = await createBestSellerContext(browser, category.marketplace, options.signal);
-    const recoveredResults = await collectBestSellerDetailBatch(context, category, pending, date, options);
+    const detailCacheScope = hasVerifiedDeliveryZip(context, deliveryZipTarget(category.marketplace))
+      ? "verified"
+      : "unverified";
+    const recoveredResults = await collectBestSellerDetailBatch(
+      context,
+      category,
+      pending,
+      date,
+      { ...options, detailCacheScope, detailCacheOrgId: category.orgId },
+      detailCache
+    );
+    reportBrowserProxySuccess(browser);
 
     const recoveredByAsin = new Map<string, BestSellerProductInput>();
     for (const recovered of recoveredResults) {
@@ -128,9 +177,31 @@ export async function recoverMissingCriticalMetricsInFreshContext(
     for (const page of pages) {
       page.products = page.products.map((product) => recoveredByAsin.get(product.asin) ?? product);
     }
+  } catch (error) {
+    throwIfAborted(options.signal);
+    const classified = classifyCollectionError(error);
+    if (isAmazonBlockError(error) || isAmazonThrottleError(error)) {
+      sharedDetailRequestPacer().noteBlock(classified.retryAfterMs);
+    }
+    if (
+      isAmazonBlockError(error) ||
+      isAmazonThrottleError(error) ||
+      isMarketplaceRedirectError(error) ||
+      classified.category === "proxy_exhausted" ||
+      classified.category === "network"
+    ) {
+      reportBrowserProxyFailure(browser);
+    }
+    console.warn(
+      `[Collector] Best Sellers critical-metric recovery stopped for "${category.name}": ${
+        error instanceof Error ? error.message.split(/\r?\n/)[0] : String(error)
+      }`
+    );
   } finally {
     await closeAmazonContext(context);
-    if (ownsBrowser) {
+    if (lease) {
+      lease.release();
+    } else if (ownsLaunchedBrowser) {
       await closeBrowser(browser);
     }
   }
@@ -144,11 +215,11 @@ async function scrollBestSellerPage(page: Page, pass: number): Promise<void> {
   await page.evaluate(({ pass: currentPass }) => {
     const selectors = [
       '[data-testid="product-card"]',
+      "#gridItemRoot",
       ".zg-grid-general-faceout",
       ".p13n-sc-uncoverable-faceout",
-      "#gridItemRoot",
       ".zg-item-immersion",
-      '[data-asin]:not([data-asin=""])'
+      '#zg-ordered-list [data-asin]:not([data-asin=""]), .p13n-gridRow [data-asin]:not([data-asin=""]), main [data-asin]:not([data-asin=""])'
     ];
     const cards = Array.from(new Set(selectors.flatMap((selector) => Array.from(document.querySelectorAll<HTMLElement>(selector)))));
     const targetIndex = Math.min(cards.length - 1, Math.max(0, currentPass * 8 + 7));

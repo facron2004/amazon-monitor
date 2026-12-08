@@ -97,12 +97,12 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
     return pageText ??= document.body?.innerText ?? "";
   }
 
-  const rankLabel = /Best Sellers Rank/i;
+  const rankLabel = /(?:Amazon\s+)?Best\s*Sellers\s*Rank|(?:Amazon\s+)?Bestseller-Rang|Classement des meilleures ventes(?:\s+d['\u2019]Amazon)?|Clasificaci[óo]n en los m[áa]s vendidos(?:\s+de Amazon)?|Posizione(?:\s+nella|\s+in)?\s+classifica Bestseller(?:\s+di Amazon)?|Classifica Bestseller(?:\s+di Amazon)?|(?:Amazon\s*)?売れ筋ランキング/i;
   const salesRankElement = document.querySelector<HTMLElement>("#SalesRank");
   let rankSourceText = salesRankElement?.innerText;
   // The legacy scan also reads non-rendered elements, whose innerText can be raw text.
   if (!salesRankElement && (rankLabel.test(readPageText()) ||
-    /Best\s+Sellers\s+Rank/i.test(document.documentElement?.textContent ?? ""))) {
+    rankLabel.test(document.documentElement?.textContent ?? ""))) {
     for (const element of document.querySelectorAll<HTMLElement>("li, tr, div")) {
       const text = element.innerText;
       if (rankLabel.test(text)) {
@@ -111,7 +111,7 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
       }
     }
   }
-  const rankText = cleanRankText(rankSourceText || snippetAfter(readPageText(), "Best Sellers Rank", 1000));
+  const rankText = cleanRankText(rankSourceText || snippetAfter(readPageText(), rankLabel, 1000));
   const title = findTitleText();
   const priceText = findCurrentPriceText();
   const originalPriceText = findOriginalPriceText();
@@ -125,25 +125,43 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
   const ratingDistribution = findRatingDistribution();
   const listingAssets = findListingAssets();
   const dateFirstAvailable = findDateFirstAvailable();
-  const rankRegex = /#\s*([\d,]+)\s+in\s+([^\n(#]+)(?:\s*\([^)]*\))?/gi;
-  const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/gp/bestsellers/"]')).map((link) => ({
+  const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href*="/gp/bestsellers/"], a[href*="/gp/new-releases/"]')).map((link) => ({
     text: link.innerText.trim(),
     url: absolutize(link.getAttribute("href") ?? "")
   }));
   const ranks: ProductRanking[] = [];
-  let match: RegExpExecArray | null;
-
-  while ((match = rankRegex.exec(rankText)) !== null) {
-    const category = cleanCategory(match[2]);
-    const rank = Number(match[1].replace(/,/g, ""));
-    if (!category || Number.isNaN(rank)) {
-      continue;
+  const rankSource = rankText
+    .replace(rankLabel, "")
+    .replace(/\(\s*(?:See|Siehe|Voir|Ver|Visualizza)[^)]*\)/gi, " ")
+    .replace(/\([^)]*ランキング[^)]*\)/g, " ");
+  const pushRank = (rawRank: string, rawCategory: string): void => {
+    const category = cleanCategory(rawCategory);
+    const rank = parseInteger(rawRank);
+    if (!category || rank === null) {
+      return;
     }
     ranks.push({
       rank,
       category,
       url: links.find((link) => link.text.includes(category) || category.includes(link.text))?.url ?? null
     });
+  };
+  let match: RegExpExecArray | null;
+  const prefixedRankRegex = /(?:#|n[r°º.]+\s*°?\s*)(\d{1,3}(?:[., \t\u00A0\u202F]\d{3})+|\d+)\s+(?:in|en|dans)\s+([^\n(#]+?)(?=\s*(?:\([^)]*\)|#|n[r°º.]+\s*°?\s*\d|$))/gi;
+  while ((match = prefixedRankRegex.exec(rankSource)) !== null) {
+    pushRank(match[1], match[2]);
+  }
+  if (ranks.length === 0) {
+    const jpRankRegex = /(?:^|[\s\-:：])(\d[\d,]*)\s*位\s*([^\n(]+?)(?=\s*(?:\(|[\-－]\s*\d[\d,]*\s*位|\d[\d,]*\s*位|$))/g;
+    while ((match = jpRankRegex.exec(rankSource)) !== null) {
+      pushRank(match[1], match[2]);
+    }
+  }
+  if (ranks.length === 0) {
+    const bareRankRegex = /(?:^|[\s:：])(\d{1,3}(?:[., \t\u00A0\u202F]\d{3})+|\d+)\s+(?:in|en|dans)\s+([^\n(]+?)(?=\s*(?:\(|\d{1,3}(?:[., \t\u00A0\u202F]\d{3})*\s+(?:in|en|dans)\b|$))/gi;
+    while ((match = bareRankRegex.exec(rankSource)) !== null) {
+      pushRank(match[1], match[2]);
+    }
   }
 
   const primary = ranks.at(-1) ?? ranks[0] ?? null;
@@ -184,7 +202,7 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
    * new entrant from an established product.
    */
   function findDateFirstAvailable(): string | null {
-    const labelPattern = /(date first available|im angebot von amazon[a-z.]* seit|datum der ersten verf[üu]gbarkeit|date de premi[èe]re disponibilit[ée]|data di prima disponibilit[àa]|fecha de primera disponibilidad|発売日|取扱開始日|首次上架|上市时间)/i;
+    const labelPattern = /(date first available|im angebot von amazon[a-z.]* seit|datum der ersten verf[üu]gbarkeit|date de premi[èe]re disponibilit[ée]|date de mise en ligne(?:\s+sur amazon[a-z.]*)?|data di prima disponibilit[àa]|disponibile su amazon[a-z.]* a partire dal|fecha de primera disponibilidad|producto en amazon[a-z.]* desde|amazon\.co\.jp\s*での取り扱い開始日|発売日|取扱開始日|首次上架|上市时间)/i;
     const rowSelectors = [
       "#detailBullets_feature_div li",
       "#productDetails_detailBullets_sections1 tr",
@@ -194,33 +212,50 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
       "#productDetails_techSpec_section_1 tr"
     ];
     for (const row of Array.from(document.querySelectorAll<HTMLElement>(rowSelectors.join(", ")))) {
-      const text = (row.innerText ?? row.textContent ?? "").replace(/\s+/g, " ").trim();
-      if (!labelPattern.test(text)) {
+      const text = (row.innerText ?? row.textContent ?? "").replace(/[\u200E\u200F\u202A-\u202E]/g, "").replace(/\s+/g, " ").trim();
+      const matchedLabel = labelPattern.exec(text)?.[0] ?? "";
+      if (!matchedLabel) {
         continue;
       }
-      const value = text.replace(labelPattern, "").replace(/^[:\-\u2013\s]+/, "").trim();
-      const parsed = parseFirstAvailableDate(value);
+      const value = text.replace(labelPattern, "").replace(/^[:：\-\u2013\s]+/, "").trim();
+      const parsed = parseFirstAvailableDate(value, matchedLabel);
       if (parsed) {
         return parsed;
       }
     }
-    const bodyText = readPageText();
+    const bodyText = readPageText().replace(/[\u200E\u200F\u202A-\u202E]/g, "");
     const inline = labelPattern.exec(bodyText);
     if (inline) {
       const snippet = bodyText.slice(inline.index, inline.index + 120).split("\n")[0] ?? "";
-      const value = snippet.replace(labelPattern, "").replace(/^[:\-\u2013\s]+/, "").trim();
-      return parseFirstAvailableDate(value);
+      const value = snippet.replace(labelPattern, "").replace(/^[:：\-\u2013\s]+/, "").trim();
+      return parseFirstAvailableDate(value, inline[0]);
     }
     return null;
   }
 
-  function parseFirstAvailableDate(text: string): string | null {
+  function parseFirstAvailableDate(text: string, matchedLabel = ""): string | null {
     if (!text) return null;
     const iso = /((?:19|20)\d{2})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(text);
     if (iso) return formatIsoDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
-    const dmy = /(\d{1,2})[-/.](\d{1,2})[-/.]((?:19|20)\d{2})/.exec(text);
-    if (dmy) return formatIsoDate(Number(dmy[3]), Number(dmy[2]), Number(dmy[1]));
-    const japanese = /((?:19|20)\d{2})年(\d{1,2})月(\d{1,2})日/.exec(text);
+    const numericDmyOrMdy = /(\d{1,2})([-/.])(\d{1,2})\2((?:19|20)\d{2})/.exec(text);
+    if (numericDmyOrMdy) {
+      const first = Number(numericDmyOrMdy[1]);
+      const sep = numericDmyOrMdy[2];
+      const second = Number(numericDmyOrMdy[3]);
+      const year = Number(numericDmyOrMdy[4]);
+      if (first > 12 && second <= 12) {
+        return formatIsoDate(year, second, first);
+      }
+      if (second > 12 && first <= 12) {
+        return formatIsoDate(year, first, second);
+      }
+      const host = typeof window !== "undefined" ? (window.location?.hostname ?? "").toLowerCase() : "";
+      const isDot = sep === ".";
+      const isUsHost = host === "www.amazon.com" || host === "amazon.com";
+      const useMdy = !isDot && (isUsHost || (!host && /^date first available$/i.test(matchedLabel)));
+      return useMdy ? formatIsoDate(year, first, second) : formatIsoDate(year, second, first);
+    }
+    const japanese = /((?:19|20)\d{2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日/.exec(text);
     if (japanese) return formatIsoDate(Number(japanese[1]), Number(japanese[2]), Number(japanese[3]));
 
     const months: Record<string, number> = {
@@ -240,16 +275,25 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
     const tokens = text.toLowerCase().match(/[a-zäöüßà-ÿ]+/g) ?? [];
     const monthKey = tokens.find((token) => months[token] !== undefined);
     if (!monthKey) return null;
-    const year = /((?:19|20)\d{2})/.exec(text)?.[1];
+    const yearMatch = /((?:19|20)\d{2})/.exec(text);
+    const year = yearMatch?.[1];
     if (!year) return null;
-    const dayCandidate = (text.match(/\d{1,2}/g) ?? []).find((value) => value !== year && Number(value) >= 1 && Number(value) <= 31);
+    const withoutYear = `${text.slice(0, yearMatch.index)} ${text.slice(yearMatch.index + year.length)}`;
+    const dayCandidate = (withoutYear.match(/(?<!\d)\d{1,2}(?!\d)/g) ?? []).find(
+      (value) => Number(value) >= 1 && Number(value) <= 31
+    );
     return formatIsoDate(Number(year), months[monthKey], dayCandidate ? Number(dayCandidate) : 1);
   }
 
   function formatIsoDate(year: number, month: number, day: number): string | null {
     if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return null;
     if (year < 1990 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return null;
-    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    const iso = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    const parsed = new Date(`${iso}T00:00:00Z`);
+    if (Number.isNaN(parsed.getTime()) || parsed.getUTCMonth() + 1 !== month || parsed.getUTCDate() !== day) {
+      return null;
+    }
+    return iso;
   }
 
   /**
@@ -356,6 +400,15 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
     if (pairs.length) {
       return normalizeDetailText(Array.from(new Set(pairs)).join(" · "));
     }
+    const modernPairs: string[] = [];
+    for (const selector of ["#fulfillerInfoFeature_feature_div", "#merchantInfoFeature_feature_div"]) {
+      const element = document.querySelector<HTMLElement>(selector);
+      const text = normalizeDetailText(element?.innerText || element?.textContent || "");
+      if (text) modernPairs.push(text);
+    }
+    if (modernPairs.length) {
+      return normalizeDetailText(Array.from(new Set(modernPairs)).join(" · "));
+    }
     // The brand byline is deliberately NOT a fallback: "Visit the Acme Store" is
     // the brand, not the buy-box seller.
     const sellerProfile = textFromSelectors(["#sellerProfileTriggerId"]);
@@ -395,10 +448,45 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
   function normalizeBadge(value: string): string | null {
     const text = value.replace(/\s+/g, " ").trim();
     if (!text || text.length > 80) return null;
-    if (/amazon['\u2019]?s\s+choice/i.test(text)) return "Amazon's Choice";
-    if (/overall\s+pick/i.test(text)) return "Overall Pick";
-    if (/(?:#1\s+)?best\s*seller/i.test(text)) return "Best Seller";
-    if (/new\s+release/i.test(text)) return "New Release";
+    if (
+      /amazon['\u2019]?s\s+choice/i.test(text)
+      || /amazons\s+tipp/i.test(text)
+      || /choix\s+d['\u2019]?amazon/i.test(text)
+      || /opci[óo]n\s+amazon/i.test(text)
+      || /scelta\s+amazon/i.test(text)
+      || /amazon\s*おすすめ/i.test(text)
+    ) {
+      return "Amazon's Choice";
+    }
+    if (
+      /overall\s+pick/i.test(text)
+      || /gesamtempfehlung/i.test(text)
+      || /choix\s+global/i.test(text)
+      || /elecci[óo]n\s+general/i.test(text)
+      || /scelta\s+complessiva/i.test(text)
+    ) {
+      return "Overall Pick";
+    }
+    if (
+      /(?:#1\s+)?best\s*seller/i.test(text)
+      || /(?:nr\.?\s*1\s+)?bestseller(?:\s+nr\.?\s*1)?/i.test(text)
+      || /(?:n°\s*1\s+des\s+ventes|meilleures?\s+ventes?)/i.test(text)
+      || /(?:n\.?º\s*1\s+)?m[áa]s\s+vendid[oa]s?/i.test(text)
+      || /(?:n\.?\s*1\s+)?pi[ùu]\s+vendut[oi]/i.test(text)
+      || /ベストセラー/i.test(text)
+    ) {
+      return "Best Seller";
+    }
+    if (
+      /new\s+release/i.test(text)
+      || /neuerscheinung/i.test(text)
+      || /nouveaut[ée]/i.test(text)
+      || /novedad/i.test(text)
+      || /novit[àa]/i.test(text)
+      || /新着ランキング|新着ニューリリース/i.test(text)
+    ) {
+      return "New Release";
+    }
     return null;
   }
 
@@ -446,21 +534,66 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
     return value || null;
   }
 
-  function findCurrentPriceText(): string {
-    const selectors = [
-      "#corePrice_feature_div .a-offscreen",
-      "#corePriceDisplay_desktop_feature_div .a-offscreen",
-      "#apex_desktop .a-price .a-offscreen",
-      "#newAccordionRow .a-price .a-offscreen",
-      "#priceblock_ourprice",
-      "#priceblock_dealprice",
-      '[data-a-color="price"] .a-offscreen',
-      ".a-price .a-offscreen"
-    ];
-    for (const selector of selectors) {
-      const value = document.querySelector<HTMLElement>(selector)?.innerText?.trim() || document.querySelector<HTMLElement>(selector)?.textContent?.trim();
+  function readPriceNode(node: HTMLElement): string {
+    if (node.closest(".basisPrice, .a-text-price") || isSponsoredOrRecommendationElement(node)) {
+      return "";
+    }
+    if (node.matches(".a-offscreen")) {
+      const value = (node.innerText || node.textContent || "").trim();
+      return value && parsePrice(value) !== null ? value : "";
+    }
+    for (const offscreen of Array.from(node.querySelectorAll<HTMLElement>(".a-offscreen"))) {
+      if (offscreen.closest(".basisPrice, .a-text-price")) continue;
+      const value = (offscreen.innerText || offscreen.textContent || "").trim();
       if (value && parsePrice(value) !== null) {
         return value;
+      }
+    }
+    const whole = node.querySelector<HTMLElement>(".a-price-whole")?.textContent?.trim();
+    if (whole) {
+      const fraction = node.querySelector<HTMLElement>(".a-price-fraction")?.textContent?.trim();
+      const symbol = node.querySelector<HTMLElement>(".a-price-symbol")?.textContent?.trim() ?? "";
+      if (fraction && /^\d{1,2}$/.test(fraction)) {
+        const wholeAmount = whole.replace(/[.,]$/, "");
+        const separator = whole.match(/[.,]$/)?.[0] ?? (wholeAmount.includes(".") ? "," : ".");
+        const reconstructed = `${symbol}${wholeAmount}${separator}${fraction}`;
+        if (parsePrice(reconstructed) !== null) return reconstructed;
+      }
+      const reconstructedWhole = `${symbol}${whole}`;
+      if (parsePrice(reconstructedWhole) !== null) return reconstructedWhole;
+    }
+    if (!node.querySelector(".basisPrice, .a-text-price")) {
+      const value = (node.innerText || node.textContent || "").trim();
+      if (value && parsePrice(value) !== null) {
+        return value;
+      }
+    }
+    return "";
+  }
+
+  function findCurrentPriceText(): string {
+    const selectors = [
+      "#corePriceDisplay_desktop_feature_div .priceToPay",
+      "#corePrice_feature_div .priceToPay",
+      "#apex_desktop .priceToPay",
+      ".priceToPay",
+      "#corePrice_feature_div .a-price:not(.a-text-price):not(.basisPrice)",
+      "#corePriceDisplay_desktop_feature_div .a-price:not(.a-text-price):not(.basisPrice)",
+      "#apex_desktop .a-price:not(.a-text-price):not(.basisPrice)",
+      "#newAccordionRow .a-price:not(.a-text-price):not(.basisPrice)",
+      "#priceblock_ourprice",
+      "#priceblock_dealprice",
+      '[data-a-color="price"]:not(.a-text-price):not(.basisPrice)',
+      "#corePrice_feature_div .a-offscreen",
+      "#corePriceDisplay_desktop_feature_div .a-offscreen",
+      ".a-price:not(.a-text-price):not(.basisPrice)"
+    ];
+    for (const selector of selectors) {
+      for (const element of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
+        const value = readPriceNode(element);
+        if (value) {
+          return value;
+        }
       }
     }
     const displayedPrice = document.querySelector<HTMLInputElement>('input[name="displayedPrice"]')?.value?.trim();
@@ -502,6 +635,9 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
     }
 
     // 3. Try product details tables
+    const brandKeyExact = /^(?:Brand(?:\s+Name)?|Manufacturer|Marke|Markenname|Hersteller|Marque|Nom de la marque|Fabricant|Marca|Nombre de la marca|Fabricante|Marchio|Nome marca|Produttore|ブランド名?|メーカー)$/i;
+    const brandKeyPrefix = /^(?:Brand(?:\s+Name)?|Manufacturer|Marke|Markenname|Hersteller|Marque|Nom de la marque|Fabricant|Marca|Nombre de la marca|Fabricante|Marchio|Nome marca|Produttore|ブランド名?|メーカー)(?=$|\s|[:：\t])/i;
+    const brandInlineRegex = /^(?:Brand(?:\s+Name)?|Manufacturer|Marke|Markenname|Hersteller|Marque|Nom de la marque|Fabricant|Marca|Nombre de la marca|Fabricante|Marchio|Nome marca|Produttore|ブランド名?|メーカー)\s*[:：\t]?\s*([^\n]+)/i;
     const rowSelectors = [
       "#productOverview_feature_div tr",
       "#poExpander tr",
@@ -511,28 +647,30 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
       "#detailBullets_feature_div li"
     ];
     for (const row of Array.from(document.querySelectorAll<HTMLElement>(rowSelectors.join(", ")))) {
+      const stripMarks = (s: string) => s.replace(/[\u200E\u200F\u202A-\u202E]/g, "").trim();
       const labels = Array.from(row.querySelectorAll<HTMLElement>("th, .a-text-bold, .a-size-base.a-text-bold, span"))
-        .map((element) => element.innerText?.trim() || element.textContent?.trim() || "")
+        .map((element) => stripMarks(element.innerText || element.textContent || ""))
         .filter(Boolean);
-      const rowText = row.innerText?.trim() || row.textContent?.trim() || "";
-      if (![...labels, rowText].some((text) => /^(?:Brand|Brand Name|Manufacturer)\b/i.test(text.replace(/\s*:\s*$/, "")))) {
+      const rowText = stripMarks(row.innerText || row.textContent || "");
+      if (![...labels, rowText].some((text) => brandKeyPrefix.test(text.replace(/\s*[:：]\s*$/, "")))) {
         continue;
       }
 
-      const inline = rowText.match(/(?:Brand|Brand Name|Manufacturer)\s*:?\s*([^\n]+)/i)?.[1];
-      const inlineBrand = cleanBrand(inline);
-      if (inlineBrand) {
-        return inlineBrand;
-      }
-
       const cells = Array.from(row.querySelectorAll<HTMLElement>("td, .po-break-word, .a-span9, span"))
-        .map((element) => element.innerText?.trim() || element.textContent?.trim() || "")
+        .map((element) => stripMarks(element.innerText || element.textContent || ""))
         .filter(Boolean);
       for (const cell of cells) {
+        if (brandKeyExact.test(cell.replace(/\s*[:：]\s*$/, ""))) continue;
         const brand = cleanBrand(cell);
-        if (brand && !/^(?:Brand|Brand Name|Manufacturer)$/i.test(brand)) {
+        if (brand && !brandKeyExact.test(brand)) {
           return brand;
         }
+      }
+
+      const inline = rowText.match(brandInlineRegex)?.[1];
+      const inlineBrand = cleanBrand(inline);
+      if (inlineBrand && !brandKeyExact.test(inlineBrand)) {
+        return inlineBrand;
       }
     }
 
@@ -551,15 +689,17 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
     const selectors = [
       '#bylineInfo[href*="/stores/"]',
       '#brandByline_feature_div a[href*="/stores/"]',
-      'a[href*="/stores/"]',
+      '#centerCol a[href*="/stores/"]',
       "#bylineInfo[href]",
       "#brandByline_feature_div a[href]",
-      "#brand[href]"
+      "#centerCol #brand[href]"
     ];
     for (const selector of selectors) {
-      const link = document.querySelector<HTMLAnchorElement>(selector);
-      if (link?.getAttribute("href")?.trim()) {
-        return link;
+      for (const link of Array.from(document.querySelectorAll<HTMLAnchorElement>(selector))) {
+        if (isSponsoredOrRecommendationElement(link)) continue;
+        if (link.getAttribute("href")?.trim()) {
+          return link;
+        }
       }
     }
     return null;
@@ -577,17 +717,19 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
   }
 
   function cleanBrand(value: string | null | undefined): string | null {
-    let text = value?.replace(/\s+/g, " ").trim() ?? "";
+    let text = value?.replace(/[\u200E\u200F\u202A-\u202E]/g, "").replace(/\s+/g, " ").trim() ?? "";
     text = text
-      .replace(/^Visit the\s+/i, "")
-      .replace(/\s+Store$/i, "")
-      .replace(/^Brand(?:\s+Name)?\s*:?\s*/i, "")
-      .replace(/^by\s+/i, "")
+      .replace(/^(?:Visit\s+the|Besuchen\s+Sie\s+den|Visite[rz]\s+la\s+(?:boutique|Store)(?:\s+de)?|Visita\s+la\s+(?:tienda|Store)(?:\s+de)?|Visita\s+(?:lo\s+Store|il\s+negozio)(?:\s+di)?)\s+/i, "")
+      .replace(/(?:\s*-\s*Store|\s+Store|のストアを表示|公式ストア|ストア)$/i, "")
+      .replace(/^(?:Brand(?:\s+Name)?|Manufacturer|Marke|Markenname|Hersteller|Marque|Nom de la marque|Fabricant|Marca|Nombre de la marca|Fabricante|Marchio|Nome marca|Produttore|ブランド名?|メーカー)\s*[:：]?\s*/i, "")
+      .replace(/^(?:by|von|par)\s+/i, "")
       .trim();
     if (!text || text.length > 80) {
       return null;
     }
-    if (/^(?:Customer Reviews|Best Sellers Rank|ASIN|Date First Available)$/i.test(text)) {
+    if (
+      /^(?:Customer Reviews|Best Sellers Rank|ASIN|Date First Available|Kundenrezensionen|Bestseller-Rang|Commentaires client|Opiniones de los clientes|Recensioni clienti|カスタマーレビュー|売れ筋ランキング|Robot Check|Bot Check|Amazon Sign-In|Page Not Found|Sorry!?\s*Something went wrong)$/i.test(text)
+    ) {
       return null;
     }
     return text;
@@ -692,17 +834,38 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
 
   function couponPatterns(): RegExp[] {
     return [
-      // Standard coupon patterns
-      /\bSave\s+(?:an?\s+)?(?:[$€£¥]\s*[\d,.]+|HKD\s*[\d,.]+|CAD\s*[\d,.]+|AUD\s*[\d,.]+|[\d.]+%)\s+with\s+coupon\b/i,
-      /\b(?:Apply|Clip|Redeem|Use)\s+(?:an?\s+)?(?:[$€£¥]\s*[\d,.]+|HKD\s*[\d,.]+|CAD\s*[\d,.]+|AUD\s*[\d,.]+|[\d.]+%)?\s*coupon\b/i,
-      /\b(?:[$€£¥]\s*[\d,.]+|HKD\s*[\d,.]+|CAD\s*[\d,.]+|AUD\s*[\d,.]+|[\d.]+%)\s+(?:off\s+)?(?:with\s+)?coupon\b/i,
+      // Standard coupon patterns (EN + EU/JP)
+      /\bSave\s+(?:an?\s+)?(?:[$\u20AC\u00A3\u00A5\uFFE5]\s*[\d.,]+|[\d.,]+\s*[\u20AC\u00A3\u00A5\uFFE5]|(?:HKD|CAD|AUD|USD)\s*[\d.,]+|[\d.,]+\s*%)\s+with\s+coupon\b/i,
+      /\b(?:Apply|Clip|Redeem|Use)\s+(?:an?\s+)?(?:[$\u20AC\u00A3\u00A5\uFFE5]\s*[\d.,]+|[\d.,]+\s*[\u20AC\u00A3\u00A5\uFFE5]|(?:HKD|CAD|AUD|USD)\s*[\d.,]+|[\d.,]+\s*%)?\s*coupon\b/i,
+      // DE
+      /\b(?:Sparen\s+Sie\s+|Extra\s+)?(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)\s*(?:Rabatt\s*)?(?:mit\s+(?:diesem\s+)?)?(?:Rabatt)?(?:Coupon|Gutschein)(?:\s+(?:anwenden|aktivieren|einl[\u00F6o]sen))?\b/i,
+      /\b(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)\s*(?:Rabattgutschein|Gutschein)\b/i,
+      /\b(?:Rabattgutschein|Coupon)\s+(?:anwenden|aktivieren|einl[\u00F6o]sen)\b/i,
+      /\bmit\s+(?:diesem\s+)?(?:Coupon|Rabattgutschein)\b/i,
+      // FR
+      /(?<![A-Za-z\u00C0-\u00FF])(?:[\u00C9e]conomisez\s+|Suppl[\u00E9e]mentaire\s+)?(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)\s*(?:avec\s+(?:le\s+|ce\s+)?)?coupon(?![A-Za-z\u00C0-\u00FF])/i,
+      /\b(?:Utiliser|Appliquer)\s+(?:le\s+|un\s+)?coupon(?:\s+de\s+(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+))?(?![A-Za-z\u00C0-\u00FF])/i,
+      /\bcoupon\s+de\s+(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)(?![A-Za-z\u00C0-\u00FF])/i,
+      // ES
+      /\b(?:Ahorra\s+|Extra\s+)?(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)\s*(?:de\s+descuento\s+)?(?:con\s+(?:el\s+)?)?cup[\u00F3o]n(?![A-Za-z\u00C0-\u00FF])/i,
+      /\b(?:Aplicar|Usar|Canjear)\s+(?:el\s+|un\s+)?cup[\u00F3o]n(?:\s+de\s+(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+))?(?![A-Za-z\u00C0-\u00FF])/i,
+      /\bcup[\u00F3o]n\s+de\s+(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)(?![A-Za-z\u00C0-\u00FF])/i,
+      // IT
+      /\b(?:Risparmia\s+|Extra\s+)?(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)\s*(?:di\s+sconto\s+)?(?:con\s+(?:il\s+)?)?coupon(?![A-Za-z\u00C0-\u00FF])/i,
+      /\b(?:Applica|Usa|Utilizza)\s+(?:il\s+|un\s+)?coupon(?:\s+(?:di\s+)?(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+))?(?![A-Za-z\u00C0-\u00FF])/i,
+      /\bcoupon\s+(?:di|da)\s+(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)(?![A-Za-z\u00C0-\u00FF])/i,
+      // JP
+      /[\d.,]+\s*(?:%|円)\s*(?:OFF\s*)?クーポン(?:\s*(?:あり|の適用|を利用|を適用))?/i,
+      /クーポン(?:\s*[:：]\s*[\d.,]+\s*(?:%|円)\s*(?:OFF|割引)?|\s*(?:の適用|あり|を利用|を適用|を使う))/i,
+      // Generic EN coupon fallbacks
+      /\b(?:[$\u20AC\u00A3\u00A5\uFFE5]\s*[\d.,]+|[\d.,]+\s*[\u20AC\u00A3\u00A5\uFFE5]|(?:HKD|CAD|AUD|USD)\s*[\d.,]+|[\d.,]+\s*%)\s+(?:off\s+)?(?:with\s+)?coupon\b/i,
       // Extra coupon savings
-      /\bExtra\s+(?:[$€£¥]\s*[\d,.]+|[\d.]+%)\s+off\s+(?:with\s+)?coupon\b/i,
-      /\bSave\s+(?:[$€£¥]\s*[\d,.]+|[\d.]+%)\s+coupon\b/i,
+      /\bExtra\s+(?:[$\u20AC\u00A3\u00A5\uFFE5]\s*[\d.,]+|[\d.,]+\s*[\u20AC\u00A3\u00A5\uFFE5]|[\d.,]+\s*%)\s+off\s+(?:with\s+)?coupon\b/i,
+      /\bSave\s+(?:[$\u20AC\u00A3\u00A5\uFFE5]\s*[\d.,]+|[\d.,]+\s*[\u20AC\u00A3\u00A5\uFFE5]|[\d.,]+\s*%)\s+coupon\b/i,
       /\bclip\s+coupon\b/i,
       // Coupon applied automatically
       /\bcoupon\s+applied\s+(?:automatically\s+)?at\s+checkout\b/i,
-      /\b(?:[$€£¥]\s*[\d,.]+|[\d.]+%)\s+coupon\s+applied\b/i,
+      /\b(?:[$\u20AC\u00A3\u00A5\uFFE5]\s*[\d.,]+|[\d.,]+\s*[\u20AC\u00A3\u00A5\uFFE5]|[\d.,]+\s*%)\s+coupon\s+applied\b/i,
       /\b(?:with|use|redeem)\s+(?:this\s+)?coupon\b/i
     ];
   }
@@ -714,53 +877,69 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
       // Today's deals
       /\btoday'?s\s+deals?\b/i,
       // Deal badges
-      /\b(?:deal|hot\s+deal|special\s+deal|limited\s+offer)\b/i,
+      /\b(?:hot\s+deal|special\s+deal|limited\s+offer)\b/i,
       // Save percentage patterns
-      /\bSave\s+[\d.]+%\s+(?:on\s+)?(?:this\s+)?(?:item|product)?\b/i,
+      /\bSave\s+[\d.,]+\s*%(?:\s+(?:on\s+)?(?:this\s+)?(?:item|product))?(?![A-Za-z\u00C0-\u00FF])/i,
       // Limited time patterns
       /\blimited\s+time\b/i,
       // Generic deal (only if standalone)
-      /^deal$/i
+      /^deal$/i,
+      // DE / FR / ES / IT / JP localized deal badges
+      /\b(?:befristetes\s+angebot|blitzangebot|angebot\s+des\s+tages|top-?angebot|prime[\s-]*angebot|exklusives\s+prime[\s-]*angebot|prime[\s-]*day[\s-]*angebot|black[\s-]*friday[\s-]*angebot|cyber[\s-]*monday[\s-]*angebot)\b/i,
+      /^angebot$/i,
+      /\b(?:offre\s+[àa]\s+dur[ée]e\s+limit[ée]e|offre\s+limit[ée]e|vente\s+flash|offre\s+du\s+jour|offre\s+star|offre\s+prime|offre\s+exclusive\s+prime|offre\s+black\s+friday)(?![A-Za-z\u00C0-\u00FF])/i,
+      /^offre$/i,
+      /\b(?:oferta\s+por\s+tiempo\s+limitado|oferta\s+flash|oferta\s+del\s+d[íi]a|oferta\s+top|oferta\s+prime|oferta\s+exclusiva\s+prime|oferta\s+black\s+friday)(?![A-Za-z\u00C0-\u00FF])/i,
+      /^oferta$/i,
+      /\b(?:offerta\s+a\s+tempo|offerta\s+lampo|offerta\s+del\s+giorno|offerta\s+top|offerta\s+prime|offerta\s+esclusiva\s+prime|offerta\s+black\s+friday)\b/i,
+      /^offerta$/i,
+      /(?:特選|数量限定|期間限定)?タイムセール|プライム会員限定セール|プライムデーセール|ブラックフライデーセール|スマイルセール/
     ];
   }
 
   function cleanPromoText(value: string): string | null {
-    const text = value.replace(/\s+/g, " ").replace(/\bDetails\b.*$/i, "").trim();
+    const text = value.replace(/\s+/g, " ").replace(/(?:\bDetails\b|\bD[ée]tails\b|\bDetalles\b|\bDettagli\b|詳細).*$/i, "").trim();
     return text && text.length <= 90 ? text : null;
   }
 
   function parsePrice(value: string): number | null {
-    let cleaned = value.replace(/[$\u20AC\u00A3\u00A5]/g, "").replace(/[\s\u00A0]/g, "");
-    const lastDot = cleaned.lastIndexOf(".");
-    const lastComma = cleaned.lastIndexOf(",");
+    const cleaned = value
+      .replace(/[$\u20AC\u00A3\u00A5\uFFE5\u5186]/g, "")
+      .replace(/[\s\u00A0\u202F]/g, "");
+    let token = cleaned.match(/\d[\d.,]*/)?.[0] ?? "";
+    if (!token) return null;
+    const lastDot = token.lastIndexOf(".");
+    const lastComma = token.lastIndexOf(",");
     if (lastDot !== -1 && lastComma !== -1) {
       if (lastComma > lastDot) {
-        cleaned = cleaned.replace(/\./g, "").replace(",", ".");
+        token = token.replace(/\./g, "").replace(",", ".");
       } else {
-        cleaned = cleaned.replace(/,/g, "");
+        token = token.replace(/,/g, "");
       }
-    } else if (lastComma !== -1 && lastDot === -1) {
-      if (/,\d{1,2}$/.test(cleaned)) {
-        cleaned = cleaned.replace(",", ".");
+    } else if (lastComma !== -1) {
+      if (/,\d{1,2}$/.test(token)) {
+        token = token.replace(",", ".");
       } else {
-        cleaned = cleaned.replace(/,/g, "");
+        token = token.replace(/,/g, "");
+      }
+    } else if (lastDot !== -1) {
+      if (/^[1-9]\d{0,2}(?:\.\d{3})+$/.test(token)) {
+        token = token.replace(/\./g, "");
       }
     }
-    const match = cleaned.match(/([0-9]+(?:\.[0-9]{1,2})?)/);
+    const match = token.match(/([0-9]+(?:\.[0-9]{1,2})?)/);
     return match ? Number(match[1]) : null;
   }
 
   function inferCurrency(value: string): string | null {
-    const trimmed = value.trim().replace(/\s+/g, "");
+    const trimmed = value.trim();
     if (!trimmed) return null;
-    if (/HKD/i.test(trimmed)) return "HKD";
-    if (/USD/i.test(trimmed)) return "USD";
-    if (/CAD/i.test(trimmed)) return "CAD";
-    if (/AUD/i.test(trimmed)) return "AUD";
-    if (/GBP/i.test(trimmed)) return "GBP";
-    if (/EUR/i.test(trimmed)) return "EUR";
-    if (/JPY/i.test(trimmed)) return "JPY";
-    const prefixed = /(?:^|[^A-Za-z])(CDN|CA|AU|US|C|A|S|HK|MX|R|NZ)\$/i.exec(trimmed);
+    const codeMatch = /(?:^|[^A-Za-z])(HKD|USD|CAD|AUD|GBP|EUR|JPY|SGD|MXN|BRL|NZD)(?![A-Za-z])/i.exec(trimmed);
+    if (codeMatch) {
+      return codeMatch[1].toUpperCase();
+    }
+    const compact = trimmed.replace(/\s+/g, "");
+    const prefixed = /(?:^|[^A-Za-z])(CDN|CA|AU|US|C|A|S|HK|MX|R|NZ)\$/i.exec(compact);
     if (prefixed) {
       const code = prefixed[1].toUpperCase();
       if (code === "CDN" || code === "CA" || code === "C") return "CAD";
@@ -772,10 +951,10 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
       if (code === "R") return "BRL";
       if (code === "NZ") return "NZD";
     }
-    const match = trimmed.match(/[$£€¥]/);
-    if (match?.[0] === '£') return "GBP";
-    if (match?.[0] === '€') return "EUR";
-    if (match?.[0] === '¥') return "JPY";
+    const match = compact.match(/[$\u00A3\u20AC\u00A5\uFFE5\u5186]/);
+    if (match?.[0] === "\u00A3") return "GBP";
+    if (match?.[0] === "\u20AC") return "EUR";
+    if (match?.[0] === "\u00A5" || match?.[0] === "\uFFE5" || match?.[0] === "\u5186") return "JPY";
     return match?.[0] ?? "$";
   }
 
@@ -784,14 +963,15 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
       "#acrCustomerReviewText",
       "#acrCustomerReviewLink span",
       '[data-hook="total-review-count"]',
-      "#averageCustomerReviews [aria-label]",
-      "#acrCustomerReviewLink [aria-label]"
+      "#acrCustomerReviewLink [aria-label]",
+      "#averageCustomerReviews [aria-label]"
     ];
     for (const selector of selectors) {
-      const element = document.querySelector<HTMLElement>(selector);
-      const value = `${element?.getAttribute("aria-label") ?? ""} ${element?.innerText ?? ""} ${element?.textContent ?? ""}`.trim();
-      if (value) {
-        return value;
+      for (const element of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
+        const value = `${element.getAttribute("aria-label") ?? ""} ${element.innerText ?? ""} ${element.textContent ?? ""}`.trim();
+        if (value && parseReviewCount(value) !== null) {
+          return value;
+        }
       }
     }
     return "";
@@ -806,10 +986,11 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
       '[data-hook="average-star-rating-text"]'
     ];
     for (const selector of selectors) {
-      const element = document.querySelector<HTMLElement>(selector);
-      const value = `${element?.getAttribute("title") ?? ""} ${element?.getAttribute("aria-label") ?? ""} ${element?.innerText ?? ""} ${element?.textContent ?? ""}`.trim();
-      if (value) {
-        return value;
+      for (const element of Array.from(document.querySelectorAll<HTMLElement>(selector))) {
+        const value = `${element.getAttribute("title") ?? ""} ${element.getAttribute("aria-label") ?? ""} ${element.innerText ?? ""} ${element.textContent ?? ""}`.trim();
+        if (value && parseRating(value) !== null) {
+          return value;
+        }
       }
     }
     return "";
@@ -850,10 +1031,12 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
     const block = blockMatch[0];
     const reviewCountMatch = block.match(/"reviewCount"\s*:\s*(\d+)/i);
     const valueMatch = block.match(/"value"\s*:\s*([0-9]+(?:\.[0-9]+)?)/i);
-    const displayMatch = block.match(/"displayString"\s*:\s*"([0-9]+(?:\.[0-9]+)?)\s+out of 5 stars"/i);
+    const displayMatch =
+      block.match(/"displayString"\s*:\s*"([0-9]+(?:[.,][0-9]+)?)\s+(?:out of|von|sur|de|su)\s+5/i)
+      ?? block.match(/"displayString"\s*:\s*"5\s*(?:つ星|星)\s*のうち\s*([0-9]+(?:[.,][0-9]+)?)/i);
 
     const reviewCount = reviewCountMatch ? Number(reviewCountMatch[1]) : null;
-    const ratingValue = valueMatch?.[1] ?? displayMatch?.[1] ?? null;
+    const ratingValue = valueMatch?.[1] ?? displayMatch?.[1]?.replace(",", ".") ?? null;
     const rating = ratingValue === null ? null : Number(ratingValue);
 
     if (reviewCount === null && rating === null) {
@@ -945,39 +1128,56 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
     return /\bice\s+cubes?\s+ready\b/.test(text);
   }
 
+  function parseInteger(value: string): number | null {
+    const match = value.match(/(\d{1,3}(?:[.,， \t\u00A0\u202F]\d{3})+(?!\d)|\d+)/);
+    if (!match) return null;
+    return Number(match[1].replace(/[.,， \t\u00A0\u202F]/g, ""));
+  }
+
   function parseReviewCount(value: string): number | null {
-    const match = value.replace(/\s+/g, " ").match(/([\d,]+)\s+(?:global\s+)?(?:ratings?|reviews?)\b/i);
-    if (!match) {
+    const stripped = value
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(/\d+(?:[.,]\d+)?\s*(?:out of|von|sur|de|su)\s*5(?:\s*(?:stars?|sterne[n]?|étoiles?|estrellas?|stelle))?/gi, " ")
+      .replace(/5\s*(?:つ星|星)\s*のうち\s*\d+(?:[.,]\d+)?/g, " ");
+    const text = stripped.replace(/\s+/g, " ").trim();
+    if (!text) {
       return null;
     }
-    const parsed = Number(match[1].replace(/,/g, ""));
-    return Number.isFinite(parsed) ? parsed : null;
+    const latin = text.match(
+      /(\d{1,3}(?:[., \t\u00A0\u202F]\d{3})+|\d+)\s+(?:(?:global(?:e|es|i)?|customer)\s+)?(?:ratings?|reviews?|sternebeurteilungen?|bewertungen?|kundenbewertungen?|rezensionen?|[ée]valuations?|commentaires?(?:\s+client)?|avis|valoraciones?|calificaciones?|opiniones?|voti|valutazioni|recensioni)\b/i
+    );
+    if (latin) {
+      return parseInteger(latin[1]);
+    }
+    const jp = text.match(/(\d[\d,]*)\s*(?:個の評価|件の評価|件のカスタマーレビュー|件のレビュー|評価|レビュー)/);
+    if (jp) {
+      return parseInteger(jp[1]);
+    }
+    return null;
   }
 
   function cleanRankText(text: string): string {
-    const compact = text.replace(/\s+/g, " ").trim();
-    const start = compact.search(/Best Sellers Rank/i);
+    const compact = text.replace(/[\u200E\u200F\u202A-\u202E]/g, "").replace(/\s+/g, " ").trim();
+    const start = compact.search(rankLabel);
     const sliced = start >= 0 ? compact.slice(start) : compact;
-    const endMarkers = [" ASIN ", " Customer Reviews ", " Date First Available ", " Product Dimensions "];
-    const endIndex = endMarkers
-      .map((marker) => sliced.indexOf(marker))
-      .filter((index) => index > 0)
-      .sort((a, b) => a - b)[0];
-    return (endIndex ? sliced.slice(0, endIndex) : sliced).trim();
+    const endMarkerPattern = /\s+(?:ASIN|Customer Reviews|Date First Available|Product Dimensions|Kundenrezensionen|Durchschnittliche Kundenbewertung|Im Angebot von|Datum der ersten Verfügbarkeit|Produktabmessungen|Commentaires client|Moyenne des commentaires|Date de mise en ligne|Date de première disponibilité|Dimensions du produit|Opiniones de los clientes|Valoración media|Producto en Amazon|Fecha de primera disponibilidad|Dimensiones del producto|Recensioni clienti|Media recensioni|Disponibile su Amazon|Data di prima disponibilità|Dimensioni prodotto)\b|\s*(?:カスタマーレビュー|Amazon\.co\.jp\s*での取り扱い開始日|発売日|梱包サイズ)/i;
+    const endMatch = endMarkerPattern.exec(sliced);
+    return (endMatch && endMatch.index > 0 ? sliced.slice(0, endMatch.index) : sliced).trim();
   }
 
   function cleanCategory(value: string): string {
     return value
       .replace(/\s+/g, " ")
-      .replace(/\s+ASIN\b.*$/i, "")
-      .replace(/\s+Customer Reviews\b.*$/i, "")
-      .replace(/\s+Date First Available\b.*$/i, "")
+      .replace(/\s+(?:ASIN|Customer Reviews|Date First Available|Kundenrezensionen|Commentaires client|Opiniones de los clientes|Recensioni clienti)\b.*$/i, "")
+      .replace(/\s*(?:カスタマーレビュー|Amazon\.co\.jp\s*での取り扱い開始日).*$/, "")
+      .replace(/[\s\-:：]+$/, "")
       .trim();
   }
 
-  function snippetAfter(text: string, needle: string, length: number): string {
-    const index = text.toLowerCase().indexOf(needle.toLowerCase());
-    return index >= 0 ? text.slice(index, index + length) : "";
+  function snippetAfter(text: string, needle: RegExp, length: number): string {
+    const match = needle.exec(text);
+    return match ? text.slice(match.index, match.index + length) : "";
   }
 
   function isSponsoredOrRecommendationElement(element: HTMLElement): boolean {
@@ -1007,7 +1207,9 @@ export function extractProductDetailRanks(required?: RequiredDetailMetrics): Pro
       return null;
     }
     try {
-      return new URL(href, window.location.origin).toString();
+      const locOrigin = typeof window !== "undefined" ? window.location?.origin ?? "" : "";
+      const origin = /^https?:\/\//i.test(locOrigin) ? locOrigin : "https://www.amazon.com";
+      return new URL(href, origin).toString();
     } catch {
       return href;
     }

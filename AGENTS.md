@@ -7,7 +7,8 @@
 - **名称**：Amazon 关键词竞品价格与排名监控系统
 - **Monorepo**：npm workspaces — `packages/shared`、`apps/api`、`apps/web`、`apps/agent`、`apps/desktop`
 - **技术栈**：Node 22.12+ / Vue 3 + Vite + Pinia / Express 4 / Playwright / PostgreSQL 16+（服务端）+ node:sqlite（Electron 桌面版，已停止维护）/ Electron 43
-- **测试**：Vitest 4.x — 五个工作区 365 个文件、2742 个用例（`npm run test:unit` 串行执行）；另 5 个 Playwright 浏览器文件、43 个用例由 `npm run test:browser` 覆盖（串行，避免多实例 Chromium 争用导致超时）
+- **测试**：Vitest 4.x — 五个工作区 374 个文件、2914 个用例（`npm run test:unit` 串行执行）；另 5 个 Playwright 浏览器文件、43 个用例由 `npm run test:browser` 覆盖（串行，避免多实例 Chromium 争用导致超时）
+- **测试环境变量**：本机 shell 若已设 `NODE_ENV=development`，vitest 会沿用，`resolveInitialAdminPassword` 走随机密码分支，全部登录用例返回 401。跑测试前先 `NODE_ENV=test`
 - **类型检查**：`npx tsc --noEmit`（api）、`npx vue-tsc --noEmit`（web）
 
 ## 编码标准

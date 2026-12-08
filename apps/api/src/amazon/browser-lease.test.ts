@@ -4,13 +4,26 @@ import { createBrowserPool } from "./browser-lease.js";
 
 function fakeBrowser(connected = true) {
   let online = connected;
+  const listeners = new Map<string, Set<() => void>>();
   return {
     isConnected: () => online,
     setConnected: (value: boolean) => {
       online = value;
     },
+    on: (event: string, listener: () => void) => {
+      const set = listeners.get(event) ?? new Set();
+      set.add(listener);
+      listeners.set(event, set);
+    },
+    off: (event: string, listener: () => void) => {
+      listeners.get(event)?.delete(listener);
+    },
+    emitDisconnected: () => {
+      online = false;
+      for (const listener of listeners.get("disconnected") ?? []) listener();
+    },
     close: vi.fn(async () => undefined)
-  } as unknown as Browser & { setConnected(value: boolean): void };
+  } as unknown as Browser & { setConnected(value: boolean): void; emitDisconnected(): void };
 }
 
 function createPool(overrides: Partial<Parameters<typeof createBrowserPool>[0]> = {}) {
@@ -196,5 +209,60 @@ describe("browser pool", () => {
 
     vi.advanceTimersByTime(60_000);
     expect(pool.stats().idleCloses).toBe(1);
+  });
+
+  it("evicts a crashed warm browser on disconnected without incrementing idleCloses", async () => {
+    const { pool, launched } = createPool();
+
+    const first = await pool.acquire();
+    first.release();
+
+    (first.browser as unknown as { emitDisconnected(): void }).emitDisconnected();
+    await vi.advanceTimersByTimeAsync(60_001);
+
+    expect(pool.stats().idleCloses).toBe(0);
+    const second = await pool.acquire();
+    expect(launched).toHaveLength(2);
+    expect(second.browser).not.toBe(first.browser);
+    second.release();
+  });
+
+  it("rotates warm browsers when maxUses or maxAgeMs is reached", async () => {
+    let now = 1_000_000;
+    const { pool, launched, closed } = createPool({
+      maxUses: () => 2,
+      maxAgeMs: () => 30_000,
+      now: () => now
+    });
+
+    const use1 = await pool.acquire();
+    use1.release();
+    const use2 = await pool.acquire();
+    expect(use2.browser).toBe(launched[0]);
+    use2.release();
+    // Over maxUses (2) -> retired cleanly on release.
+    expect(closed).toEqual([launched[0]]);
+
+    const use3 = await pool.acquire();
+    expect(use3.browser).toBe(launched[1]);
+    use3.release();
+    now += 30_000;
+    const use4 = await pool.acquire();
+    expect(use4.browser).toBe(launched[2]);
+    expect(closed).toEqual([launched[0], launched[1]]);
+    use4.release();
+  });
+
+  it("closes active unpooled browsers on closeShared", async () => {
+    const { pool, launched, closed, setReuse } = createPool();
+    setReuse(false);
+
+    const first = await pool.acquire();
+    const second = await pool.acquire();
+    await pool.closeShared();
+
+    expect(closed).toEqual([launched[0], launched[1]]);
+    first.release();
+    second.release();
   });
 });

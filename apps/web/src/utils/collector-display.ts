@@ -2,10 +2,17 @@ import type {
   CollectDurationTrendPoint,
   CollectJob,
   CollectorTargetCatalog,
-  CollectTaskLog,
   CollectionFreshness,
   WorkerStatus
 } from "@amazon-monitor/shared";
+import type {
+  CollectFailureSummary,
+  CollectorLimits,
+  CollectorQueueSummaryRow,
+  CollectorTaskLog as CollectTaskLog,
+  CollectorThroughputResponse,
+  KeywordSerpCoverageResponse
+} from "../api-types";
 
 export const collectorTaskTypeLabels: Record<CollectJob["taskType"], string> = {
   keyword: "关键词",
@@ -26,10 +33,10 @@ export const collectorJobStatusLabels: Record<CollectJob["status"], string> = {
 export const COLLECTOR_MAX_QUEUE_RETRIES = 3;
 
 const TERMINAL_REVIEW_FAILURE =
-  /product \d+ not found|review_voc target not found|no ASIN|has no ASIN|review collection is impossible|target is not active|target has no ASIN|target is disabled/i;
+  /product \d+ not found|(?:review_voc|competitor_voc|keyword|category) target not found|no ASIN|has no ASIN|review collection is impossible|target is not active|target has no ASIN|target is disabled|MarketplaceRedirectError/i;
 
 const RETRYABLE_REVIEW_FAILURE =
-  /Amazon blocked review collection|cooling down|paused after repeated blocks|retry in|temporary error page|Something went wrong|no-review-cards|Timeout .*review|net::ERR_|ECONNRESET|ETIMEDOUT|socket hang up|Client network socket disconnected|lease|租约/i;
+  /Amazon blocked .*collection|cooling down|paused after repeated blocks|retry in|temporary error page|Something went wrong|no-(?:review|search|bestseller)-cards|Timeout .*|net::ERR_|ECONNRESET|ETIMEDOUT|socket hang up|Client network socket disconnected|HTTP 429|HTTP 503|throttl|ProxyPoolExhaustedError|lease|租约/i;
 
 export interface CollectorJobTarget {
   label: string;
@@ -117,6 +124,22 @@ export function isReviewVocLog(log: Pick<CollectTaskLog, "taskType">): boolean {
   return collectorLogTaskType(log) === "review_voc";
 }
 
+export function isCompetitorVocLog(log: Pick<CollectTaskLog, "taskType">): boolean {
+  return collectorLogTaskType(log) === "competitor_voc";
+}
+
+export function collectorLogTargetLabel(log: Pick<CollectTaskLog, "taskType" | "keyword">): string {
+  const keyword = log.keyword?.trim() ?? "";
+  if (!keyword) return "-";
+  if (isReviewVocLog(log)) {
+    return /^SKU\s+/i.test(keyword) ? keyword : `SKU ${keyword}`;
+  }
+  if (isCompetitorVocLog(log)) {
+    return /^ASIN\s+/i.test(keyword) ? keyword : `ASIN ${keyword}`;
+  }
+  return keyword;
+}
+
 export interface CollectorCatalog {
   keywords: Readonly<CollectorTargetCatalog["keywords"]>;
   categories: Readonly<CollectorTargetCatalog["categories"]>;
@@ -136,6 +159,13 @@ export function collectorTargetLabel(
     return {
       label: sku ? `SKU ${sku}` : `商品 #${job.targetId}`,
       detail: [asin ? `ASIN ${asin}` : "", marketplace, `商品 #${job.targetId}`].filter(Boolean).join(" · ")
+    };
+  }
+  if (job.taskType === "competitor_voc") {
+    const raw = log?.keyword?.trim();
+    return {
+      label: raw ? (/^ASIN\s+/i.test(raw) ? raw : `ASIN ${raw}`) : `竞品 #${job.targetId}`,
+      detail: [log?.marketplace?.trim(), `竞品 #${job.targetId}`].filter(Boolean).join(" · ")
     };
   }
   if (job.taskType === "keyword") {
@@ -166,7 +196,7 @@ export function collectorTargetLabel(
 export function collectorPageCountText(log: Pick<CollectTaskLog, "pageCount" | "taskType"> | null | undefined): string {
   if (!log) return "尚无页数";
   if (log.pageCount > 0) return `${log.pageCount} 页`;
-  if (isReviewVocLog(log)) return "0 页";
+  if (isReviewVocLog(log) || isCompetitorVocLog(log)) return "0 页";
   return "尚无页数";
 }
 
@@ -177,30 +207,44 @@ export function reviewVocFailureText(job: Pick<CollectJob, "status" | "errorMess
   return "-";
 }
 
+export function collectorMaxQueueRetries(limits?: Pick<CollectorLimits, "worker"> | null): number {
+  const raw = limits?.worker?.maxRetries;
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) {
+    return Math.floor(raw);
+  }
+  return COLLECTOR_MAX_QUEUE_RETRIES;
+}
+
 /**
  * Queue retries stop once retryCount reaches the worker max. A pending job that
  * already recorded an error is waiting for that retry; a failed job has exhausted
  * it unless the message itself is a cooldown the operator can run again later.
  */
-export function reviewVocRetryable(job: Pick<CollectJob, "status" | "errorMessage" | "retryCount" | "nextAttemptAt">): boolean | null {
+export function reviewVocRetryable(
+  job: Pick<CollectJob, "status" | "errorMessage" | "retryCount" | "nextAttemptAt">,
+  maxRetries = COLLECTOR_MAX_QUEUE_RETRIES
+): boolean | null {
   if (job.status === "completed" || job.status === "processing") return null;
   const message = job.errorMessage?.trim() ?? "";
   if (job.status === "pending") {
     if (!message && job.retryCount === 0 && !job.nextAttemptAt) return null;
-    return job.retryCount < COLLECTOR_MAX_QUEUE_RETRIES;
+    return job.retryCount < maxRetries;
   }
   if (TERMINAL_REVIEW_FAILURE.test(message) && !RETRYABLE_REVIEW_FAILURE.test(message)) return false;
-  if (job.retryCount < COLLECTOR_MAX_QUEUE_RETRIES) return true;
+  if (job.retryCount < maxRetries) return true;
   return RETRYABLE_REVIEW_FAILURE.test(message);
 }
 
-export function reviewVocRetryText(job: Pick<CollectJob, "status" | "errorMessage" | "retryCount" | "nextAttemptAt">): string {
-  const retryable = reviewVocRetryable(job);
+export function reviewVocRetryText(
+  job: Pick<CollectJob, "status" | "errorMessage" | "retryCount" | "nextAttemptAt">,
+  maxRetries = COLLECTOR_MAX_QUEUE_RETRIES
+): string {
+  const retryable = reviewVocRetryable(job, maxRetries);
   if (retryable === null) {
     return job.status === "processing" ? "执行中" : "-";
   }
   if (job.status === "pending" && (job.errorMessage || job.nextAttemptAt || job.retryCount > 0)) {
-    return retryable ? `将重试（${job.retryCount}/${COLLECTOR_MAX_QUEUE_RETRIES}）` : "不再重试";
+    return retryable ? `将重试（${job.retryCount}/${maxRetries}）` : "不再重试";
   }
   return retryable ? "可重试" : "不可重试";
 }
@@ -209,15 +253,16 @@ export function reviewVocEvidence(
   job: CollectJob,
   catalog: CollectorCatalog,
   log: CollectTaskLog | null,
-  now = Date.now()
+  now = Date.now(),
+  maxRetries = COLLECTOR_MAX_QUEUE_RETRIES
 ): CollectorReviewEvidence {
   return {
     target: collectorTargetLabel(job, catalog, log),
     pages: collectorPageCountText(log),
     duration: formatCollectorDuration(job.startedAt, job.completedAt, now),
     failure: reviewVocFailureText(job, log),
-    retry: reviewVocRetryText(job),
-    retryable: reviewVocRetryable(job)
+    retry: reviewVocRetryText(job, maxRetries),
+    retryable: reviewVocRetryable(job, maxRetries)
   };
 }
 
@@ -231,7 +276,7 @@ export function matchCollectorLog(
   const startedMs = new Date(job.startedAt).getTime();
   if (!Number.isFinite(startedMs)) return null;
   const identity = collectorTargetLabel(job, catalog).label.trim().toLowerCase();
-  const bareIdentity = identity.replace(/^(sku|关键词|类目|数据源)\s+/i, "");
+  const bareIdentity = identity.replace(/^(sku|asin|关键词|类目|数据源|竞品)\s+/i, "");
   const completedMs = job.completedAt ? new Date(job.completedAt).getTime() : now;
   const upper = Number.isFinite(completedMs) ? completedMs + 15_000 : now + 15_000;
   const candidates = logs.filter((log) => {
@@ -359,10 +404,102 @@ export function collectorTypeLabel(taskType: string): string {
     keyword_collect: collectorTaskTypeLabels.keyword,
     category_collect: collectorTaskTypeLabels.category,
     review_voc_collect: collectorTaskTypeLabels.review_voc,
-    competitor_voc_collect: "竞品评论",
+    competitor_voc_collect: collectorTaskTypeLabels.competitor_voc,
     data_source_sync: collectorTaskTypeLabels.data_source_sync
   };
   return labels[taskType] ?? (taskType || "-");
+}
+
+export type CollectorBadgeTone = "danger" | "warning" | "info" | "healthy" | "neutral";
+
+export const collectorErrorCategoryLabels: Record<string, string> = {
+  blocked: "风控封锁",
+  throttled: "限流降速",
+  signin: "登录拦截",
+  signin_wall: "登录拦截",
+  proxy_exhausted: "代理耗尽",
+  redirect: "站点跳转",
+  network: "网络错误",
+  timeout: "页面超时",
+  not_found: "目标缺失",
+  transient: "临时异常",
+  parse: "页面解析",
+  config: "配置异常",
+  cooldown: "熔断冷却",
+  breaker_open: "熔断冷却",
+  unknown: "其他错误"
+};
+
+/** Human label for a classified collection error category. */
+export function collectorErrorCategoryLabel(category: string | null | undefined): string {
+  const raw = category?.trim() ?? "";
+  if (!raw) return "-";
+  return collectorErrorCategoryLabels[raw.toLowerCase()] ?? raw;
+}
+
+/** Semantic tone for rendering an error category badge. */
+export function collectorErrorCategoryTone(category: string | null | undefined): CollectorBadgeTone {
+  const key = category?.trim().toLowerCase() ?? "";
+  if (!key) return "neutral";
+  if (key === "blocked" || key === "proxy_exhausted" || key === "config") return "danger";
+  if (
+    key === "throttled" ||
+    key === "redirect" ||
+    key === "network" ||
+    key === "timeout" ||
+    key === "transient" ||
+    key === "signin" ||
+    key === "signin_wall"
+  ) {
+    return "warning";
+  }
+  if (key === "cooldown" || key === "breaker_open") return "info";
+  return "neutral";
+}
+
+const collectorPacerLabels: Record<string, string> = {
+  search: "搜索限速",
+  category: "类目限速",
+  detail: "详情限速",
+  review: "评论限速"
+};
+
+/** Human label for a request-pacer lane name. */
+export function collectorPacerLabel(key: string): string {
+  const normalized = key.trim().toLowerCase();
+  return collectorPacerLabels[normalized] ?? (key || "-");
+}
+
+/** Tooltip for the duration cell: how much of the job went to SERP/review/detail phases. */
+export function collectorLogPhaseTitle(log: CollectTaskLog): string | undefined {
+  const formatMs = (value: number) => (value < 1_000 ? `${Math.round(value)}ms` : `${(value / 1_000).toFixed(1)} 秒`);
+  const parts: string[] = [];
+  if (typeof log.listMs === "number") parts.push(`列表 ${formatMs(log.listMs)}`);
+  if (typeof log.detailMs === "number") parts.push(`详情 ${formatMs(log.detailMs)}`);
+  if (typeof log.cardCount === "number") parts.push(`${log.cardCount} 张卡片`);
+  if (typeof log.detailCount === "number") parts.push(`${log.detailCount} 个详情页`);
+  if (typeof log.criticalPageCount === "number" && log.criticalPageCount > 0) {
+    parts.push(`差评补采 ${log.criticalPageCount} 页 / ${log.criticalReviewCount ?? 0} 条`);
+  }
+  if (typeof log.helpfulPageCount === "number" && log.helpfulPageCount > 0) {
+    parts.push(`有用评论补采 ${log.helpfulPageCount} 页 / ${log.helpfulReviewCount ?? 0} 条`);
+  }
+  if (typeof log.topStarPageCount === "number" && log.topStarPageCount > 0) {
+    parts.push(`五星补采 ${log.topStarPageCount} 页 / ${log.topStarReviewCount ?? 0} 条`);
+  }
+  if (typeof log.httpStatus === "number" && log.httpStatus > 0) {
+    parts.push(`HTTP ${log.httpStatus}`);
+  }
+  if (log.detailBreakerTripped) {
+    parts.push("触发详情熔断");
+  }
+  if (log.zipVerified === false) {
+    parts.push("配送邮编未校验");
+  }
+  if (log.proxyUsed) {
+    parts.push(`代理 ${log.proxyUsed}`);
+  }
+  return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
 /** Compact 7-day failure trend for the health panel ("0 · 2 · 1 ..."). */
@@ -645,6 +782,8 @@ export function queueSummaryDetail(
       failed: number;
       oldestPendingMinutes: number | null;
       oldestPendingAt?: string | null;
+      retryBackoffCount?: number;
+      nextRetryAt?: string | null;
     }>;
   } | null | undefined
 ): string | undefined {
@@ -655,9 +794,53 @@ export function queueSummaryDetail(
         row.oldestPendingMinutes === null
           ? ""
           : `，最久等待 ${row.oldestPendingMinutes} 分钟${row.oldestPendingAt ? `（自 ${row.oldestPendingAt}）` : ""}`;
-      return `${row.taskType}：pending ${row.pending} / processing ${row.processing} / failed ${row.failed}${wait}`;
+      const backoffCount = row.retryBackoffCount ?? 0;
+      const backoff =
+        backoffCount > 0
+          ? `，重试等待 ${backoffCount}${row.nextRetryAt ? `（下次 ${row.nextRetryAt}）` : ""}`
+          : row.nextRetryAt
+            ? `，下次重试 ${row.nextRetryAt}`
+            : "";
+      return `${row.taskType}：pending ${row.pending} / processing ${row.processing} / failed ${row.failed}${wait}${backoff}`;
     })
     .join("；");
+}
+
+/** Total jobs currently waiting on retry backoff across queue summary rows. */
+export function queueRetryBackoffSummary(
+  summary: { rows: readonly CollectorQueueSummaryRow[] } | null | undefined,
+  fallback?: { retryBackoffCount?: number; nextRetryAt?: string | null } | null
+): { count: number; nextRetryAt: string | null } {
+  const rows = summary?.rows ?? [];
+  const hasRowField = rows.some((row) => typeof row.retryBackoffCount === "number" || row.nextRetryAt != null);
+  if (!hasRowField && fallback) {
+    return {
+      count: fallback.retryBackoffCount ?? 0,
+      nextRetryAt: fallback.nextRetryAt ?? null
+    };
+  }
+  let count = 0;
+  let earliestMs = Number.POSITIVE_INFINITY;
+  let nextRetryAt: string | null = null;
+  for (const row of rows) {
+    count += row.retryBackoffCount ?? 0;
+    if (row.nextRetryAt) {
+      const parsed = Date.parse(row.nextRetryAt);
+      if (Number.isFinite(parsed) && parsed < earliestMs) {
+        earliestMs = parsed;
+        nextRetryAt = row.nextRetryAt;
+      } else if (nextRetryAt === null) {
+        nextRetryAt = row.nextRetryAt;
+      }
+    }
+  }
+  if (count === 0 && (fallback?.retryBackoffCount ?? 0) > 0) {
+    return {
+      count: fallback?.retryBackoffCount ?? 0,
+      nextRetryAt: fallback?.nextRetryAt ?? nextRetryAt
+    };
+  }
+  return { count, nextRetryAt };
 }
 
 /** Per-day throughput breakdown for the throughput card tooltip (latest five days). */
@@ -694,7 +877,12 @@ export const collectorLimitGroupLabels: Record<string, string> = {
   worker: "Worker 队列",
   budgets: "时间预算",
   retention: "保留期清理",
-  thresholds: "洞察阈值"
+  thresholds: "洞察阈值",
+  proxy: "代理池",
+  breaker: "熔断保护",
+  breakers: "熔断保护",
+  fidelity: "站点一致性",
+  antiBlock: "风控与限制"
 };
 
 export const collectorLimitKeyLabels: Record<string, string> = {
@@ -713,6 +901,7 @@ export const collectorLimitKeyLabels: Record<string, string> = {
   bestSellerPromoTopN: "促销详情 TopN",
   retryFailureThreshold: "重试失败阈值",
   retryCooldownHours: "冷却(小时)",
+  detailFailureLimit: "详情失败熔断阈值",
   waitUntil: "等待事件",
   settleMs: "稳定等待(ms)",
   pageSize: "每页条数",
@@ -723,6 +912,17 @@ export const collectorLimitKeyLabels: Record<string, string> = {
   blockHeavyResources: "拦截重资源",
   blockCategoryResources: "拦截类目资源",
   waitForNetworkIdle: "等待网络空闲",
+  maxUses: "单浏览器最大复用",
+  browserMaxUses: "单浏览器最大复用",
+  maxAgeMs: "单浏览器最长存活(ms)",
+  browserMaxAgeMs: "单浏览器最长存活(ms)",
+  marketplaceFidelityMode: "站点校验模式",
+  proxyFailClosed: "代理失败阻断直连",
+  failClosed: "代理失败阻断直连",
+  proxyCooldownMs: "代理冷却(ms)",
+  proxyDynamicTtlMs: "动态代理 TTL(ms)",
+  configuredStaticProxies: "静态代理数",
+  dynamicProxyConfigured: "动态代理开关",
   maxPages: "最大页数",
   criticalPages: "差评补采页数",
   topPassPages: "Top 补采页数",
@@ -736,6 +936,12 @@ export const collectorLimitKeyLabels: Record<string, string> = {
   criticalNegativeThreshold: "差评阈值",
   topPassSampleThreshold: "Top 样本阈值",
   breakerPauseMs: "熔断暂停(ms)",
+  breakerThreshold: "熔断阈值",
+  reviewBreakerThreshold: "Review 熔断阈值",
+  collectBreakerThreshold: "采集熔断阈值",
+  collectBlockCooldownMs: "封锁冷却(ms)",
+  collectBreakerPauseMs: "熔断暂停(ms)",
+  retryJitterRatio: "重试抖动比例",
   pollIntervalMs: "轮询间隔(ms)",
   heartbeatIntervalMs: "心跳间隔(ms)",
   reaperIntervalMs: "回收间隔(ms)",
@@ -826,4 +1032,115 @@ export function keywordSerpCoverageDetail(
     .join(" · ");
   const suffix = rows.length > 3 ? ` 等 ${rows.length} 条` : "";
   return `低渲染：${detail}${suffix}`;
+}
+
+export interface KeywordSerpCoverageSummary {
+  rowCount: number;
+  lowCount: number;
+  avgCoverageRate: number;
+  label: string;
+  lowItems: Array<{ keyword: string; marketplace: string; date: string; coverageRate: number }>;
+}
+
+/** Visible SERP render coverage summary for the keyword coverage card body. */
+export function keywordSerpCoverageSummary(
+  response: Pick<KeywordSerpCoverageResponse, "rows" | "lowCoverage"> | null | undefined
+): KeywordSerpCoverageSummary | null {
+  if (!response || response.rows.length === 0) return null;
+  const totalRate = response.rows.reduce((sum, row) => sum + row.coverageRate, 0);
+  const avgCoverageRate = Math.round(totalRate / response.rows.length);
+  const lowCount = response.lowCoverage.length;
+  return {
+    rowCount: response.rows.length,
+    lowCount,
+    avgCoverageRate,
+    label: `SERP 渲染均值 ${avgCoverageRate}%（${response.rows.length} 词日 · 低渲染 ${lowCount}）`,
+    lowItems: response.lowCoverage.slice(0, 3)
+  };
+}
+
+export interface ErrorCategoryBreakdownItem {
+  category: string;
+  label: string;
+  count: number;
+  tone: CollectorBadgeTone;
+}
+
+/** Sorted failure counts by classified error category. */
+export function collectErrorCategoryBreakdown(
+  summary: CollectFailureSummary | null | undefined
+): ErrorCategoryBreakdownItem[] {
+  const record = summary?.byErrorCategory;
+  if (!record) return [];
+  return Object.entries(record)
+    .filter(([, count]) => typeof count === "number" && Number.isFinite(count) && count > 0)
+    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+    .map(([category, count]) => ({
+      category,
+      label: collectorErrorCategoryLabel(category),
+      count,
+      tone: collectorErrorCategoryTone(category)
+    }));
+}
+
+export interface MarketplaceFailureBreakdownRow {
+  marketplace: string;
+  totalJobs: number;
+  failedJobs: number;
+  blockedJobs: number | null;
+  failureRate: number;
+}
+
+/** Per-marketplace failure/block summary preferring failureSummary.byMarketplace over throughput. */
+export function collectMarketplaceBreakdown(
+  failureSummary: CollectFailureSummary | null | undefined,
+  throughput: Pick<CollectorThroughputResponse, "rows" | "byMarketplace"> | null | undefined
+): MarketplaceFailureBreakdownRow[] {
+  const fromFailure = failureSummary?.byMarketplace;
+  if (fromFailure && fromFailure.length > 0) {
+    return fromFailure
+      .map((entry) => {
+        const totalJobs = entry.totalJobs ?? entry.jobs ?? 0;
+        const failedJobs = entry.failedJobs ?? entry.failures ?? 0;
+        const blockedJobs = typeof entry.blockedJobs === "number" ? entry.blockedJobs : null;
+        return {
+          marketplace: entry.marketplace || "未知站点",
+          totalJobs,
+          failedJobs,
+          blockedJobs,
+          failureRate: totalJobs > 0 ? Math.round((failedJobs / totalJobs) * 100) : 0
+        };
+      })
+      .sort((left, right) => right.failedJobs - left.failedJobs || right.totalJobs - left.totalJobs);
+  }
+  if (!throughput) return [];
+  const provided = throughput.byMarketplace;
+  if (provided && provided.length > 0) {
+    return provided
+      .map((entry) => ({
+        marketplace: entry.marketplace || "未知站点",
+        totalJobs: entry.jobs,
+        failedJobs: entry.failures,
+        blockedJobs: null,
+        failureRate: entry.jobs > 0 ? Math.round((entry.failures / entry.jobs) * 100) : 0
+      }))
+      .sort((left, right) => right.failedJobs - left.failedJobs || right.totalJobs - left.totalJobs);
+  }
+  const byMarketplace = new Map<string, { jobs: number; failures: number }>();
+  for (const row of throughput.rows) {
+    const key = row.marketplace && row.marketplace.length > 0 ? row.marketplace : "未知站点";
+    const entry = byMarketplace.get(key) ?? { jobs: 0, failures: 0 };
+    entry.jobs += row.jobs;
+    entry.failures += row.failures;
+    byMarketplace.set(key, entry);
+  }
+  return [...byMarketplace.entries()]
+    .map(([marketplace, entry]) => ({
+      marketplace,
+      totalJobs: entry.jobs,
+      failedJobs: entry.failures,
+      blockedJobs: null,
+      failureRate: entry.jobs > 0 ? Math.round((entry.failures / entry.jobs) * 100) : 0
+    }))
+    .sort((left, right) => right.failedJobs - left.failedJobs || right.totalJobs - left.totalJobs);
 }

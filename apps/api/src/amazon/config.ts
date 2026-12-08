@@ -17,12 +17,88 @@ export function normalizeMarketplaceHost(marketplace: string): string {
 }
 
 export function normalizeLocale(language: string | null): string {
-  return (language || "en_US").replace("_", "-");
+  const trimmed = language?.trim();
+  return (trimmed || "en_US").replace(/_/g, "-");
 }
 
 export function acceptLanguage(language: string | null): string {
   const locale = normalizeLocale(language);
-  return `${locale},en;q=0.9`;
+  const [rawBase] = locale.split("-");
+  const base = rawBase?.toLowerCase();
+  const parts = [locale];
+  if (base && base !== locale.toLowerCase()) {
+    parts.push(`${base};q=0.9`);
+    if (base !== "en") {
+      parts.push("en;q=0.8");
+    }
+  } else if (base && base !== "en") {
+    parts.push("en;q=0.9");
+  }
+  return parts.join(",");
+}
+
+const LOCALE_BY_MARKETPLACE_CODE: Record<string, string> = {
+  US: "en-US",
+  CA: "en-CA",
+  UK: "en-GB",
+  GB: "en-GB",
+  DE: "de-DE",
+  FR: "fr-FR",
+  IT: "it-IT",
+  ES: "es-ES",
+  JP: "ja-JP",
+  AU: "en-AU",
+  MX: "es-MX",
+  BR: "pt-BR",
+  NL: "nl-NL",
+  SE: "sv-SE",
+  PL: "pl-PL",
+  SG: "en-SG",
+  IN: "en-IN",
+  AE: "en-AE",
+  SA: "ar-SA",
+  TR: "tr-TR",
+  BE: "fr-BE",
+  EG: "ar-EG"
+};
+
+/** Longest suffixes first so `.com.au`/`.com.mx` do not match `.com`. */
+const LOCALE_BY_HOST_SUFFIX: ReadonlyArray<readonly [string, string]> = [
+  ["amazon.com.au", "en-AU"],
+  ["amazon.com.mx", "es-MX"],
+  ["amazon.com.br", "pt-BR"],
+  ["amazon.com.tr", "tr-TR"],
+  ["amazon.co.uk", "en-GB"],
+  ["amazon.co.jp", "ja-JP"],
+  ["amazon.ca", "en-CA"],
+  ["amazon.de", "de-DE"],
+  ["amazon.fr", "fr-FR"],
+  ["amazon.it", "it-IT"],
+  ["amazon.es", "es-ES"],
+  ["amazon.nl", "nl-NL"],
+  ["amazon.se", "sv-SE"],
+  ["amazon.pl", "pl-PL"],
+  ["amazon.sg", "en-SG"],
+  ["amazon.in", "en-IN"],
+  ["amazon.ae", "en-AE"],
+  ["amazon.sa", "ar-SA"],
+  ["amazon.be", "fr-BE"],
+  ["amazon.eg", "ar-EG"],
+  ["amazon.com", "en-US"]
+];
+
+/** Maps a marketplace code or Amazon host/URL to its primary BCP-47 locale. */
+export function marketplaceLocale(marketplace: string): string {
+  const trimmed = marketplace.trim();
+  if (!trimmed) return "en-US";
+  if (trimmed.length <= 2) {
+    return LOCALE_BY_MARKETPLACE_CODE[trimmed.toUpperCase()] ?? "en-US";
+  }
+  const lower = trimmed.toLowerCase();
+  for (const [suffix, locale] of LOCALE_BY_HOST_SUFFIX) {
+    if (lower.includes(suffix)) return locale;
+  }
+  return "en-US";
 }
 
 export function timeoutMs(): number {
@@ -114,6 +190,31 @@ export function browserReuseEnabled(): boolean {
 /** How long an idle warm browser stays alive before it is closed. */
 export function browserIdleCloseMs(): number {
   return intEnv("AMAZON_BROWSER_IDLE_MS", 60_000, 5_000, 600_000);
+}
+
+/** Max acquisitions served by one warm browser before rotation (0 disables). */
+export function browserMaxUses(): number {
+  return intEnv("AMAZON_BROWSER_MAX_USES", 50, 0, 10_000);
+}
+
+/** Max age in ms for a warm browser before rotation (0 disables). */
+export function browserMaxAgeMs(): number {
+  return intEnv("AMAZON_BROWSER_MAX_AGE_MS", 30 * 60_000, 0, 24 * 60 * 60_000);
+}
+
+/** Cooldown applied to a failing static proxy before half-open recovery (0 disables recovery). */
+export function proxyCooldownMs(): number {
+  return intEnv("AMAZON_COLLECT_PROXY_COOLDOWN_MS", 120_000, 0, 24 * 60 * 60_000);
+}
+
+/** Max lifetime of a cached dynamic proxy fetched from `AMAZON_COLLECT_PROXY_API` (0 disables TTL). */
+export function proxyDynamicTtlMs(): number {
+  return intEnv("AMAZON_COLLECT_PROXY_TTL_MS", 300_000, 0, 24 * 60 * 60_000);
+}
+
+/** When true and proxies are configured, exhaustion throws `ProxyPoolExhaustedError` instead of falling back to direct egress. */
+export function proxyFailClosed(): boolean {
+  return process.env.AMAZON_COLLECT_PROXY_FAIL_CLOSED?.trim().toLowerCase() === "true";
 }
 
 export function detailWaitUntil(): "domcontentloaded" | "commit" | "load" {
@@ -274,11 +375,19 @@ export function defaultZipCode(zipCode?: string | null, marketplace?: string | n
  */
 export function expectedDeliveryLocation(postalCode: string, marketplace?: string | null): RegExp {
   const host = postalHost(marketplace);
-  const city = POSTAL_CITY_BY_HOST[host];
-  const postalPattern = escapeRegExp(postalCode).replace(/\s+/g, "\\s*");
+  const builtInPostal = POSTAL_CODE_BY_HOST[host];
+  const city =
+    builtInPostal && normalizePostalToken(postalCode) === normalizePostalToken(builtInPostal)
+      ? POSTAL_CITY_BY_HOST[host]
+      : undefined;
+  const postalPattern = `(?<![A-Za-z0-9])${escapeRegExp(postalCode.trim()).replace(/\s+/g, "\\s*")}(?![A-Za-z0-9])`;
   const alternatives = [postalPattern];
-  if (city) alternatives.push(escapeRegExp(city));
+  if (city) alternatives.push(`(?<![A-Za-z0-9])${escapeRegExp(city)}(?![A-Za-z0-9])`);
   return new RegExp(`(?:${alternatives.join("|")})`, "i");
+}
+
+function normalizePostalToken(value: string): string {
+  return value.trim().replace(/\s+/g, "").toUpperCase();
 }
 
 function escapeRegExp(value: string): string {
@@ -454,4 +563,72 @@ export function reviewBreakerPauseMs(): number {
 /** Concurrency for the collect-all-due-products CLI sweep. */
 export function reviewCollectionConcurrency(): number {
   return intEnv("AMAZON_REVIEW_COLLECTION_CONCURRENCY", 1, 1, 5);
+}
+
+// ── Search / Category / Detail pacing & pipeline breaker knobs ────────────────
+
+/** Fractional jitter (± this ratio) applied to search/category retry delays. */
+export function retryJitterRatio(): number {
+  const raw = Number(process.env.AMAZON_COLLECT_RETRY_JITTER_RATIO);
+  return Number.isFinite(raw) ? Math.min(1, Math.max(0, raw)) : 0.2;
+}
+
+/** Process-wide minimum spacing between search SERP page navigations. */
+export function searchMinRequestIntervalMs(): number {
+  return intEnv("AMAZON_SEARCH_MIN_REQUEST_INTERVAL_MS", 3000, 0, 600_000);
+}
+
+/** Random jitter added on top of search minimum spacing. */
+export function searchJitterMs(): number {
+  return intEnv("AMAZON_SEARCH_JITTER_MS", 1500, 0, 60_000);
+}
+
+/** Base adaptive penalty pushed onto search pacer slots after a block/throttle. */
+export function searchBlockPenaltyMs(): number {
+  return intEnv("AMAZON_SEARCH_BLOCK_PENALTY_MS", 30_000, 0, 600_000);
+}
+
+/** Process-wide minimum spacing between Best Sellers category page navigations. */
+export function categoryMinRequestIntervalMs(): number {
+  return intEnv("AMAZON_CATEGORY_MIN_REQUEST_INTERVAL_MS", 4000, 0, 600_000);
+}
+
+/** Random jitter added on top of category minimum spacing. */
+export function categoryJitterMs(): number {
+  return intEnv("AMAZON_CATEGORY_JITTER_MS", 2000, 0, 60_000);
+}
+
+/** Base adaptive penalty pushed onto category pacer slots after a block/throttle. */
+export function categoryBlockPenaltyMs(): number {
+  return intEnv("AMAZON_CATEGORY_BLOCK_PENALTY_MS", 30_000, 0, 600_000);
+}
+
+/** Process-wide minimum spacing between product detail page navigations. */
+export function detailMinRequestIntervalMs(): number {
+  return intEnv("AMAZON_DETAIL_MIN_REQUEST_INTERVAL_MS", 500, 0, 600_000);
+}
+
+/** Random jitter added on top of detail minimum spacing. */
+export function detailJitterMs(): number {
+  return intEnv("AMAZON_DETAIL_JITTER_MS", 500, 0, 60_000);
+}
+
+/** Base adaptive penalty pushed onto detail pacer slots after a block/throttle. */
+export function detailBlockPenaltyMs(): number {
+  return intEnv("AMAZON_DETAIL_BLOCK_PENALTY_MS", 20_000, 0, 600_000);
+}
+
+/** Cooldown suggested for blocked keyword/category retries. */
+export function collectBlockCooldownMs(): number {
+  return intEnv("AMAZON_COLLECT_BLOCKED_COOLDOWN_MS", 10 * 60_000, 0, 24 * 60 * 60_000);
+}
+
+/** Consecutive blocked jobs per (taskType, marketplace) before the circuit breaker trips. */
+export function collectBreakerThreshold(): number {
+  return intEnv("AMAZON_COLLECT_BREAKER_THRESHOLD", 3, 1, 100);
+}
+
+/** How long an open collection circuit breaker pauses that (taskType, marketplace). */
+export function collectBreakerPauseMs(): number {
+  return intEnv("AMAZON_COLLECT_BREAKER_PAUSE_MS", 15 * 60_000, 0, 24 * 60 * 60_000);
 }

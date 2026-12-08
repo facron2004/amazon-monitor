@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KeywordMonitor } from "@amazon-monitor/shared";
 import { buildBestSellerPageUrl, buildReviewPageUrl, buildSearchUrl } from "./urls.js";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 function keyword(overrides: Partial<KeywordMonitor> = {}): KeywordMonitor {
   return {
@@ -31,6 +35,16 @@ describe("buildSearchUrl", () => {
 
   it("rejects a marketplace outside the whitelist", () => {
     expect(() => buildSearchUrl(keyword({ marketplace: "amazon.com.evil.tld" }), 1)).toThrow();
+  });
+
+  it("formats language query parameter with underscores when enabled", () => {
+    vi.stubEnv("AMAZON_COLLECT_INCLUDE_LANGUAGE_PARAM", "true");
+    expect(buildSearchUrl(keyword({ language: "en-US" }), 1)).toBe(
+      "https://www.amazon.com/s?k=ice+maker&page=1&language=en_US"
+    );
+    expect(buildSearchUrl(keyword({ marketplace: "amazon.de", language: "de-DE" }), 1)).toBe(
+      "https://www.amazon.de/s?k=ice+maker&page=1&language=de_DE"
+    );
   });
 });
 

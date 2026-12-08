@@ -4,13 +4,17 @@ import { storeToRefs } from "pinia";
 import { ElButton, ElInput, ElMessage, ElOption, ElPagination, ElSelect } from "element-plus";
 import { Ban, FilterX, RotateCcw, Search } from "@lucide/vue";
 import type { CollectJob } from "@amazon-monitor/shared";
+import type { CollectorTaskLog } from "../../api-types";
 import { useCollectorsStore } from "../../stores/collectors";
 import { useWriteAccess } from "../../composables/useWriteAccess";
 import { confirmAction } from "../../utils/confirm-action";
 import { formatLocalDateTime } from "../../utils/formatters";
 import { cleanCollectorError } from "../../utils/collector-error-display";
 import {
+  collectorErrorCategoryLabel,
+  collectorErrorCategoryTone,
   collectorJobStatusLabels,
+  collectorMaxQueueRetries,
   collectorTaskTypeLabels,
   formatCollectorDuration,
   matchCollectorLog,
@@ -26,6 +30,7 @@ const {
   jobsLimit,
   jobsOffset,
   jobActionBusyId,
+  limits,
   logs,
   keywords,
   categories,
@@ -92,10 +97,27 @@ async function runJobAction(job: CollectJob, action: "cancel" | "retry"): Promis
   }
 }
 
+interface JobRowEvidence {
+  evidence: ReturnType<typeof reviewVocEvidence>;
+  hasLog: boolean;
+  errorCategory: string | null;
+}
+
+const maxRetries = computed(() => collectorMaxQueueRetries(limits.value));
+
 const jobEvidence = computed(() => {
-  const rows = new Map<number, ReturnType<typeof reviewVocEvidence>>();
+  const rows = new Map<number, JobRowEvidence>();
+  const retryLimit = maxRetries.value;
   for (const job of pagedJobs.value) {
-    rows.set(job.id, reviewVocEvidence(job, catalog.value, matchCollectorLog(job, logs.value, catalog.value)));
+    const matched: CollectorTaskLog | null = matchCollectorLog(job, logs.value, catalog.value);
+    const jobErrorCategory =
+      "errorCategory" in job && typeof job.errorCategory === "string" ? job.errorCategory.trim() : "";
+    const errorCategory = jobErrorCategory || matched?.errorCategory?.trim() || null;
+    rows.set(job.id, {
+      evidence: reviewVocEvidence(job, catalog.value, matched, Date.now(), retryLimit),
+      hasLog: matched !== null,
+      errorCategory
+    });
   }
   return rows;
 });
@@ -162,10 +184,10 @@ const emptyMessage = computed(() => {
             <td class="collector-sticky-cell"><strong>#{{ job.id }}</strong></td>
             <td>{{ collectorTaskTypeLabels[job.taskType] }}</td>
             <td class="collector-target-cell">
-              <strong>{{ jobEvidence.get(job.id)?.target.label }}</strong>
-              <span>{{ jobEvidence.get(job.id)?.target.detail }}</span>
+              <strong>{{ jobEvidence.get(job.id)?.evidence.target.label }}</strong>
+              <span>{{ jobEvidence.get(job.id)?.evidence.target.detail }}</span>
             </td>
-            <td>{{ job.taskType === "review_voc" ? jobEvidence.get(job.id)?.pages : "-" }}</td>
+            <td>{{ (job.taskType === "review_voc" || job.taskType === "competitor_voc" || jobEvidence.get(job.id)?.hasLog) ? jobEvidence.get(job.id)?.evidence.pages : "-" }}</td>
             <td>{{ job.date }}</td>
             <td>{{ formatLocalDateTime(job.createdAt) }}</td>
             <td>{{ formatCollectorDuration(job.startedAt, job.completedAt) }}</td>
@@ -173,16 +195,20 @@ const emptyMessage = computed(() => {
             <td>{{ job.nextAttemptAt ? formatLocalDateTime(job.nextAttemptAt) : "-" }}</td>
             <td><span :class="['collector-status', `is-${job.status}`]">{{ collectorJobStatusLabels[job.status] }}</span></td>
             <td class="collector-error-cell">
-              <span :title="job.taskType === 'review_voc' ? cleanCollectorError(jobEvidence.get(job.id)?.failure) || undefined : (cleanCollectorError(job.errorMessage) || undefined)">
-                {{ job.taskType === "review_voc" ? (jobEvidence.get(job.id)?.failure ?? "-") : (cleanCollectorError(job.errorMessage) || "-") }}
-              </span>
+              <div class="collector-error-cell-inner">
+                <span
+                  v-if="jobEvidence.get(job.id)?.errorCategory"
+                  :class="['ap-pill', 'collector-category-pill', `collector-pill--${collectorErrorCategoryTone(jobEvidence.get(job.id)?.errorCategory)}`]"
+                >{{ collectorErrorCategoryLabel(jobEvidence.get(job.id)?.errorCategory) }}</span>
+                <span class="collector-error-text" :title="cleanCollectorError(jobEvidence.get(job.id)?.evidence.failure) || undefined">
+                  {{ cleanCollectorError(jobEvidence.get(job.id)?.evidence.failure) || "-" }}
+                </span>
+              </div>
             </td>
             <td>
               <span
-                v-if="job.taskType === 'review_voc'"
-                :class="['collector-retry', jobEvidence.get(job.id)?.retryable === true ? 'is-yes' : jobEvidence.get(job.id)?.retryable === false ? 'is-no' : 'is-unknown']"
-              >{{ jobEvidence.get(job.id)?.retry }}</span>
-              <span v-else>-</span>
+                :class="['collector-retry', jobEvidence.get(job.id)?.evidence.retryable === true ? 'is-yes' : jobEvidence.get(job.id)?.evidence.retryable === false ? 'is-no' : 'is-unknown']"
+              >{{ jobEvidence.get(job.id)?.evidence.retry ?? "-" }}</span>
             </td>
             <td class="collector-job-actions">
               <ElButton v-if="job.status === 'pending' || job.status === 'processing'" text size="small" type="warning" :loading="actionBusy && jobActionBusyId === job.id" :disabled="!canWrite || (actionBusy && jobActionBusyId !== job.id)" :aria-label="`取消任务 ${job.id}`" @click="runJobAction(job, 'cancel')"><Ban :size="14" />取消</ElButton>
@@ -215,4 +241,39 @@ const emptyMessage = computed(() => {
 <style scoped>
 .collector-job-actions { white-space: nowrap; }
 .collector-job-action-error { color: var(--apple-red-text); font-size: 12px; margin: 8px 0; }
+.collector-error-cell-inner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.collector-error-cell .collector-category-pill {
+  display: inline-flex;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.collector-error-cell .collector-error-text {
+  min-width: 0;
+  flex: 1;
+}
+.collector-pill--danger {
+  color: var(--apple-red-text);
+  background: var(--apple-red-tint);
+  border-color: var(--apple-red-border);
+}
+.collector-pill--warning {
+  color: var(--apple-orange-text);
+  background: var(--apple-orange-tint);
+  border-color: var(--apple-orange-border);
+}
+.collector-pill--info {
+  color: var(--color-info-text);
+  background: var(--apple-blue-tint);
+  border-color: var(--apple-blue-border);
+}
+.collector-pill--neutral {
+  color: var(--apple-label-secondary);
+  background: var(--apple-fill-tertiary);
+  border-color: var(--apple-separator);
+}
 </style>

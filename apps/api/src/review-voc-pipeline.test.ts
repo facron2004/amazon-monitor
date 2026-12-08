@@ -1,13 +1,16 @@
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CollectedReview } from "@amazon-monitor/shared";
+import { AmazonThrottleError } from "./amazon/page-guards.js";
 import {
+  getReviewCollectionBreakerState,
   resetReviewCollectionCircuitBreaker,
   runReviewVocCollectionForAll,
   runReviewVocCollectionForProduct
 } from "./review-voc-pipeline.js";
 import type { AmazonReviewCollector, CollectedReviewPage, ReviewCollectTarget } from "./amazon/review-collector.js";
 import { createStore, initSchema } from "./store.js";
+import { extractTaskLogTelemetry } from "./store/operational-store.js";
 
 class StubReviewCollector implements AmazonReviewCollector {
   public calls: ReviewCollectTarget[] = [];
@@ -375,5 +378,72 @@ describe("review VOC collection pipeline", () => {
 
     expect(logs).toHaveLength(1);
     expect(collector.calls.map((target) => target.asin)).toEqual(["B0ACTIVE001"]);
+  });
+
+  it("keeps forceRefresh from bypassing open circuit breakers and per-product cooldowns", async () => {
+    const product = seedProduct("B0FORCEDLOCK");
+    collector.errorByAsin[product.asin] = new Error(
+      `Amazon blocked review collection for ASIN ${product.asin} page 1`
+    );
+    const first = await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", { collector });
+    expect(first.status).toBe("failed");
+    expect(collector.calls).toHaveLength(1);
+
+    // Even with forceRefresh: true, the per-product cooldown blocks another page visit.
+    collector.errorByAsin = {};
+    collector.pagesByAsin[product.asin] = [{ pageNo: 1, url: "u", zeroReviewPage: false, reviews: [review({})] }];
+    const forcedDuringCooldown = await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", {
+      collector,
+      forceRefresh: true
+    });
+    expect(forcedDuringCooldown).toMatchObject({
+      status: "failed",
+      retryable: true,
+      deferredByCooldown: true
+    });
+    expect(forcedDuringCooldown.retryAfterMs).toBeGreaterThan(0);
+    expect(collector.calls).toHaveLength(1);
+
+    // Explicit ignoreCooldown: true overrides when operator/CLI demands it.
+    const forcedOverride = await runReviewVocCollectionForProduct(store, product.id, "2026-05-16", {
+      collector,
+      forceRefresh: true,
+      ignoreCooldown: true
+    });
+    expect(forcedOverride.status).toBe("success");
+    expect(collector.calls).toHaveLength(2);
+  });
+
+  it("trips the breaker against forceRefresh retries and persists throttle telemetry", async () => {
+    process.env.AMAZON_REVIEW_BREAKER_THRESHOLD = "2";
+    const first = seedProduct("B0THROTTLE1");
+    const second = seedProduct("B0THROTTLE2");
+    const third = seedProduct("B0THROTTLE3");
+    collector.errorByAsin[first.asin] = new AmazonThrottleError("HTTP 429 Too Many Requests", 429, 45_000);
+    collector.errorByAsin[second.asin] = new AmazonThrottleError("HTTP 503 Service Unavailable", 503, 60_000);
+    collector.pagesByAsin[third.asin] = [{ pageNo: 1, url: "u", zeroReviewPage: false, reviews: [review({})] }];
+
+    const r1 = await runReviewVocCollectionForProduct(store, first.id, "2026-05-16", { collector });
+    const r2 = await runReviewVocCollectionForProduct(store, second.id, "2026-05-16", { collector });
+    expect(r1.retryAfterMs).toBeGreaterThanOrEqual(45_000);
+    expect(r2.retryAfterMs).toBeGreaterThanOrEqual(60_000);
+    expect(getReviewCollectionBreakerState()).toMatchObject({
+      taskType: "review_voc_collect",
+      consecutiveBlocks: 2
+    });
+
+    const telemetry = extractTaskLogTelemetry(store.listTaskLogs(10).find((entry) => entry.id === r1.id)!);
+    expect(telemetry).toMatchObject({ errorCategory: "throttled", httpStatus: 429 });
+
+    const r3 = await runReviewVocCollectionForProduct(store, third.id, "2026-05-16", {
+      collector,
+      forceRefresh: true
+    });
+    expect(r3).toMatchObject({
+      status: "failed",
+      retryable: true,
+      deferredByCooldown: true
+    });
+    expect(collector.calls).toHaveLength(2);
   });
 });

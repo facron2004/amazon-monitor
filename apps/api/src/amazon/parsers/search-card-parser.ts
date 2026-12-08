@@ -79,35 +79,50 @@ export interface SearchResultMeta {
  * page. (The total is also the only public "market size" figure Amazon prints.)
  */
 export function extractSearchResultMeta(): SearchResultMeta | null {
-  const selectors = [
+  const infoBarSelectors = [
     '[data-component-type="s-result-info-bar"] h2',
-    '[data-component-type="s-result-info-bar"] span',
+    '[data-component-type="s-result-info-bar"] span'
+  ];
+  const fallbackSelectors = [
     '[data-component-type="s-search-results"] h2',
     "h2.a-size-base.a-color-base",
     ".s-breadcrumb h2",
     "span.a-color-state"
   ];
-  const rangePattern = /(\d[\d.,]*)\s*[-\u2013]\s*(\d[\d.,]*)/;
-  for (const element of Array.from(document.querySelectorAll<HTMLElement>(selectors.join(", ")))) {
-    const text = (element.innerText ?? element.textContent ?? "").replace(/\s+/g, " ").trim();
-    const match = rangePattern.exec(text);
-    if (!match || text.length > 200) continue;
-    const start = Number(match[1].replace(/[.,]/g, ""));
-    const end = Number(match[2].replace(/[.,]/g, ""));
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start > 500) continue;
-    // Total: the largest number after the range, e.g. "1-16 of over 10,000 results".
-    const totalCandidates = (text.slice(match.index + match[0].length).match(/\d[\d.,]*/g) ?? [])
-      .map((value) => Number(value.replace(/[.,]/g, "")))
-      .filter((value) => Number.isFinite(value) && value >= end);
-    return {
-      start,
-      end,
-      total: totalCandidates.length ? Math.max(...totalCandidates) : null,
-      perPage: end - start + 1,
-      text
-    };
-  }
-  return null;
+  const rangePattern = /(\d[\d., \u00A0\u202F]*)\s*[-\u2013]\s*(\d[\d., \u00A0\u202F]*)/;
+  const resultHintPattern = /(?:results?|ergebniss?e?n?|r[ée]sultats?|resultados?|risultati|結果|件|\bof\b|\bvon\b|\bsur\b)/i;
+  const toInt = (raw: string): number => Number(raw.replace(/[., \u00A0\u202F]/g, ""));
+  const readCandidates = (selectors: string[], requireHint: boolean): SearchResultMeta | null => {
+    for (const element of Array.from(document.querySelectorAll<HTMLElement>(selectors.join(", ")))) {
+      if (element.closest('[data-component-type="s-search-result"], .s-result-item')) continue;
+      const text = (element.innerText ?? element.textContent ?? "").replace(/\s+/g, " ").trim();
+      if (!text || text.length > 200) continue;
+      if (requireHint && !resultHintPattern.test(text)) continue;
+      const match = rangePattern.exec(text);
+      if (!match) continue;
+      const start = toInt(match[1]);
+      const end = toInt(match[2]);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || end < start || end - start > 500) continue;
+      const afterRange = text.slice(match.index + match[0].length);
+      const beforeRange = text.slice(0, match.index);
+      const numberRegex = /\d{1,3}(?:[., \u00A0\u202F]\d{3})+|\d+/g;
+      const afterCandidates = (afterRange.match(numberRegex) ?? [])
+        .map(toInt)
+        .filter((value) => Number.isFinite(value) && value >= end);
+      const totalCandidates = afterCandidates.length
+        ? afterCandidates
+        : (beforeRange.match(numberRegex) ?? []).map(toInt).filter((value) => Number.isFinite(value) && value >= end);
+      return {
+        start,
+        end,
+        total: totalCandidates.length ? Math.max(...totalCandidates) : null,
+        perPage: end - start + 1,
+        text
+      };
+    }
+    return null;
+  };
+  return readCandidates(infoBarSelectors, false) ?? readCandidates(fallbackSelectors, true);
 }
 
 interface SearchCardProbe {
@@ -118,11 +133,35 @@ interface SearchCardProbe {
 export function extractSearchCards(probe: SearchCardProbe): number | SerpProductInput[];
 export function extractSearchCards(): SerpProductInput[];
 export function extractSearchCards(probe?: SearchCardProbe): number | SerpProductInput[] {
-  const cards = document.querySelectorAll<HTMLElement>('[data-component-type="s-search-result"][data-asin]');
+  const rootSelector = [
+    '[data-component-type="s-search-result"][data-asin]',
+    '[data-testid="product-card"]',
+    ".s-result-item[data-asin]",
+    '[data-asin]:not([data-asin=""])'
+  ].join(", ");
+  const cardAncestorSelector = [
+    '[data-component-type="s-search-result"]',
+    '[data-testid="product-card"]',
+    ".s-result-item",
+    '[data-asin]:not([data-asin=""])'
+  ].join(", ");
+  const readCardAsin = (card: HTMLElement): string => {
+    if (card.hasAttribute("data-asin")) {
+      return card.getAttribute("data-asin")?.trim() ?? "";
+    }
+    const nestedAsin = card.querySelector<HTMLElement>('[data-asin]:not([data-asin=""])')?.getAttribute("data-asin")?.trim();
+    if (nestedAsin) return nestedAsin;
+    const link = card.querySelector<HTMLAnchorElement>('a[href*="/dp/"], a[href*="/gp/product/"]')?.getAttribute("href") ?? "";
+    const match = link.match(/(?:dp|gp\/product)\/([A-Z0-9]{10})/i);
+    return match?.[1]?.toUpperCase() ?? "";
+  };
+  const cards = Array.from(document.querySelectorAll<HTMLElement>(rootSelector)).filter(
+    (card) => !card.closest("#navbar, #navFooter, #rhf") && !card.parentElement?.closest(cardAncestorSelector)
+  );
   if (probe) {
     let count = 0;
     for (const card of cards) {
-      if (card.getAttribute("data-asin")?.trim()) count += 1;
+      if (readCardAsin(card)) count += 1;
     }
     if (count < probe.targetCount && (probe.settledAtOrBelow === undefined || count > probe.settledAtOrBelow)) {
       return count;
@@ -131,10 +170,128 @@ export function extractSearchCards(probe?: SearchCardProbe): number | SerpProduc
   // Inlined from parser-utils.ts for page.evaluate serialization
   // ── DOM helpers inlined here so Playwright's page.evaluate() serialization includes them ──
   const h = {
+    origin(): string {
+      const locOrigin = typeof window !== "undefined" ? window.location?.origin ?? "" : "";
+      return /^https?:\/\//i.test(locOrigin) ? locOrigin : "https://www.amazon.com";
+    },
+    ratingTextOf(root: ParentNode, selectors: string[]): string {
+      for (const selector of selectors) {
+        const element = root.querySelector<HTMLElement>(selector);
+        if (!element) continue;
+        const value =
+          element.getAttribute("aria-label")?.trim()
+          || element.getAttribute("title")?.trim()
+          || element.innerText?.trim()
+          || element.textContent?.trim()
+          || "";
+        if (value) return value;
+      }
+      return "";
+    },
+    extractImageUrl(card: HTMLElement): string {
+      const image =
+        card.querySelector<HTMLImageElement>("img.s-image")
+        ?? card.querySelector<HTMLImageElement>(".s-product-image-container img")
+        ?? card.querySelector<HTMLImageElement>("img");
+      if (!image) return "";
+      const rawSrc = image.getAttribute("src")?.trim() || image.src?.trim() || "";
+      if (rawSrc && !/^data:image\//i.test(rawSrc) && !/transparent-pixel|grey-pixel/i.test(rawSrc)) {
+        return rawSrc;
+      }
+      const dataSrc = image.getAttribute("data-src")?.trim();
+      if (dataSrc && !/^data:image\//i.test(dataSrc)) {
+        return dataSrc;
+      }
+      const srcset = image.getAttribute("srcset")?.trim();
+      if (srcset) {
+        const candidates = srcset
+          .split(",")
+          .map((entry) => entry.trim().split(/\s+/)[0])
+          .filter((entry) => Boolean(entry) && !/^data:image\//i.test(entry));
+        if (candidates.length > 0) return candidates[candidates.length - 1];
+      }
+      const dynamicRaw = image.getAttribute("data-a-dynamic-image")?.trim();
+      if (dynamicRaw) {
+        try {
+          const parsed = JSON.parse(dynamicRaw) as Record<string, [number, number]>;
+          let bestUrl = "";
+          let bestArea = -1;
+          for (const [url, dims] of Object.entries(parsed)) {
+            if (!url) continue;
+            const area = Array.isArray(dims) ? Number(dims[0] || 0) * Number(dims[1] || 0) : 0;
+            if (area >= bestArea) {
+              bestArea = area;
+              bestUrl = url;
+            }
+          }
+          if (bestUrl) return bestUrl;
+        } catch {
+          // Ignore malformed dynamic-image JSON.
+        }
+      }
+      return rawSrc && !/^data:image\//i.test(rawSrc) ? rawSrc : "";
+    },
+    isSponsoredCard(card: HTMLElement, title: string, cardText: string): boolean {
+      if (
+        card.matches('.AdHolder, [data-component-type="sp-sponsored-result"]')
+        || card.querySelector('[data-component-type="sp-sponsored-result"], .AdHolder, .puis-sponsored-label-text, .s-sponsored-label-info-icon, [data-cy="sponsored-label"], a[href*="/sspa/click"]')
+      ) {
+        return true;
+      }
+      const labelRegex = /^(?:sponsored|gesponsert|anzeige|sponsoris[ée]e?|patrocinad[oa]|sponsorizzat[oa]|スポンサー(?:\s*プロダクト)?)(?:\s+(?:sponsored|gesponsert|anzeige|sponsoris[ée]e?|patrocinad[oa]|sponsorizzat[oa]|スポンサー(?:\s*プロダクト)?))?$/i;
+      const ariaSponsoredRegex = /^(?:sponsored|gesponsert|anzeige|sponsoris[ée]e?|patrocinad[oa]|sponsorizzat[oa]|スポンサー(?:\s*プロダクト)?|view\s+sponsored\s+information.*|leave\s+ad\s+feedback.*|feedback\s+zur\s+anzeige.*|laisser\s+un\s+commentaire.*|dejar\s+comentarios.*|lascia\s+un\s+feedback.*|広告に関するフィードバック.*)$/i;
+      for (const el of Array.from(card.querySelectorAll<HTMLElement>("[aria-label]"))) {
+        if (el.closest("[hidden]")) continue;
+        const aria = (el.getAttribute("aria-label") ?? "").replace(/\s+/g, " ").trim();
+        if (aria && ariaSponsoredRegex.test(aria)) return true;
+      }
+      const labelSelectors = [
+        ".puis-sponsored-label-text",
+        ".s-sponsored-label-info-icon",
+        ".s-label-popover-default",
+        ".puis-label-popover-default",
+        '[data-cy="sponsored-label"]',
+        "span.a-color-secondary",
+        ".a-row.a-spacing-micro span"
+      ].join(", ");
+      for (const el of Array.from(card.querySelectorAll<HTMLElement>(labelSelectors))) {
+        if (el.closest("h2") || el.closest("[hidden]")) continue;
+        const text = (el.innerText ?? "").replace(/\s+/g, " ").trim();
+        if (text && text !== title && labelRegex.test(text)) return true;
+      }
+      const normalizedTitle = title.replace(/\s+/g, " ").trim();
+      for (const line of cardText.split(/\r?\n/)) {
+        const clean = line.replace(/\s+/g, " ").trim();
+        if (clean && clean !== normalizedTitle && labelRegex.test(clean)) return true;
+      }
+      return false;
+    },
     textOf(root: ParentNode, selectors: string[]): string {
       for (const selector of selectors) {
         const value = root.querySelector<HTMLElement>(selector)?.innerText?.trim();
         if (value) return value;
+      }
+      return "";
+    },
+    priceTextOf(root: ParentNode, selectors: string[]): string {
+      for (const selector of selectors) {
+        const price = root.querySelector(selector);
+        if (!price) continue;
+
+        const offscreen = price.querySelector(".a-offscreen")?.textContent?.trim();
+        if (offscreen && h.parsePrice(offscreen) !== null) return offscreen;
+
+        const whole = price.querySelector(".a-price-whole")?.textContent?.trim();
+        const fraction = price.querySelector(".a-price-fraction")?.textContent?.trim();
+        if (whole && fraction && /^\d{1,2}$/.test(fraction)) {
+          const wholeAmount = whole.replace(/[.,]$/, "");
+          const separator = whole.match(/[.,]$/)?.[0] ?? (wholeAmount.includes(".") ? "," : ".");
+          const symbol = price.querySelector(".a-price-symbol")?.textContent?.trim() ?? "";
+          return `${symbol}${wholeAmount}${separator}${fraction}`;
+        }
+
+        const value = price.textContent?.trim();
+        if (value && h.parsePrice(value) !== null) return value;
       }
       return "";
     },
@@ -176,6 +333,7 @@ export function extractSearchCards(probe?: SearchCardProbe): number | SerpProduc
         '[data-a-badge-type="deal"]',
         '[data-testid*="deal" i]',
         '[data-cy*="deal" i]',
+        '[data-cy*="badge" i]',
         ".dealBadge"
       ]);
     },
@@ -223,17 +381,38 @@ export function extractSearchCards(probe?: SearchCardProbe): number | SerpProduc
     },
     couponPatterns(): RegExp[] {
       return [
-        // Standard coupon patterns
-        /\bSave\s+(?:an?\s+)?(?:[$€£¥]\s*[\d,.]+|HKD\s*[\d,.]+|CAD\s*[\d,.]+|AUD\s*[\d,.]+|[\d.]+%)\s+with\s+coupon\b/i,
-        /\b(?:Apply|Clip|Redeem|Use)\s+(?:an?\s+)?(?:[$€£¥]\s*[\d,.]+|HKD\s*[\d,.]+|CAD\s*[\d,.]+|AUD\s*[\d,.]+|[\d.]+%)?\s*coupon\b/i,
-        /\b(?:[$€£¥]\s*[\d,.]+|HKD\s*[\d,.]+|CAD\s*[\d,.]+|AUD\s*[\d,.]+|[\d.]+%)\s+(?:off\s+)?(?:with\s+)?coupon\b/i,
+        // Standard coupon patterns (EN + EU/JP)
+        /\bSave\s+(?:an?\s+)?(?:[$\u20AC\u00A3\u00A5\uFFE5]\s*[\d.,]+|[\d.,]+\s*[\u20AC\u00A3\u00A5\uFFE5]|(?:HKD|CAD|AUD|USD)\s*[\d.,]+|[\d.,]+\s*%)\s+with\s+coupon\b/i,
+        /\b(?:Apply|Clip|Redeem|Use)\s+(?:an?\s+)?(?:[$\u20AC\u00A3\u00A5\uFFE5]\s*[\d.,]+|[\d.,]+\s*[\u20AC\u00A3\u00A5\uFFE5]|(?:HKD|CAD|AUD|USD)\s*[\d.,]+|[\d.,]+\s*%)?\s*coupon\b/i,
+        // DE
+        /\b(?:Sparen\s+Sie\s+|Extra\s+)?(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)\s*(?:Rabatt\s*)?(?:mit\s+(?:diesem\s+)?)?(?:Rabatt)?(?:Coupon|Gutschein)(?:\s+(?:anwenden|aktivieren|einl[\u00F6o]sen))?\b/i,
+        /\b(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)\s*(?:Rabattgutschein|Gutschein)\b/i,
+        /\b(?:Rabattgutschein|Coupon)\s+(?:anwenden|aktivieren|einl[\u00F6o]sen)\b/i,
+        /\bmit\s+(?:diesem\s+)?(?:Coupon|Rabattgutschein)\b/i,
+        // FR
+        /(?<![A-Za-z\u00C0-\u00FF])(?:[\u00C9e]conomisez\s+|Suppl[\u00E9e]mentaire\s+)?(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)\s*(?:avec\s+(?:le\s+|ce\s+)?)?coupon(?![A-Za-z\u00C0-\u00FF])/i,
+        /\b(?:Utiliser|Appliquer)\s+(?:le\s+|un\s+)?coupon(?:\s+de\s+(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+))?(?![A-Za-z\u00C0-\u00FF])/i,
+        /\bcoupon\s+de\s+(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)(?![A-Za-z\u00C0-\u00FF])/i,
+        // ES
+        /\b(?:Ahorra\s+|Extra\s+)?(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)\s*(?:de\s+descuento\s+)?(?:con\s+(?:el\s+)?)?cup[\u00F3o]n(?![A-Za-z\u00C0-\u00FF])/i,
+        /\b(?:Aplicar|Usar|Canjear)\s+(?:el\s+|un\s+)?cup[\u00F3o]n(?:\s+de\s+(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+))?(?![A-Za-z\u00C0-\u00FF])/i,
+        /\bcup[\u00F3o]n\s+de\s+(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)(?![A-Za-z\u00C0-\u00FF])/i,
+        // IT
+        /\b(?:Risparmia\s+|Extra\s+)?(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)\s*(?:di\s+sconto\s+)?(?:con\s+(?:il\s+)?)?coupon(?![A-Za-z\u00C0-\u00FF])/i,
+        /\b(?:Applica|Usa|Utilizza)\s+(?:il\s+|un\s+)?coupon(?:\s+(?:di\s+)?(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+))?(?![A-Za-z\u00C0-\u00FF])/i,
+        /\bcoupon\s+(?:di|da)\s+(?:[\d.,]+\s*(?:\u20AC|%)|\u20AC\s*[\d.,]+)(?![A-Za-z\u00C0-\u00FF])/i,
+        // JP
+        /[\d.,]+\s*(?:%|円)\s*(?:OFF\s*)?クーポン(?:\s*(?:あり|の適用|を利用|を適用))?/i,
+        /クーポン(?:\s*[:：]\s*[\d.,]+\s*(?:%|円)\s*(?:OFF|割引)?|\s*(?:の適用|あり|を利用|を適用|を使う))/i,
+        // Generic EN coupon fallbacks
+        /\b(?:[$\u20AC\u00A3\u00A5\uFFE5]\s*[\d.,]+|[\d.,]+\s*[\u20AC\u00A3\u00A5\uFFE5]|(?:HKD|CAD|AUD|USD)\s*[\d.,]+|[\d.,]+\s*%)\s+(?:off\s+)?(?:with\s+)?coupon\b/i,
         // Extra coupon savings
-        /\bExtra\s+(?:[$€£¥]\s*[\d,.]+|[\d.]+%)\s+off\s+(?:with\s+)?coupon\b/i,
-        /\bSave\s+(?:[$€£¥]\s*[\d,.]+|[\d.]+%)\s+coupon\b/i,
+        /\bExtra\s+(?:[$\u20AC\u00A3\u00A5\uFFE5]\s*[\d.,]+|[\d.,]+\s*[\u20AC\u00A3\u00A5\uFFE5]|[\d.,]+\s*%)\s+off\s+(?:with\s+)?coupon\b/i,
+        /\bSave\s+(?:[$\u20AC\u00A3\u00A5\uFFE5]\s*[\d.,]+|[\d.,]+\s*[\u20AC\u00A3\u00A5\uFFE5]|[\d.,]+\s*%)\s+coupon\b/i,
         /\bclip\s+coupon\b/i,
         // Coupon applied automatically
         /\bcoupon\s+applied\s+(?:automatically\s+)?at\s+checkout\b/i,
-        /\b(?:[$€£¥]\s*[\d,.]+|[\d.]+%)\s+coupon\s+applied\b/i,
+        /\b(?:[$\u20AC\u00A3\u00A5\uFFE5]\s*[\d.,]+|[\d.,]+\s*[\u20AC\u00A3\u00A5\uFFE5]|[\d.,]+\s*%)\s+coupon\s+applied\b/i,
         /\b(?:with|use|redeem)\s+(?:this\s+)?coupon\b/i
       ];
     },
@@ -246,15 +425,25 @@ export function extractSearchCards(probe?: SearchCardProbe): number | SerpProduc
         // Deal badges
         /\b(?:hot\s+deal|special\s+deal|limited\s+offer)\b/i,
         // Save percentage patterns
-        /\bSave\s+[\d.]+%\s+(?:on\s+)?(?:this\s+)?(?:item|product)?\b/i,
+        /\bSave\s+[\d.,]+\s*%(?:\s+(?:on\s+)?(?:this\s+)?(?:item|product))?(?![A-Za-z\u00C0-\u00FF])/i,
         // Limited time patterns
         /\blimited\s+time\b/i,
         // Generic deal (only if standalone)
-        /^deal$/i
+        /^deal$/i,
+        // DE / FR / ES / IT / JP localized deal badges
+        /\b(?:befristetes\s+angebot|blitzangebot|angebot\s+des\s+tages|top-?angebot|prime[\s-]*angebot|exklusives\s+prime[\s-]*angebot|prime[\s-]*day[\s-]*angebot|black[\s-]*friday[\s-]*angebot|cyber[\s-]*monday[\s-]*angebot)\b/i,
+        /^angebot$/i,
+        /\b(?:offre\s+[àa]\s+dur[ée]e\s+limit[ée]e|offre\s+limit[ée]e|vente\s+flash|offre\s+du\s+jour|offre\s+star|offre\s+prime|offre\s+exclusive\s+prime|offre\s+black\s+friday)(?![A-Za-z\u00C0-\u00FF])/i,
+        /^offre$/i,
+        /\b(?:oferta\s+por\s+tiempo\s+limitado|oferta\s+flash|oferta\s+del\s+d[íi]a|oferta\s+top|oferta\s+prime|oferta\s+exclusiva\s+prime|oferta\s+black\s+friday)(?![A-Za-z\u00C0-\u00FF])/i,
+        /^oferta$/i,
+        /\b(?:offerta\s+a\s+tempo|offerta\s+lampo|offerta\s+del\s+giorno|offerta\s+top|offerta\s+prime|offerta\s+esclusiva\s+prime|offerta\s+black\s+friday)\b/i,
+        /^offerta$/i,
+        /(?:特選|数量限定|期間限定)?タイムセール|プライム会員限定セール|プライムデーセール|ブラックフライデーセール|スマイルセール/
       ];
     },
     cleanPromoText(value: string): string | null {
-      const text = value.replace(/\s+/g, " ").replace(/\bDetails\b.*$/i, "").trim();
+      const text = value.replace(/\s+/g, " ").replace(/(?:\bDetails\b|\bD[ée]tails\b|\bDetalles\b|\bDettagli\b|詳細).*$/i, "").trim();
       return text && text.length <= 90 ? text : null;
     },
     findRankLine(root: HTMLElement): string {
@@ -265,38 +454,44 @@ export function extractSearchCards(probe?: SearchCardProbe): number | SerpProduc
       return match?.[1]?.toUpperCase() ?? "";
     },
     absolutize(href: string): string {
-      try { return new URL(href, window.location.origin).toString(); } catch { return href; }
+      try { return new URL(href, h.origin()).toString(); } catch { return href; }
     },
     parsePrice(value: string): number | null {
-      let cleaned = value.replace(/[$\u20AC\u00A3\u00A5]/g, "").replace(/[\s\u00A0]/g, "");
-      const lastDot = cleaned.lastIndexOf(".");
-      const lastComma = cleaned.lastIndexOf(",");
+      const cleaned = value
+        .replace(/[$\u20AC\u00A3\u00A5\uFFE5\u5186]/g, "")
+        .replace(/[\s\u00A0\u202F]/g, "");
+      let token = cleaned.match(/\d[\d.,]*/)?.[0] ?? "";
+      if (!token) return null;
+      const lastDot = token.lastIndexOf(".");
+      const lastComma = token.lastIndexOf(",");
       if (lastDot !== -1 && lastComma !== -1) {
         if (lastComma > lastDot) {
-          cleaned = cleaned.replace(/\./g, "").replace(",", ".");
+          token = token.replace(/\./g, "").replace(",", ".");
         } else {
-          cleaned = cleaned.replace(/,/g, "");
+          token = token.replace(/,/g, "");
         }
-      } else if (lastComma !== -1 && lastDot === -1) {
-        if (/,\d{1,2}$/.test(cleaned)) {
-          cleaned = cleaned.replace(",", ".");
+      } else if (lastComma !== -1) {
+        if (/,\d{1,2}$/.test(token)) {
+          token = token.replace(",", ".");
         } else {
-          cleaned = cleaned.replace(/,/g, "");
+          token = token.replace(/,/g, "");
+        }
+      } else if (lastDot !== -1) {
+        if (/^[1-9]\d{0,2}(?:\.\d{3})+$/.test(token)) {
+          token = token.replace(/\./g, "");
         }
       }
-      const match = cleaned.match(/([0-9]+(?:\.[0-9]{1,2})?)/);
+      const match = token.match(/([0-9]+(?:\.[0-9]{1,2})?)/);
       return match ? Number(match[1]) : null;
     },
     inferCurrency(value: string): string {
-      const trimmed = value.trim().replace(/\s+/g, "");
-      if (/HKD/i.test(trimmed)) return "HKD";
-      if (/USD/i.test(trimmed)) return "USD";
-      if (/CAD/i.test(trimmed)) return "CAD";
-      if (/AUD/i.test(trimmed)) return "AUD";
-      if (/GBP/i.test(trimmed)) return "GBP";
-      if (/EUR/i.test(trimmed)) return "EUR";
-      if (/JPY/i.test(trimmed)) return "JPY";
-      const prefixed = /(?:^|[^A-Za-z])(CDN|CA|AU|US|C|A|S|HK|MX|R|NZ)\$/i.exec(trimmed);
+      const trimmed = value.trim();
+      const codeMatch = /(?:^|[^A-Za-z])(HKD|USD|CAD|AUD|GBP|EUR|JPY|SGD|MXN|BRL|NZD)(?![A-Za-z])/i.exec(trimmed);
+      if (codeMatch) {
+        return codeMatch[1].toUpperCase();
+      }
+      const compact = trimmed.replace(/\s+/g, "");
+      const prefixed = /(?:^|[^A-Za-z])(CDN|CA|AU|US|C|A|S|HK|MX|R|NZ)\$/i.exec(compact);
       if (prefixed) {
         const code = prefixed[1].toUpperCase();
         if (code === "CDN" || code === "CA" || code === "C") return "CAD";
@@ -308,10 +503,10 @@ export function extractSearchCards(probe?: SearchCardProbe): number | SerpProduc
         if (code === "R") return "BRL";
         if (code === "NZ") return "NZD";
       }
-      const match = trimmed.match(/[$£€¥]/);
-      if (match?.[0] === '£') return "GBP";
-      if (match?.[0] === '€') return "EUR";
-      if (match?.[0] === '¥') return "JPY";
+      const match = compact.match(/[$\u00A3\u20AC\u00A5\uFFE5\u5186]/);
+      if (match?.[0] === "\u00A3") return "GBP";
+      if (match?.[0] === "\u20AC") return "EUR";
+      if (match?.[0] === "\u00A5" || match?.[0] === "\uFFE5" || match?.[0] === "\u5186") return "JPY";
       return match?.[0] ?? "$";
     },
     parseRating(value: string): number | null {
@@ -329,12 +524,14 @@ export function extractSearchCards(probe?: SearchCardProbe): number | SerpProduc
       return Number.isFinite(parsed) && parsed >= 0 && parsed <= 5 ? parsed : null;
     },
     parseInteger(value: string): number | null {
-      const match = value.replace(/,/g, "").match(/([0-9]+)/);
-      return match ? Number(match[1]) : null;
+      const match = value.match(/(\d{1,3}(?:[.,， \t\u00A0\u202F]\d{3})+(?!\d)|\d+)/);
+      if (!match) return null;
+      return Number(match[1].replace(/[.,， \t\u00A0\u202F]/g, ""));
     },
     findReviewText(root: HTMLElement, cardText: string): string {
+      const reviewLabelPattern = /\b(?:ratings?|reviews?|sternebeurteilungen?|bewertungen?|kundenbewertungen?|rezensionen?|[ée]valuations?|commentaires?(?:\s+client)?|avis|valoraciones?|calificaciones?|opiniones?|voti|valutazioni|recensioni)\b|(?:個の評価|件の評価|件のカスタマーレビュー|件のレビュー|評価|レビュー)/i;
       const reviewElements = root.querySelectorAll<HTMLElement>(
-        'a[href*="customerReviews"], a[href*="product-reviews"], a[href*="#customerReviews"], a[href*="cm_cr"], [aria-label*="rating" i], [aria-label*="review" i], [title*="rating" i], [title*="review" i]'
+        'a[href*="customerReviews"], a[href*="product-reviews"], a[href*="#customerReviews"], a[href*="cm_cr"], [aria-label*="rating" i], [aria-label*="review" i], [aria-label*="Bewertung" i], [aria-label*="Beurteilung" i], [aria-label*="Rezension" i], [aria-label*="évaluation" i], [aria-label*="commentaire" i], [aria-label*="valoraci" i], [aria-label*="calificaci" i], [aria-label*="opini" i], [aria-label*="recension" i], [aria-label*="valutazion" i], [aria-label*="voti" i], [aria-label*="評価"], [aria-label*="レビュー"], [title*="rating" i], [title*="review" i], [title*="Bewertung" i], [title*="Beurteilung" i], [title*="評価"]'
       );
 
       for (const element of reviewElements) {
@@ -344,7 +541,7 @@ export function extractSearchCards(probe?: SearchCardProbe): number | SerpProduc
           element.innerText ?? "",
           element.textContent ?? ""
         ];
-        if (!/\b(?:ratings?|reviews?)\b/i.test(candidates.join(" "))) continue;
+        if (!reviewLabelPattern.test(candidates.join(" "))) continue;
         for (const candidate of candidates) {
           const value = h.reviewCandidate(candidate);
           if (value) return value;
@@ -354,22 +551,30 @@ export function extractSearchCards(probe?: SearchCardProbe): number | SerpProduc
       const lines = cardText.split("\n").map((line) => line.trim()).filter(Boolean);
       for (const line of lines) {
         const value = h.reviewCandidate(line);
-        if (value && /\b(?:ratings?|reviews?)\b/i.test(line)) return value;
+        if (value && reviewLabelPattern.test(line)) return value;
       }
 
       return "";
     },
     reviewCandidate(value: string): string {
-      const text = value.replace(/\s+/g, " ").trim();
+      const stripped = value
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/\d+(?:[.,]\d+)?\s*(?:out of|von|sur|de|su)\s*5(?:\s*(?:stars?|sterne[n]?|étoiles?|estrellas?|stelle))?/gi, " ")
+        .replace(/5\s*(?:つ星|星)\s*のうち\s*\d+(?:[.,]\d+)?/g, " ");
+      const text = stripped.replace(/\s+/g, " ").trim();
       if (!text) {
         return "";
       }
-      const labelled = text.match(/([\d,]+)\s*(?:customer\s+)?(?:ratings?|reviews?)\b/i);
-      if (labelled) {
-        return labelled[1];
+      const latin = text.match(
+        /(\d{1,3}(?:[., \t\u00A0\u202F]\d{3})+|\d+)\s+(?:(?:customer|global(?:e|es|i)?)\s+)?(?:ratings?|reviews?|sternebeurteilungen?|bewertungen?|kundenbewertungen?|rezensionen?|[ée]valuations?|commentaires?(?:\s+client)?|avis|valoraciones?|calificaciones?|opiniones?|voti|valutazioni|recensioni)\b/i
+      );
+      if (latin) {
+        return latin[1].trim();
       }
-      if (/out of\s*5/i.test(text)) {
-        return "";
+      const jp = text.match(/(\d[\d,]*)\s*(?:個の評価|件の評価|件のカスタマーレビュー|件のレビュー|評価|レビュー)/);
+      if (jp) {
+        return jp[1];
       }
       return "";
     },
@@ -407,10 +612,45 @@ export function extractSearchCards(probe?: SearchCardProbe): number | SerpProduc
     normalizeCardBadge(value: string): string | null {
       const text = (value || "").replace(/\s+/g, " ").trim();
       if (!text || text.length > 80) return null;
-      if (/amazon['\u2019]?s\s+choice/i.test(text)) return "Amazon's Choice";
-      if (/overall\s+pick/i.test(text)) return "Overall Pick";
-      if (/(?:#1\s+)?best\s*seller/i.test(text)) return "Best Seller";
-      if (/new\s+release/i.test(text)) return "New Release";
+      if (
+        /amazon['\u2019]?s\s+choice/i.test(text)
+        || /amazons\s+tipp/i.test(text)
+        || /choix\s+d['\u2019]?amazon/i.test(text)
+        || /opci[óo]n\s+amazon/i.test(text)
+        || /scelta\s+amazon/i.test(text)
+        || /amazon\s*おすすめ/i.test(text)
+      ) {
+        return "Amazon's Choice";
+      }
+      if (
+        /overall\s+pick/i.test(text)
+        || /gesamtempfehlung/i.test(text)
+        || /choix\s+global/i.test(text)
+        || /elecci[óo]n\s+general/i.test(text)
+        || /scelta\s+complessiva/i.test(text)
+      ) {
+        return "Overall Pick";
+      }
+      if (
+        /(?:#1\s+)?best\s*seller/i.test(text)
+        || /(?:nr\.?\s*1\s+)?bestseller(?:\s+nr\.?\s*1)?/i.test(text)
+        || /(?:n°\s*1\s+des\s+ventes|meilleures?\s+ventes?)/i.test(text)
+        || /(?:n\.?º\s*1\s+)?m[áa]s\s+vendid[oa]s?/i.test(text)
+        || /(?:n\.?\s*1\s+)?pi[ùu]\s+vendut[oi]/i.test(text)
+        || /ベストセラー/i.test(text)
+      ) {
+        return "Best Seller";
+      }
+      if (
+        /new\s+release/i.test(text)
+        || /neuerscheinung/i.test(text)
+        || /nouveaut[ée]/i.test(text)
+        || /novedad/i.test(text)
+        || /novit[àa]/i.test(text)
+        || /新着ランキング|新着ニューリリース/i.test(text)
+      ) {
+        return "New Release";
+      }
       return null;
     },
     findBoughtInPastMonth(cardText: string): number | null {
@@ -437,29 +677,33 @@ export function extractSearchCards(probe?: SearchCardProbe): number | SerpProduc
       return fallback === "Amazon's Choice" || fallback === "Overall Pick" ? fallback : null;
     },
     extractPriceFromInstructions(card: HTMLElement, cardText: string): string {
-      const priceDiv = card.querySelector(".puis-price-instructions-style .a-row.a-size-base.a-color-base");
-      if (priceDiv) {
-        const text = (priceDiv as HTMLElement).innerText || "";
-        const match = text.match(/(?:HKD|USD|GBP|EUR|CAD|AUD)?\s*[\$£€¥]?\s*([\d,]+(?:\.\d{1,2})?)/);
-        if (match) return match[0].trim();
+      const listPrefixPattern = /^(?:List|Typical|Was|UVP|Statt|Prix\s+conseill[ée]|Ancien\s+prix|Prix\s+de\s+vente\s+conseill[ée]|Precio\s+recomendado|PVPR|Prezzo\s+consigliato|Prezzo\s+mediano|参考価格|過去価格)\s*[:：]/i;
+      const pricePattern = /(?:(?:HKD|USD|GBP|EUR|CAD|AUD|JPY|SGD|MXN|BRL|NZD)\s*)?(?:(?:CDN|CA|AU|US|C|A|S|HK|MX|R|NZ)?[$\u00A3\u20AC\u00A5\uFFE5]\s*)?\d+(?:[., \u00A0\u202F]\d{3})*(?:[.,]\d{1,2})?(?:\s*(?:[$\u00A3\u20AC\u00A5\uFFE5\u5186]|HKD|USD|GBP|EUR|CAD|AUD|JPY|SGD|MXN|BRL|NZD))?/;
+      for (const priceDiv of Array.from(card.querySelectorAll<HTMLElement>(".puis-price-instructions-style .a-row.a-size-base.a-color-base"))) {
+        const text = (priceDiv.innerText || priceDiv.textContent || "").trim();
+        if (!text || listPrefixPattern.test(text)) continue;
+        const match = text.match(pricePattern);
+        if (match && h.parsePrice(match[0]) !== null) return match[0].trim();
       }
-      const noFeaturedMatch = cardText.match(/(?:HKD|USD|GBP|EUR|CAD|AUD)?\s*[\$£€¥]?\s*([\d,]+(?:\.\d{1,2})?)\s*\(\d+\s*(?:used|offer)/i);
+      const noFeaturedMatch = cardText.match(
+        /(?:(?:HKD|USD|GBP|EUR|CAD|AUD|JPY|SGD|MXN|BRL|NZD)\s*)?(?:(?:CDN|CA|AU|US|C|A|S|HK|MX|R|NZ)?[$\u00A3\u20AC\u00A5\uFFE5]\s*)?\d+(?:[., \u00A0\u202F]\d{3})*(?:[.,]\d{1,2})?(?:\s*(?:[$\u00A3\u20AC\u00A5\uFFE5\u5186]|HKD|USD|GBP|EUR|CAD|AUD|JPY|SGD|MXN|BRL|NZD))?\s*\(\s*\d+\s*(?:used|new|offer|gebrauchte|Angebote?|d'occasion|offres?|usados?|ofertas?|usati|offerte|件の出品|中古品)/i
+      );
       if (noFeaturedMatch) return noFeaturedMatch[0].replace(/\(.*$/, "").trim();
       return "";
     },
     extractListPriceFromInstructions(card: HTMLElement): string {
-      const priceDiv = card.querySelector(".puis-price-instructions-style .a-row.a-size-base.a-color-base");
-      if (priceDiv) {
-        const text = (priceDiv as HTMLElement).innerText || "";
-        const match = text.match(/List:\s*(?:HKD|USD|GBP|EUR|CAD|AUD)?\s*[\$£€¥]?\s*([\d,]+(?:\.\d{1,2})?)/i);
-        if (match) return match[0].replace(/^List:\s*/i, "").trim();
+      const listLabelPattern = /(?:List|Typical|Was|UVP|Statt|Prix\s+conseill[ée]|Ancien\s+prix|Prix\s+de\s+vente\s+conseill[ée]|Precio\s+recomendado|PVPR|Prezzo\s+consigliato|Prezzo\s+mediano|参考価格|過去価格)\s*[:：]\s*((?:(?:HKD|USD|GBP|EUR|CAD|AUD|JPY|SGD|MXN|BRL|NZD)\s*)?(?:(?:CDN|CA|AU|US|C|A|S|HK|MX|R|NZ)?[$\u00A3\u20AC\u00A5\uFFE5]\s*)?\d+(?:[., \u00A0\u202F]\d{3})*(?:[.,]\d{1,2})?(?:\s*(?:[$\u00A3\u20AC\u00A5\uFFE5\u5186]|HKD|USD|GBP|EUR|CAD|AUD|JPY|SGD|MXN|BRL|NZD))?)/i;
+      for (const priceDiv of Array.from(card.querySelectorAll<HTMLElement>(".puis-price-instructions-style .a-row.a-size-base.a-color-base"))) {
+        const text = (priceDiv.innerText || priceDiv.textContent || "").trim();
+        const match = text.match(listLabelPattern);
+        if (match?.[1]) return match[1].trim();
       }
       return "";
     }
   };
-  return Array.from(cards)
+  return cards
     .map<SerpProductInput | null>((card) => {
-      const asin = card.getAttribute("data-asin")?.trim() ?? "";
+      const asin = readCardAsin(card);
       if (!asin) {
         return null;
       }
@@ -471,23 +715,39 @@ export function extractSearchCards(probe?: SearchCardProbe): number | SerpProduc
         ".a-size-medium.a-color-base.a-text-normal",
         ".a-size-base-plus.a-color-base.a-text-normal"
       ]);
-      const link = h.firstHref(card, ['a[href*="/dp/"]', "h2 a", "a.a-link-normal.s-no-outline"]);
+      const link = h.firstHref(card, ['a[href*="/dp/"]', 'a[href*="/gp/product/"]', "h2 a", "a.a-link-normal.s-no-outline"]);
       const cardText = card.innerText || "";
-      const priceText = h.textOf(card, [".a-price .a-offscreen"]) || h.extractPriceFromInstructions(card, cardText);
-      const originalPriceText = h.textOf(card, [".a-price.a-text-price .a-offscreen", ".a-text-price .a-offscreen"]) || h.extractListPriceFromInstructions(card);
+      const priceText = h.priceTextOf(card, [".a-price:not(.a-text-price):not(.basisPrice)"]) || h.extractPriceFromInstructions(card, cardText);
+      const originalPriceText = h.priceTextOf(card, [".a-price.a-text-price", ".a-text-price"]) || h.extractListPriceFromInstructions(card);
       const couponText = h.findCouponText(card);
       const dealBadge = h.findDealBadge(card);
-      const ratingText = h.textOf(card, ["i.a-icon-star-small span.a-icon-alt", "i.a-icon-star span.a-icon-alt", '[aria-label*="out of 5 stars"]']);
+      const ratingText = h.ratingTextOf(card, [
+        "i.a-icon-star-small span.a-icon-alt",
+        "i.a-icon-star-mini span.a-icon-alt",
+        "i.a-icon-star span.a-icon-alt",
+        '[class*="a-icon-star"] span.a-icon-alt',
+        '[aria-label*="out of 5"]',
+        '[aria-label*="von 5"]',
+        '[aria-label*="sur 5"]',
+        '[aria-label*="de 5"]',
+        '[aria-label*="su 5"]',
+        '[aria-label*="5つ星"]',
+        '[aria-label*="stars" i]',
+        '[aria-label*="Sterne" i]',
+        '[aria-label*="étoiles" i]',
+        '[aria-label*="estrellas" i]',
+        '[aria-label*="stelle" i]'
+      ]);
       const reviewText = h.findReviewText(card, cardText);
-      const imageUrl = card.querySelector<HTMLImageElement>("img.s-image")?.src ?? "";
-      const isSponsored = /Sponsored/i.test(cardText) || Boolean(card.querySelector('[aria-label="Sponsored"]'));
+      const imageUrl = h.extractImageUrl(card);
+      const isSponsored = h.isSponsoredCard(card, title, cardText);
 
       return {
         asin,
         title: title || asin,
         brand: h.inferBrand(title),
         imageUrl,
-        productUrl: link ? h.absolutize(link) : `https://www.amazon.com/dp/${asin}`,
+        productUrl: link ? h.absolutize(link) : `${h.origin()}/dp/${asin}`,
         currentPrice: h.parsePrice(priceText),
         originalPrice: h.parsePrice(originalPriceText),
         couponText,

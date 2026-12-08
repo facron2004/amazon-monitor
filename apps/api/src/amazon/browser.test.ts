@@ -1,6 +1,15 @@
-import { describe, expect, it, vi } from "vitest";
-import type { Locator, Page } from "playwright";
-import { setDeliveryZipCode } from "./browser.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { chromium, type Browser, type Locator, type Page } from "playwright";
+import {
+  acquireAmazonBrowser,
+  closeSharedAmazonBrowser,
+  getBrowserProxyUrl,
+  launchAmazonBrowser,
+  reportBrowserProxyFailure,
+  reportBrowserProxySuccess,
+  setDeliveryZipCode
+} from "./browser.js";
+import { ProxyPool } from "./proxy-pool.js";
 
 describe("setDeliveryZipCode", () => {
   it("tries the next visible location trigger when the first one does not open the editor", async () => {
@@ -110,6 +119,81 @@ describe("setDeliveryZipCode", () => {
     expect(filledValues(alternateInput)).toEqual(["", "10001"]);
     expect(laterInput.fill).not.toHaveBeenCalled();
     expect(alternateApply.click).toHaveBeenCalledOnce();
+  });
+});
+
+describe("browser proxy binding and lifecycle", () => {
+  afterEach(async () => {
+    await closeSharedAmazonBrowser();
+    ProxyPool.resetInstance();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("tracks raw proxy identifier per browser via WeakMap, redacts getBrowserProxyUrl, and reports failures/successes", async () => {
+    vi.stubEnv("AMAZON_COLLECT_PROXIES", "http://s1:secret1@gw.proxy:8080,http://s2:secret2@gw.proxy:8080");
+    vi.stubEnv("AMAZON_COLLECT_PROXY_MAX_FAILURES", "1");
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    ProxyPool.resetInstance();
+
+    const makeFakeBrowser = () => ({
+      isConnected: () => true,
+      close: vi.fn(async () => undefined),
+      on: vi.fn(),
+      off: vi.fn()
+    }) as unknown as Browser;
+    const b1 = makeFakeBrowser();
+    const b2 = makeFakeBrowser();
+    vi.spyOn(chromium, "launch").mockResolvedValueOnce(b1).mockResolvedValueOnce(b2);
+
+    const launched1 = await launchAmazonBrowser();
+    const launched2 = await launchAmazonBrowser();
+
+    expect(getBrowserProxyUrl(launched1)).toBe("http://gw.proxy:8080");
+    expect(getBrowserProxyUrl(launched2)).toBe("http://gw.proxy:8080");
+    expect((launched1 as unknown as { _proxyUrl?: string })._proxyUrl).toBeUndefined();
+
+    // Failing b2 must leave b1 healthy and cool down only s2.
+    reportBrowserProxyFailure(launched2);
+    expect(ProxyPool.getInstance().getDiagnostics().activeStaticProxies).toBe(1);
+    expect(ProxyPool.getInstance().getDiagnostics().coolingDownStaticProxies).toBe(1);
+
+    // Succeeding b1 keeps s1 healthy, and reporting success on b2 restores it.
+    reportBrowserProxySuccess(launched1);
+    reportBrowserProxySuccess(launched2);
+    expect(ProxyPool.getInstance().getDiagnostics().activeStaticProxies).toBe(2);
+  });
+
+  it("reports proxy failure if chromium launch fails across all attempts", async () => {
+    vi.stubEnv("AMAZON_COLLECT_PROXIES", "http://user:pw@proxy1:8080");
+    vi.stubEnv("AMAZON_COLLECT_PROXY_MAX_FAILURES", "1");
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    ProxyPool.resetInstance();
+
+    vi.spyOn(chromium, "launch").mockRejectedValue(new Error("proxy tunnel error"));
+
+    await expect(launchAmazonBrowser()).rejects.toThrow(/Unable to launch Playwright browser/);
+    expect(ProxyPool.getInstance().getDiagnostics().activeStaticProxies).toBe(0);
+    expect(ProxyPool.getInstance().getDiagnostics().coolingDownStaticProxies).toBe(1);
+  });
+
+  it("closes unpooled browsers when closeSharedAmazonBrowser runs", async () => {
+    vi.stubEnv("AMAZON_BROWSER_REUSE", "false");
+    const closeSpy = vi.fn(async () => undefined);
+    const unpooled = {
+      isConnected: () => true,
+      close: closeSpy,
+      on: vi.fn(),
+      off: vi.fn()
+    } as unknown as Browser;
+    vi.spyOn(chromium, "launch").mockResolvedValueOnce(unpooled);
+
+    const lease = await acquireAmazonBrowser();
+    expect(lease.browser).toBe(unpooled);
+
+    await closeSharedAmazonBrowser();
+    expect(closeSpy).toHaveBeenCalledOnce();
+    lease.release();
   });
 });
 

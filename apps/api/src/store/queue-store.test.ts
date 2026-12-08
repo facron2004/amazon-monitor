@@ -667,18 +667,54 @@ describe("QueueStore", () => {
       const job = store.pushJob("keyword", 1, "2026-06-01");
       const firstLease = store.claimNextJob("first-worker", 1)!;
 
-      await new Promise((resolve) => setTimeout(resolve, 5));
-      expect(store.failJob(firstLease.id, firstLease.leaseOwner, firstLease.leaseToken, "expired lease", 2)).toBe(false);
-      expect(store.recoverExpiredJobLeases(2)).toEqual([job.id]);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        expect(store.failJob(firstLease.id, firstLease.leaseOwner, firstLease.leaseToken, "expired lease", 2)).toBe(false);
+        expect(store.recoverExpiredJobLeases(2)).toEqual([job.id]);
 
-      const secondLease = store.claimNextJob("second-worker", 60_000)!;
-      expect(secondLease.id).toBe(job.id);
-      expect(secondLease.leaseToken).not.toBe(firstLease.leaseToken);
-      expect(store.failJob(firstLease.id, firstLease.leaseOwner, firstLease.leaseToken, "old lease", 2)).toBe(false);
-      expect(store.getJobStatus(job.id)).toMatchObject({ status: "processing", retryCount: 1 });
-      expect(store.completeJob(firstLease.id, firstLease.leaseOwner, firstLease.leaseToken)).toBe(false);
-      expect(store.completeJob(secondLease.id, secondLease.leaseOwner, secondLease.leaseToken)).toBe(true);
-      expect(store.getJobStatus(job.id)?.status).toBe("completed");
+        const recovered = store.getJobStatus(job.id)!;
+        expect(recovered.status).toBe("pending");
+        expect(recovered.nextAttemptAt).toEqual(expect.any(String));
+        expect(store.claimNextJob("second-worker", 60_000)).toBeNull();
+
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(Date.parse(recovered.nextAttemptAt!) + 100);
+        const secondLease = store.claimNextJob("second-worker", 60_000)!;
+        expect(secondLease.id).toBe(job.id);
+        expect(secondLease.leaseToken).not.toBe(firstLease.leaseToken);
+        expect(store.failJob(firstLease.id, firstLease.leaseOwner, firstLease.leaseToken, "old lease", 2)).toBe(false);
+        expect(store.getJobStatus(job.id)).toMatchObject({ status: "processing", retryCount: 1 });
+        expect(store.completeJob(firstLease.id, firstLease.leaseOwner, firstLease.leaseToken)).toBe(false);
+        expect(store.completeJob(secondLease.id, secondLease.leaseOwner, secondLease.leaseToken)).toBe(true);
+        expect(store.getJobStatus(job.id)?.status).toBe("completed");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("staggers next_attempt_at across 1-5 seconds when recovering multiple expired leases", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(new Date("2026-06-01T12:00:00.000Z"));
+        const jobs = Array.from({ length: 6 }, (_, index) => store.pushJob("keyword", index + 1, "2026-06-01"));
+        for (let index = 0; index < jobs.length; index += 1) {
+          store.claimNextJob(`worker-${index}`, 1);
+        }
+
+        vi.setSystemTime(new Date("2026-06-01T12:00:01.000Z"));
+        const baseMs = Date.now();
+        const recovered = store.recoverExpiredJobLeases(3);
+        expect(recovered).toEqual(jobs.map((job) => job.id));
+
+        const delays = jobs.map((job) => {
+          const nextAttemptAt = store.getJobStatus(job.id)?.nextAttemptAt;
+          expect(nextAttemptAt).toBeTruthy();
+          return Date.parse(nextAttemptAt!) - baseMs;
+        });
+        expect(delays).toEqual([1_000, 2_000, 3_000, 4_000, 5_000, 1_000]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("does not recover a lease renewed while another lease expires", async () => {

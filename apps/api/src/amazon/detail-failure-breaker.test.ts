@@ -49,4 +49,24 @@ describe("detail failure breaker", () => {
     vi.stubEnv("AMAZON_COLLECT_DETAIL_FAILURE_LIMIT", "9999");
     expect(detailFailureLimit()).toBe(100);
   });
+
+  it("trips immediately on blocked, weighs throttled as 2, and ignores not_found", () => {
+    const blockedBreaker = new DetailFailureBreaker(5);
+    expect(blockedBreaker.recordFailure("blocked")).toBe(true);
+    expect(blockedBreaker.isTripped).toBe(true);
+
+    const throttledBreaker = new DetailFailureBreaker(5);
+    expect(throttledBreaker.recordFailure("throttled")).toBe(false);
+    expect(throttledBreaker.failures).toBe(2);
+    expect(throttledBreaker.recordFailure("not_found")).toBe(false);
+    expect(throttledBreaker.failures).toBe(2);
+    expect(throttledBreaker.recordFailure("throttled")).toBe(false);
+    expect(throttledBreaker.failures).toBe(4);
+    expect(throttledBreaker.recordFailure("throttled")).toBe(true);
+    expect(throttledBreaker.isTripped).toBe(true);
+
+    const disabledBreaker = new DetailFailureBreaker(0);
+    expect(disabledBreaker.recordFailure("blocked")).toBe(false);
+    expect(disabledBreaker.isTripped).toBe(false);
+  });
 });

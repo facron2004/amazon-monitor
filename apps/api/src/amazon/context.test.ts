@@ -1,17 +1,31 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("./browser.js", () => ({
-  setDeliveryZipCode: vi.fn(async () => undefined)
+  setDeliveryZipCode: vi.fn(async () => undefined),
+  getBrowserProxyUrl: vi.fn((browser: { _testProxy?: string }) => browser._testProxy ?? null)
 }));
 
 import type { Browser, BrowserContext } from "playwright";
 import { setDeliveryZipCode } from "./browser.js";
-import { createAmazonContext, deliveryZipTarget, hasVerifiedDeliveryZip, marketplaceCurrency, resetDeliveryZipCooldown } from "./context.js";
+import {
+  createAmazonContext,
+  deliveryZipTarget,
+  hasVerifiedDeliveryZip,
+  isDeliveryZipInCooldown,
+  markDeliveryZipVerified,
+  marketplaceCurrency,
+  resetDeliveryZipCooldown
+} from "./context.js";
 
 describe("amazon context", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(setDeliveryZipCode).mockResolvedValue(undefined);
     resetDeliveryZipCooldown();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("creates a browser context with shared defaults and applies the delivery zip code", async () => {
@@ -153,6 +167,81 @@ describe("amazon context", () => {
     expect(marketplaceCurrency("www.amazon.co.jp")).toBe("JPY");
     expect(marketplaceCurrency("FR")).toBe("EUR");
     expect(marketplaceCurrency("www.amazon.es")).toBe("EUR");
+    expect(marketplaceCurrency("www.amazon.com.mx")).toBe("MXN");
+    expect(marketplaceCurrency("www.amazon.sg")).toBe("SGD");
+    expect(marketplaceCurrency("www.amazon.nl")).toBe("EUR");
     expect(marketplaceCurrency("not-a-marketplace")).toBeNull();
+  });
+
+  it("aligns UA major version with browser.version(), resolves extended timezones, and supports skipDeliveryZip/initialCookies", async () => {
+    const addCookies = vi.fn(async () => undefined);
+    const zipPage = { close: vi.fn(async () => undefined), route: vi.fn(async () => undefined) };
+    const context = {
+      newPage: vi.fn(async () => zipPage),
+      addCookies
+    } as unknown as BrowserContext;
+    const browser = {
+      version: () => "135.0.7049.42",
+      newContext: vi.fn(async () => context)
+    } as unknown as Browser;
+
+    const initialCookies = [{ name: "i18n-prefs", value: "MXN", domain: ".amazon.com.mx", path: "/" }];
+    const result = await createAmazonContext(browser, {
+      locale: "es-MX",
+      acceptLanguage: "es-MX,es;q=0.9,en;q=0.8",
+      marketplace: "www.amazon.com.mx",
+      skipDeliveryZip: true,
+      initialCookies
+    });
+
+    expect(result).toBe(context);
+    expect(browser.newContext).toHaveBeenCalledWith(
+      expect.objectContaining({
+        timezoneId: "America/Mexico_City",
+        userAgent: expect.stringContaining("Chrome/135.0.0.0")
+      })
+    );
+    expect(addCookies).toHaveBeenCalledWith(initialCookies);
+    expect(context.newPage).not.toHaveBeenCalled();
+    expect(setDeliveryZipCode).not.toHaveBeenCalled();
+  });
+
+  it("scopes ZIP failure cooldowns per proxy and supports markDeliveryZipVerified/isDeliveryZipInCooldown", async () => {
+    vi.stubEnv("AMAZON_ZIP_COOLDOWN_MS", "60000");
+    vi.stubEnv("AMAZON_COLLECT_BLOCK_RESOURCES", "true");
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const makeBrowser = (proxy: string) => {
+      const zipPage = { close: vi.fn(async () => undefined), route: vi.fn(async () => undefined) };
+      const context = { newPage: vi.fn(async () => zipPage) } as unknown as BrowserContext;
+      return {
+        zipPage,
+        browser: { _testProxy: proxy, newContext: vi.fn(async () => context) } as unknown as Browser
+      };
+    };
+
+    vi.mocked(setDeliveryZipCode).mockRejectedValueOnce(new Error("zip failed on p1"));
+    const b1 = makeBrowser("http://p1:8080");
+    const ctx1 = await createAmazonContext(b1.browser, {
+      locale: "de-DE",
+      acceptLanguage: "de-DE,de;q=0.9,en;q=0.8",
+      marketplace: "amazon.de"
+    });
+    expect(b1.zipPage.route).toHaveBeenCalledOnce();
+    expect(isDeliveryZipInCooldown("amazon.de", undefined, b1.browser)).toBe(true);
+
+    // Different proxy b2 is NOT poisoned by b1's cooldown.
+    const b2 = makeBrowser("http://p2:8080");
+    expect(isDeliveryZipInCooldown("amazon.de", undefined, b2.browser)).toBe(false);
+    const ctx2 = await createAmazonContext(b2.browser, {
+      locale: "de-DE",
+      acceptLanguage: "de-DE,de;q=0.9,en;q=0.8",
+      marketplace: "amazon.de"
+    });
+    expect(hasVerifiedDeliveryZip(ctx2, deliveryZipTarget("amazon.de"))).toBe(true);
+
+    markDeliveryZipVerified(ctx1, deliveryZipTarget("amazon.de"));
+    expect(hasVerifiedDeliveryZip(ctx1, deliveryZipTarget("amazon.de"))).toBe(true);
+    expect(isDeliveryZipInCooldown("amazon.de", undefined, b1.browser)).toBe(false);
+    warning.mockRestore();
   });
 });

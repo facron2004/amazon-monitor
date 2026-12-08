@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS amazon_worker_heartbeat (
   last_beat_at TEXT NOT NULL,
   version TEXT NOT NULL,
   last_job_id INTEGER,
-  last_status TEXT
+  last_status TEXT,
+  runtime_metrics_json TEXT
 );
 `;

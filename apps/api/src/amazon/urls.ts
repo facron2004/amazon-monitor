@@ -7,7 +7,7 @@ export function buildSearchUrl(keyword: KeywordMonitor, pageNo: number): string 
   search.searchParams.set("k", keyword.keyword);
   search.searchParams.set("page", String(pageNo));
   if (includeLanguageQuery() && keyword.language) {
-    search.searchParams.set("language", normalizeLocale(keyword.language));
+    search.searchParams.set("language", normalizeLocale(keyword.language).replace(/-/g, "_"));
   }
   return search.toString();
 }

@@ -73,6 +73,30 @@ describe("listProducts batch reads", () => {
     db.close();
   });
 
+  it("selects review collection targets in one query with the existing scope, order and cap", () => {
+    db.prepare("INSERT INTO organizations(id, name) VALUES (?, ?)").run(2, "Second organization");
+    db.prepare(`WITH RECURSIVE products(i) AS (
+      SELECT 1 UNION ALL SELECT i + 1 FROM products WHERE i < 1001
+    )
+    INSERT INTO own_products(org_id, marketplace, sku, asin, title, status, updated_at)
+    SELECT 1, 'amazon.com', 'SKU-' || i, CASE WHEN i = 1000 THEN ? ELSE 'ASIN-' || i END,
+      'Product ' || i, 'active', '2026-12-07T00:00:00Z' FROM products`).run("\t \u00a0");
+    const foreign = store.createProduct({ orgId: 2, marketplace: "amazon.de", sku: "FOREIGN", asin: "ASIN-FOREIGN", title: "Other product" });
+    store.createProduct({ orgId: 1, marketplace: "amazon.com", sku: "PAUSED", asin: "ASIN-PAUSED", title: "Paused", status: "paused" });
+
+    for (const orgId of [1, 2, undefined]) {
+      const expected = store.listProducts({ orgId, status: "active", limit: 1000 })
+        .filter(({ asin }) => asin.trim().length > 0)
+        .map(({ id, orgId, marketplace }) => ({ id, orgId, marketplace }));
+      statementCount = 0;
+      const targets = store.listReviewCollectionTargets(orgId);
+      expect(statementCount).toBe(1);
+      expect(targets).toEqual(expected);
+      if (orgId === 1) expect(targets).toHaveLength(999);
+      if (orgId === 2) expect(targets).toEqual([{ id: foreign.id, orgId: 2, marketplace: "amazon.de" }]);
+    }
+  });
+
   function insertProduct(sku: string, asin: string, marketplace: string, metrics: Array<{ date: string; salesAmount: number }>) {
     const product = store.createProduct({ orgId: 1, marketplace, sku, asin, title: `${sku} title` });
     productIds.set(sku, product.id);

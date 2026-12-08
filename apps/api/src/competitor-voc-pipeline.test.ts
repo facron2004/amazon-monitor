@@ -1,9 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import type { CollectedReview } from "@amazon-monitor/shared";
-import { runCompetitorVocCollection, runCompetitorVocCollectionForTarget } from "./competitor-voc-pipeline.js";
+import { runCompetitorVocCollection, runCompetitorVocCollectionForTarget, selectCompetitorVocTargets } from "./competitor-voc-pipeline.js";
 import type { AmazonReviewCollector, CollectedReviewPage } from "./amazon/review-collector.js";
-import { resetReviewCollectionCircuitBreaker } from "./review-voc-pipeline.js";
+import { runReviewVocCollectionForProduct, resetReviewCollectionCircuitBreaker } from "./review-voc-pipeline.js";
 import { runCompetitorVocQueueJob } from "./worker.js";
 import { createStore, initSchema } from "./store.js";
 
@@ -48,6 +48,31 @@ function setup() {
 }
 
 describe("competitor review VOC collection", () => {
+  it("selects active automatic targets by tier and keyword rank with existing tie order", () => {
+    const { db, store } = setup();
+    try {
+      db.prepare("INSERT INTO organizations(id, name) VALUES (?, ?)").run(2, "Second organization");
+      const insert = db.prepare(`INSERT INTO amazon_competitor_pool
+        (org_id, asin, marketplace, title, competitor_tier, latest_rank, latest_category_rank, is_key_competitor, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      insert.run(1, "CORE-SLOW", "amazon.com", "Core slow", "core", 20, 1, 1, 1);
+      insert.run(1, "CORE-B", "amazon.com", "Core B", "core", 4, 8, 0, 1);
+      insert.run(1, "CORE-A", "amazon.de", "Core A", "core", 4, 9, 1, 1);
+      insert.run(1, "RISING", "amazon.com", "Rising", "rising", 1, 1, 1, 1);
+      insert.run(1, " ", "amazon.com", "Blank ASIN", "core", 1, 1, 1, 1);
+      insert.run(1, "BLANK-MARKET", "\t\u00a0", "Blank market", "core", 1, 1, 1, 1);
+      insert.run(1, "IGNORED", "amazon.com", "Ignored", "core", 1, 1, 1, 0);
+      insert.run(2, "OTHER-ORG", "amazon.com", "Other org", "core", 1, 1, 1, 1);
+
+      expect(selectCompetitorVocTargets(store, 1, { limit: 4 }).map(({ asin }) => asin))
+        .toEqual(["CORE-A", "CORE-B", "CORE-SLOW", "RISING"]);
+      expect(selectCompetitorVocTargets(store, 1, { asins: ["RISING", "OTHER-ORG", "CORE-A"], limit: 2 })
+        .map(({ asin }) => asin)).toEqual(["RISING", "CORE-A"]);
+    } finally {
+      db.close();
+    }
+  });
+
   it("stores parsed reviews and records the sync state + task log", async () => {
     resetReviewCollectionCircuitBreaker();
     const { db, store } = setup();
@@ -166,13 +191,21 @@ describe("competitor review VOC collection", () => {
         { collector, organizationId: 1 }
       );
 
-      expect(logs).toMatchObject({ taskType: "competitor_voc_collect", status: "failed", failCount: 1 });
+      expect(logs).toMatchObject({
+        taskType: "competitor_voc_collect",
+        status: "failed",
+        failCount: 1,
+        retryable: true,
+        errorCategory: "blocked"
+      });
+      expect(logs?.retryAfterMs).toBeGreaterThan(0);
       const sync = store.getCompetitorReviewSyncState(1, "amazon.com", "B0COMP0001");
       expect(sync?.syncStatus).toBe("failed");
       expect(sync?.blockedUntil).toBeTruthy();
       expect(new Date(sync!.blockedUntil!).getTime()).toBeGreaterThan(Date.now());
 
-      // A second attempt during the cooldown is skipped without touching the page.
+      // A second attempt during the cooldown fails fast with a retryable cooldown result
+      // (including under forceRefresh: true) without touching the page.
       let attempts = 0;
       const spyCollector: AmazonReviewCollector = {
         async collect() {
@@ -180,13 +213,20 @@ describe("competitor review VOC collection", () => {
           return [page(1, [review()])];
         }
       };
-      const skipped = await runCompetitorVocCollectionForTarget(
+      const deferred = await runCompetitorVocCollectionForTarget(
         store,
         { asin: "B0COMP0001", marketplace: "amazon.com" },
         "2026-12-01",
-        { collector: spyCollector, organizationId: 1 }
+        { collector: spyCollector, organizationId: 1, forceRefresh: true }
       );
-      expect(skipped).toBeNull();
+      expect(deferred).toMatchObject({
+        taskType: "competitor_voc_collect",
+        status: "failed",
+        retryable: true,
+        deferredByCooldown: true,
+        errorCategory: "blocked"
+      });
+      expect(deferred?.retryAfterMs).toBeGreaterThan(0);
       expect(attempts).toBe(0);
     } finally {
       db.close();
@@ -244,6 +284,78 @@ describe("competitor review queue job", () => {
       });
       expect(store.listCompetitorReviewSamples({ orgId: 1, asin: competitor.asin })).toHaveLength(0);
     } finally {
+      db.close();
+    }
+  });
+
+  it("returns a failed retryable result instead of completing when a queue job hits cooldown or open breaker", async () => {
+    resetReviewCollectionCircuitBreaker();
+    process.env.AMAZON_REVIEW_BREAKER_THRESHOLD = "2";
+    const { db, store } = setup();
+    try {
+      const competitor = store.listCompetitors({ orgId: 1 })[0];
+      store.upsertCompetitorReviewSyncState({
+        orgId: 1,
+        marketplace: competitor.marketplace,
+        asin: competitor.asin,
+        syncStatus: "failed",
+        syncError: "Amazon blocked review collection",
+        blockedUntil: new Date(Date.now() + 120_000).toISOString()
+      });
+      store.pushJob("competitor_voc", competitor.id, "2026-12-02", 1, { forceRefresh: true });
+      const claimed = store.claimNextJob("worker-test", 60_000)!;
+
+      const cooldownResult = await runCompetitorVocQueueJob(store, claimed);
+      expect(cooldownResult).toMatchObject({
+        taskType: "competitor_voc_collect",
+        status: "failed",
+        retryable: true,
+        deferredByCooldown: true
+      });
+      expect(cooldownResult.retryAfterMs).toBeGreaterThan(0);
+
+      // Even when process-wide breaker trips across review_voc, competitor queue jobs defer cleanly.
+      const product = store.createProduct({
+        orgId: 1,
+        marketplace: "amazon.com",
+        sku: "SKU-BREAKER-SHARE",
+        asin: "B0SHAREBRK1",
+        title: "Shared breaker test",
+        status: "active"
+      });
+      await runReviewVocCollectionForProduct(store, product.id, "2026-12-02", {
+        organizationId: 1,
+        collector: {
+          async collect() {
+            throw new Error("Amazon blocked review collection for B0SHAREBRK1 page 1");
+          }
+        }
+      });
+      await runReviewVocCollectionForProduct(store, product.id, "2026-12-02", {
+        organizationId: 1,
+        ignoreCooldown: true,
+        collector: {
+          async collect() {
+            throw new Error("Amazon blocked review collection for B0SHAREBRK1 page 1");
+          }
+        }
+      });
+      const secondCompetitor = store.createManualCompetitor(
+        { asin: "B0COMPBRK2", marketplace: "amazon.com", title: "Breaker Competitor", brand: "Brand" },
+        1
+      );
+      store.pushJob("competitor_voc", secondCompetitor.id, "2026-12-02", 1, { forceRefresh: true });
+      const secondClaim = store.claimNextJob("worker-test", 60_000)!;
+      const breakerResult = await runCompetitorVocQueueJob(store, secondClaim);
+      expect(breakerResult).toMatchObject({
+        status: "failed",
+        retryable: true,
+        deferredByCooldown: true
+      });
+      expect(breakerResult.retryAfterMs).toBeGreaterThan(0);
+    } finally {
+      delete process.env.AMAZON_REVIEW_BREAKER_THRESHOLD;
+      resetReviewCollectionCircuitBreaker();
       db.close();
     }
   });

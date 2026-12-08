@@ -26,16 +26,22 @@ import { resolveCollectionDataSource } from "./collection-provenance.js";
 import { generateInsightEvents } from "./insights/insight-event-generator.js";
 import { evaluateDueInsightEventReviews } from "./insights/review-evaluator.js";
 import type { Store } from "./store.js";
+import { insertTaskLogWithTelemetry } from "./store/operational-store.js";
 import { isoDate } from "./pipeline.js";
 import { buildDailyReportVocSection } from "./report-voc-section.js";
-import { intEnv } from "./amazon/config.js";
 import {
   brandConcentrationThresholdPoints,
+  intEnv,
   opportunityMinProducts,
-  opportunityRatingFloor
+  opportunityRatingFloor,
+  proxyCooldownMs
 } from "./amazon/config.js";
 import { createDetailRetryHooks } from "./amazon/detail-retry.js";
+import { ProxyPool } from "./amazon/proxy-pool.js";
+import { classifyCollectionError } from "./amazon/retry.js";
 import type { CollectionPhaseStats } from "./amazon/types.js";
+import { collectionPausedForMs, recordCollectionBlocked, recordCollectionSucceeded } from "./collect-breaker.js";
+import type { CollectJobResult } from "./worker-types.js";
 
 /**
  * 类目采集数据质量分级阈值（与 CLAUDE.md 文档约定一致）：
@@ -59,6 +65,7 @@ export interface CategoryCollectionOptions {
   collector?: AmazonBestSellerCollector;
   signal?: AbortSignal;
   forceRefresh?: boolean;
+  ignoreCooldown?: boolean;
   organizationId?: number;
   dataSource?: string;
   ensureActive?: () => void;
@@ -103,17 +110,16 @@ export async function runCategoryCollectionForAll(
   store: Store,
   date = isoDate(),
   options: CategoryCollectionOptions = {}
-): Promise<CollectTaskLog[]> {
-  const logs: CollectTaskLog[] = [];
+): Promise<CollectJobResult[]> {
   const categories = store.listCategoryMonitors({ orgId: options.organizationId, status: "enabled" });
+  const logs = await runLimitedConcurrency(categories, categoryCollectionConcurrency(), async (category) => {
+    if (options.ignoreCooldown !== true && collectionPausedForMs("category_collect", category.marketplace) > 0) {
+      return null;
+    }
+    return runCategoryCollectionForMonitor(store, category.id, date, options);
+  });
 
-  logs.push(
-    ...(await runLimitedConcurrency(categories, categoryCollectionConcurrency(), (category) =>
-      runCategoryCollectionForMonitor(store, category.id, date, options)
-    ))
-  );
-
-  return logs;
+  return logs.filter((log): log is CollectJobResult => log !== null);
 }
 
 export async function runCategoryCollectionForMonitor(
@@ -121,7 +127,7 @@ export async function runCategoryCollectionForMonitor(
   categoryId: number,
   date = isoDate(),
   options: CategoryCollectionOptions = {}
-): Promise<CollectTaskLog> {
+): Promise<CollectJobResult> {
   const category = store.getCategoryMonitor(categoryId, options.organizationId);
   if (!category) {
     throw new Error(`Category monitor ${categoryId} not found`);
@@ -130,11 +136,44 @@ export async function runCategoryCollectionForMonitor(
   const startTime = new Date().toISOString();
   const t0 = Date.now();
   const collector = options.collector ?? defaultCategoryCollector;
+  const phaseStats: { value: CollectionPhaseStats | null } = { value: null };
 
   try {
     ensureCollectionActive(options);
+    const pausedForMs = options.ignoreCooldown === true
+      ? 0
+      : collectionPausedForMs("category_collect", category.marketplace);
+    if (pausedForMs > 0) {
+      const pauseReason = `Category collection paused for ${category.marketplace} after repeated blocks; retry in ${formatDuration(pausedForMs)}`;
+      console.warn(`[${ts()}] [Pipeline] - Category "${category.name}" marketplace=${category.marketplace} paused: ${pauseReason}`);
+      const log = insertTaskLogWithTelemetry(store, {
+        orgId: category.orgId,
+        taskType: "category_collect",
+        keywordId: null,
+        keyword: category.name,
+        marketplace: category.marketplace,
+        status: "failed",
+        startTime,
+        endTime: new Date().toISOString(),
+        pageCount: 0,
+        successCount: 0,
+        failCount: 1,
+        errorMessage: pauseReason,
+        retryCount: 0,
+        errorCategory: "blocked"
+      });
+      if (!hasOkCategoryBsrSnapshot(store, category.id, date)) {
+        store.markCategoryCollection(category.id, "failed");
+      }
+      return {
+        ...log,
+        retryable: true,
+        retryAfterMs: pausedForMs,
+        deferredByCooldown: true
+      };
+    }
+
     console.log(`[${ts()}] [Pipeline] Collecting category="${category.name}" marketplace=${category.marketplace} topN=${category.crawlTopN}...`);
-    const phaseStats: { value: CollectionPhaseStats | null } = { value: null };
     const pages = await collector.collect(category, date, {
       signal: options.signal,
       forceRefresh: options.forceRefresh,
@@ -348,7 +387,7 @@ export async function runCategoryCollectionForMonitor(
     const totalMs = Date.now() - t0;
     console.log(`[${ts()}] [Pipeline] ✓ Category "${category.name}" stored in ${formatDuration(Date.now() - t2)}. Total: ${formatDuration(totalMs)} (${snapshots.length} products, quality=${dataQuality})`);
 
-    const log = store.insertTaskLog({
+    const log = insertTaskLogWithTelemetry(store, {
       orgId: category.orgId,
       taskType: "category_collect",
       keywordId: null,
@@ -365,9 +404,12 @@ export async function runCategoryCollectionForMonitor(
       listMs: phaseStats.value?.listMs ?? null,
       detailMs: phaseStats.value?.detailMs ?? null,
       cardCount: phaseStats.value?.cardCount ?? null,
-      detailCount: phaseStats.value?.detailCount ?? null
+      detailCount: phaseStats.value?.detailCount ?? null,
+      detailBreakerTripped: phaseStats.value?.detailBreakerTripped ?? null,
+      zipVerified: phaseStats.value?.zipVerified ?? null
     });
     ensureCollectionActive(options);
+    recordCollectionSucceeded("category_collect", category.marketplace);
     store.markCategoryCollection(category.id, "success");
     return log;
   } catch (error) {
@@ -376,7 +418,8 @@ export async function runCategoryCollectionForMonitor(
     if (abortError) throw abortError;
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     const totalMs = Date.now() - t0;
-    console.error(`[${ts()}] [Pipeline] ✗ Category "${category.name}" FAILED after ${formatDuration(totalMs)}: ${error instanceof Error ? error.message : String(error)}`);
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`[${ts()}] [Pipeline] ✗ Category "${category.name}" FAILED after ${formatDuration(totalMs)}: ${message}`);
     if (error instanceof StrictBsrCountError) {
       store.recordBsrSnapshotQuality({
         snapshotDate: date,
@@ -395,7 +438,30 @@ export async function runCategoryCollectionForMonitor(
         issue: error.message
       });
     }
-    const log = store.insertTaskLog({
+
+    const classified = classifyCollectionError(error);
+    let retryable = classified.retryable;
+    let retryAfterMs = classified.retryAfterMs;
+    if (classified.category === "blocked" || classified.category === "throttled") {
+      retryable = true;
+      retryAfterMs = recordCollectionBlocked("category_collect", category.marketplace, {
+        retryAfterMs: classified.retryAfterMs
+      });
+    } else if (classified.category === "proxy_exhausted") {
+      retryable = true;
+      retryAfterMs = Math.max(proxyCooldownMs(), retryAfterMs ?? 0);
+    } else if (classified.category === "redirect") {
+      retryable = hasConfiguredCategoryProxy();
+      retryAfterMs = retryable ? retryAfterMs : undefined;
+    } else if (error instanceof StrictBsrCountError) {
+      retryable = true;
+    }
+    const normalizedRetryAfterMs =
+      retryable && retryAfterMs !== undefined && Number.isFinite(retryAfterMs)
+        ? Math.max(0, retryAfterMs)
+        : undefined;
+
+    const log = insertTaskLogWithTelemetry(store, {
       orgId: category.orgId,
       taskType: "category_collect",
       keywordId: null,
@@ -407,14 +473,31 @@ export async function runCategoryCollectionForMonitor(
       pageCount: error instanceof StrictBsrCountError ? error.pageCount : Math.ceil(category.crawlTopN / 50),
       successCount: error instanceof StrictBsrCountError ? error.actualCount : 0,
       failCount: 1,
-      errorMessage: error instanceof Error ? error.message : String(error),
-      retryCount: error instanceof StrictBsrCountError ? error.retryCount : 0
+      errorMessage: message,
+      retryCount: error instanceof StrictBsrCountError ? error.retryCount : 0,
+      listMs: phaseStats.value?.listMs ?? null,
+      detailMs: phaseStats.value?.detailMs ?? null,
+      cardCount: phaseStats.value?.cardCount ?? null,
+      detailCount: phaseStats.value?.detailCount ?? null,
+      errorCategory: classified.category,
+      httpStatus: classified.httpStatus ?? null,
+      detailBreakerTripped: phaseStats.value?.detailBreakerTripped ?? null,
+      zipVerified: phaseStats.value?.zipVerified ?? null
     });
     if (!hasOkCategoryBsrSnapshot(store, category.id, date)) {
       store.markCategoryCollection(category.id, "failed");
     }
-    return log;
+    return {
+      ...log,
+      retryable,
+      ...(normalizedRetryAfterMs === undefined ? {} : { retryAfterMs: normalizedRetryAfterMs })
+    };
   }
+}
+
+function hasConfiguredCategoryProxy(): boolean {
+  const diagnostics = ProxyPool.getInstance().getDiagnostics();
+  return diagnostics.configuredStaticProxies > 0 || diagnostics.dynamicApiConfigured;
 }
 
 function hasOkCategoryBsrSnapshot(store: Store, categoryId: number, date: string): boolean {

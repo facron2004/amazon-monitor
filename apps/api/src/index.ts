@@ -59,28 +59,79 @@ let storeClosed = false;
 let shutdownPromise: Promise<void> | null = null;
 let stopPruner: (() => void) | null = null;
 
+function interleaveByMarketplace<T extends { marketplace: string }>(items: readonly T[]): T[] {
+  const buckets = new Map<string, T[]>();
+  for (const item of items) {
+    const key = item.marketplace || "unknown";
+    const list = buckets.get(key) ?? [];
+    list.push(item);
+    buckets.set(key, list);
+  }
+  const queues = [...buckets.values()];
+  const interleaved: T[] = [];
+  let index = 0;
+  while (interleaved.length < items.length) {
+    let added = false;
+    for (const queue of queues) {
+      if (index < queue.length) {
+        interleaved.push(queue[index]);
+        added = true;
+      }
+    }
+    if (!added) break;
+    index += 1;
+  }
+  return interleaved;
+}
+
+function sortKeywordsByPriorityAndMarketplace<T extends { priority: "S" | "A" | "B" | "C"; id: number; marketplace: string }>(
+  keywords: readonly T[]
+): T[] {
+  const sorted = sortKeywordsByPriority(keywords);
+  const result: T[] = [];
+  for (const tier of ["S", "A", "B", "C"] as const) {
+    const slice = sorted.filter((item) => item.priority === tier);
+    result.push(...interleaveByMarketplace(slice));
+  }
+  return result;
+}
+
 function startCron() {
   if (process.env.ENABLE_CRON === "false" || cronTasks.length > 0) return;
-  const collectionTask = cron.schedule(
+  const keywordCollectionTask = cron.schedule(
     "0 9 * * *",
     createExclusiveCronRunner("daily-collection", async () => {
       const date = isoDate();
-      // 采集队列按 created_at/id 先到先执行；按 S→A→B→C 入队，队列拥塞时
-      // 核心成交词先刷新，优先级不再只是展示标签。
-      const keywords = sortKeywordsByPriority(store.listKeywords({ status: "enabled" }));
+      // Keep S->A->B->C priority ordering while round-robin interleaving marketplaces per tier.
+      const keywords = sortKeywordsByPriorityAndMarketplace(store.listKeywords({ status: "enabled" }));
       store.pushJobs("keyword", keywords, date);
-      const categories = store.listCategoryMonitors({ status: "enabled" });
-      store.pushJobs("category", categories, date);
-      // Review VOC：入队所有有 ASIN 的在售产品；新鲜度 TTL 在执行时跳过，
-      // 不会因为每日入队而增加实际页面访问。
-      const reviewProducts = store
-        .listProducts({ status: "active", limit: 1000 })
-        .filter((product) => product.asin.trim().length > 0);
-      store.pushJobs("review_voc", reviewProducts, date);
     }),
     { timezone: "Asia/Shanghai", name: "daily-collection", noOverlap: true }
   );
-  attachCronDiagnostics(collectionTask, "daily-collection");
+  attachCronDiagnostics(keywordCollectionTask, "daily-collection");
+
+  const categoryCollectionTask = cron.schedule(
+    "15 9 * * *",
+    createExclusiveCronRunner("daily-collection-categories", async () => {
+      const date = isoDate();
+      const categories = interleaveByMarketplace(store.listCategoryMonitors({ status: "enabled" }));
+      store.pushJobs("category", categories, date);
+    }),
+    { timezone: "Asia/Shanghai", name: "daily-collection-categories", noOverlap: true }
+  );
+  attachCronDiagnostics(categoryCollectionTask, "daily-collection-categories");
+
+  const reviewCollectionTask = cron.schedule(
+    "30 9 * * *",
+    createExclusiveCronRunner("daily-collection-reviews", async () => {
+      const date = isoDate();
+      // Review VOC: enqueue all active ASIN products; freshness TTL skips unchanged targets at run time.
+      const reviewProducts = interleaveByMarketplace(store.listReviewCollectionTargets());
+      store.pushJobs("review_voc", reviewProducts, date);
+    }),
+    { timezone: "Asia/Shanghai", name: "daily-collection-reviews", noOverlap: true }
+  );
+  attachCronDiagnostics(reviewCollectionTask, "daily-collection-reviews");
 
   const notificationTask = cron.schedule(
     "* * * * *",
@@ -115,7 +166,15 @@ function startCron() {
     { timezone: "Asia/Shanghai", name: "sp-api-fba-full-reconcile", noOverlap: true }
   );
   attachCronDiagnostics(spApiReconcileTask, "sp-api-fba-full-reconcile");
-  cronTasks = [collectionTask, notificationTask, spApiSalesTask, spApiInventoryTask, spApiReconcileTask];
+  cronTasks = [
+    keywordCollectionTask,
+    categoryCollectionTask,
+    reviewCollectionTask,
+    notificationTask,
+    spApiSalesTask,
+    spApiInventoryTask,
+    spApiReconcileTask
+  ];
 }
 
 export function startServer(silent = false) {

@@ -14,6 +14,11 @@ export interface BrowserPoolOptions {
   reuseEnabled(): boolean;
   /** How long a released browser stays warm before it is closed. */
   idleMs(): number;
+  /** Maximum acquisitions served by one warm browser before rotating (0 = unlimited). */
+  maxUses?: () => number;
+  /** Maximum lifetime in ms for one warm browser before rotating (0 = unlimited). */
+  maxAgeMs?: () => number;
+  now?: () => number;
 }
 
 export interface BrowserPoolStats {
@@ -31,13 +36,19 @@ export interface BrowserPoolStats {
 
 export interface BrowserPool {
   acquire(): Promise<BrowserLease>;
-  /** Close the warm browser or drain and close a pending startup. */
+  /** Close the warm browser, active unpooled browsers, and any pending startup. */
   closeShared(): Promise<void>;
   /** Forget a browser that was closed elsewhere so the pool cannot close it twice. */
   forget(browser: Browser): void;
   /** Reuse counters for the collectors UI (process-lifetime, monotonic). */
   stats(): BrowserPoolStats;
 }
+
+type DisconnectableBrowser = Browser & {
+  on?: (event: "disconnected", listener: () => void) => void;
+  off?: (event: "disconnected", listener: () => void) => void;
+  removeListener?: (event: "disconnected", listener: () => void) => void;
+};
 
 /**
  * Keeps one browser process warm between collection jobs.
@@ -48,7 +59,10 @@ export interface BrowserPool {
  * Concurrency is safe: the idle timer only starts once every lease is released.
  */
 export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
+  const now = options.now ?? Date.now;
   let shared: Browser | null = null;
+  let sharedUses = 0;
+  let sharedCreatedAt = 0;
   let pendingLaunch: Promise<Browser> | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let activeLeases = 0;
@@ -57,22 +71,71 @@ export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
   let concurrentPeak = 0;
   let idleCloses = 0;
 
+  const activeBrowsers = new Set<Browser>();
+  const leaseCounts = new Map<Browser, number>();
+  const disconnectHandlers = new Map<Browser, () => void>();
+
   const clearIdle = () => {
     if (idleTimer === undefined) return;
     clearTimeout(idleTimer);
     idleTimer = undefined;
   };
 
+  const detachDisconnect = (browser: Browser) => {
+    const handler = disconnectHandlers.get(browser);
+    if (!handler) return;
+    disconnectHandlers.delete(browser);
+    const target = browser as DisconnectableBrowser;
+    target.off?.("disconnected", handler);
+    if (!target.off) target.removeListener?.("disconnected", handler);
+  };
+
+  const closeManagedBrowser = (browser: Browser): void | Promise<void> => {
+    activeBrowsers.delete(browser);
+    detachDisconnect(browser);
+    return options.close(browser);
+  };
+
+  const attachDisconnect = (browser: Browser) => {
+    if (disconnectHandlers.has(browser)) return;
+    const handler = () => {
+      activeBrowsers.delete(browser);
+      disconnectHandlers.delete(browser);
+      if (shared === browser) {
+        shared = null;
+        sharedUses = 0;
+        sharedCreatedAt = 0;
+        clearIdle();
+      }
+    };
+    disconnectHandlers.set(browser, handler);
+    (browser as DisconnectableBrowser).on?.("disconnected", handler);
+  };
+
+  const isSharedExpired = (browser: Browser): boolean => {
+    if (!browser.isConnected()) return true;
+    const maxUses = options.maxUses?.() ?? 0;
+    if (maxUses > 0 && sharedUses >= maxUses) return true;
+    const maxAgeMs = options.maxAgeMs?.() ?? 0;
+    if (maxAgeMs > 0 && now() - sharedCreatedAt >= maxAgeMs) return true;
+    return false;
+  };
+
   const scheduleIdleClose = () => {
     clearIdle();
     idleTimer = setTimeout(() => {
       idleTimer = undefined;
-      if (activeLeases > 0) return;
+      if ((shared && (leaseCounts.get(shared) ?? 0) > 0) || activeLeases > 0) return;
       const browser = shared;
       shared = null;
-      if (browser) {
+      sharedUses = 0;
+      sharedCreatedAt = 0;
+      if (browser && browser.isConnected()) {
         idleCloses += 1;
-        void options.close(browser);
+        void closeManagedBrowser(browser);
+      } else if (browser) {
+        activeBrowsers.delete(browser);
+        detachDisconnect(browser);
       }
     }, options.idleMs());
     const timer = idleTimer as { unref?: () => void };
@@ -82,6 +145,7 @@ export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
   const leaseFor = (browser: Browser): BrowserLease => {
     activeLeases += 1;
     concurrentPeak = Math.max(concurrentPeak, activeLeases);
+    leaseCounts.set(browser, (leaseCounts.get(browser) ?? 0) + 1);
     let released = false;
     return {
       browser,
@@ -89,15 +153,26 @@ export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
         if (released) return;
         released = true;
         activeLeases = Math.max(0, activeLeases - 1);
-        if (options.reuseEnabled() && shared === browser && browser.isConnected()) {
-          if (activeLeases === 0) scheduleIdleClose();
+        const remaining = Math.max(0, (leaseCounts.get(browser) ?? 1) - 1);
+        if (remaining === 0) {
+          leaseCounts.delete(browser);
+        } else {
+          leaseCounts.set(browser, remaining);
+        }
+
+        if (options.reuseEnabled() && shared === browser && !isSharedExpired(browser)) {
+          if (remaining === 0 && activeLeases === 0) scheduleIdleClose();
           return;
         }
         if (shared === browser) {
           shared = null;
+          sharedUses = 0;
+          sharedCreatedAt = 0;
           clearIdle();
         }
-        void options.close(browser);
+        if (remaining === 0) {
+          void closeManagedBrowser(browser);
+        }
       }
     };
   };
@@ -105,6 +180,8 @@ export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
   const launchBrowser = async (): Promise<Browser> => {
     const browser = await options.launch();
     launches += 1;
+    activeBrowsers.add(browser);
+    attachDisconnect(browser);
     return browser;
   };
 
@@ -113,12 +190,19 @@ export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
       if (!options.reuseEnabled()) {
         return leaseFor(await launchBrowser());
       }
-      if (shared && !shared.isConnected()) {
+      if (shared && isSharedExpired(shared)) {
+        const retired = shared;
         shared = null;
+        sharedUses = 0;
+        sharedCreatedAt = 0;
         clearIdle();
+        if ((leaseCounts.get(retired) ?? 0) === 0) {
+          void closeManagedBrowser(retired);
+        }
       }
       if (shared) {
         clearIdle();
+        sharedUses += 1;
         reuses += 1;
         return leaseFor(shared);
       }
@@ -126,10 +210,17 @@ export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
       const launch = pendingLaunch ??= launchBrowser();
       try {
         const browser = await launch;
-        if (pendingLaunch === launch) shared = browser;
+        if (pendingLaunch === launch) {
+          shared = browser;
+          sharedUses = 1;
+          sharedCreatedAt = now();
+        }
         // Shutdown can detach this launch while Chromium is booting.
         if (shared !== browser) throw new Error("Shared browser pool closed during startup");
-        if (reuseLaunch) reuses += 1;
+        if (reuseLaunch) {
+          sharedUses += 1;
+          reuses += 1;
+        }
         return leaseFor(browser);
       } finally {
         if (pendingLaunch === launch) pendingLaunch = null;
@@ -138,14 +229,24 @@ export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
 
     async closeShared() {
       clearIdle();
-      const browser = shared;
       const launch = pendingLaunch;
       shared = null;
+      sharedUses = 0;
+      sharedCreatedAt = 0;
       pendingLaunch = null;
-      if (browser) await options.close(browser);
+      const browsersToClose = [...activeBrowsers];
+      activeBrowsers.clear();
+      for (const browser of browsersToClose) {
+        detachDisconnect(browser);
+        await options.close(browser);
+      }
       if (launch) {
         const startingBrowser = await launch.catch(() => null);
-        if (startingBrowser) await options.close(startingBrowser);
+        if (startingBrowser) {
+          activeBrowsers.delete(startingBrowser);
+          detachDisconnect(startingBrowser);
+          await options.close(startingBrowser);
+        }
       }
     },
 
@@ -154,8 +255,12 @@ export function createBrowserPool(options: BrowserPoolOptions): BrowserPool {
     },
 
     forget(browser) {
+      activeBrowsers.delete(browser);
+      detachDisconnect(browser);
       if (shared !== browser) return;
       shared = null;
+      sharedUses = 0;
+      sharedCreatedAt = 0;
       clearIdle();
     }
   };

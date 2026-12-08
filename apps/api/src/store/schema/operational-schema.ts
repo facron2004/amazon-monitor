@@ -71,7 +71,11 @@ CREATE TABLE IF NOT EXISTS amazon_collect_task_log (
   helpful_page_count INTEGER,
   helpful_review_count INTEGER,
   top_star_page_count INTEGER,
-  top_star_review_count INTEGER
+  top_star_review_count INTEGER,
+  error_category TEXT,
+  http_status INTEGER,
+  detail_breaker_tripped INTEGER,
+  zip_verified INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_collect_task_log_org_id ON amazon_collect_task_log(org_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_collect_task_log_org_time ON amazon_collect_task_log(org_id, start_time);

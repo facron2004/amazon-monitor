@@ -7,10 +7,101 @@ import {
   type ChangeRow,
   type TaskLogRow
 } from "./operational-mappers.js";
-import { normalizeCollectErrorForGrouping, type AlertLog } from "@amazon-monitor/shared";
+import {
+  normalizeCollectErrorForGrouping,
+  type AlertLog,
+  type CollectFailureSummary,
+  type CollectTaskLog
+} from "@amazon-monitor/shared";
+import { classifyCollectionError } from "../amazon/retry.js";
 import { isoDateOffset } from "./date-utils.js";
+import { ensureColumn } from "./migration-utils.js";
 import { buildWhere, clampLimit, clampOffset, insertRowsInBatches, nowIso, whereEq, withTransaction } from "./sql-utils.js";
 import type { Store } from "./types.js";
+
+export interface TaskLogTelemetryFields {
+  errorCategory?: string | null;
+  httpStatus?: number | null;
+  detailBreakerTripped?: boolean | null;
+  zipVerified?: boolean | null;
+}
+
+export type CollectTaskLogWithTelemetry = CollectTaskLog & TaskLogTelemetryFields;
+export type InsertTaskLogInput = Parameters<Store["insertTaskLog"]>[0] & TaskLogTelemetryFields;
+
+export interface CollectFailureMarketplaceRow {
+  marketplace: string;
+  totalJobs: number;
+  failedJobs: number;
+  blockedJobs: number;
+}
+
+export interface CollectFailureSummaryExtended extends CollectFailureSummary {
+  byErrorCategory: Record<string, number>;
+  byMarketplace: CollectFailureMarketplaceRow[];
+}
+
+type ExtendedTaskLogRow = TaskLogRow & {
+  error_category?: string | null;
+  http_status?: number | null;
+  detail_breaker_tripped?: number | boolean | null;
+  zip_verified?: number | boolean | null;
+};
+
+function encodeOptionalBoolean(value: boolean | null | undefined): number | null {
+  if (value === undefined || value === null) return null;
+  return value ? 1 : 0;
+}
+
+function decodeOptionalBoolean(value: number | boolean | null | undefined): boolean | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "boolean") return value;
+  return Number(value) === 1;
+}
+
+function decodeOptionalInteger(value: number | null | undefined): number | null {
+  if (value === undefined || value === null) return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.trunc(parsed) : null;
+}
+
+function mapTaskLogWithTelemetry(row: ExtendedTaskLogRow): CollectTaskLogWithTelemetry {
+  return {
+    ...mapTaskLog(row),
+    errorCategory: row.error_category ?? null,
+    httpStatus: decodeOptionalInteger(row.http_status),
+    detailBreakerTripped: decodeOptionalBoolean(row.detail_breaker_tripped),
+    zipVerified: decodeOptionalBoolean(row.zip_verified)
+  };
+}
+
+/** Insert a task log entry while preserving structured telemetry columns beyond shared `Store` types. */
+export function insertTaskLogWithTelemetry(store: Store, input: InsertTaskLogInput): CollectTaskLogWithTelemetry {
+  return (store.insertTaskLog as (payload: InsertTaskLogInput) => CollectTaskLogWithTelemetry)(input);
+}
+
+/** Extract optional telemetry columns from a `CollectTaskLog` record. */
+export function extractTaskLogTelemetry(log: CollectTaskLog): TaskLogTelemetryFields {
+  const extended = log as CollectTaskLogWithTelemetry;
+  return {
+    errorCategory: extended.errorCategory ?? null,
+    httpStatus: extended.httpStatus ?? null,
+    detailBreakerTripped: extended.detailBreakerTripped ?? null,
+    zipVerified: extended.zipVerified ?? null
+  };
+}
+
+/** Extract failure category and marketplace breakdown when provided by the operational store. */
+export function extractCollectFailureDiagnostics(summary: CollectFailureSummary): {
+  byErrorCategory: Record<string, number>;
+  byMarketplace: CollectFailureMarketplaceRow[];
+} {
+  const extended = summary as CollectFailureSummary & Partial<CollectFailureSummaryExtended>;
+  return {
+    byErrorCategory: extended.byErrorCategory ?? {},
+    byMarketplace: extended.byMarketplace ?? []
+  };
+}
 
 type OperationalStoreMethods = Pick<
   Store,
@@ -37,7 +128,22 @@ type OperationalStoreMethods = Pick<
   | "getDailyReport"
 >;
 
-export function createOperationalStore(db: StoreDatabase): OperationalStoreMethods {
+type OperationalStoreReturn = Omit<
+  OperationalStoreMethods,
+  "insertTaskLog" | "listTaskLogs" | "getCollectFailureSummary"
+> & {
+  insertTaskLog(input: InsertTaskLogInput): CollectTaskLogWithTelemetry;
+  listTaskLogs(limit?: number, offset?: number, orgId?: number): CollectTaskLogWithTelemetry[];
+  getCollectFailureSummary(days: number, orgId?: number): CollectFailureSummaryExtended;
+};
+
+export function createOperationalStore(db: StoreDatabase): OperationalStoreReturn {
+  if (db.dialect !== "postgres") {
+    ensureColumn(db, "amazon_collect_task_log", "error_category", "TEXT");
+    ensureColumn(db, "amazon_collect_task_log", "http_status", "INTEGER");
+    ensureColumn(db, "amazon_collect_task_log", "detail_breaker_tripped", "INTEGER");
+    ensureColumn(db, "amazon_collect_task_log", "zip_verified", "INTEGER");
+  }
   return {
     deleteDailyChangesForKeywordDate(keyword, date, orgId) {
       const { sql: where, params } = buildWhere(
@@ -209,8 +315,9 @@ export function createOperationalStore(db: StoreDatabase): OperationalStoreMetho
           `INSERT INTO amazon_collect_task_log
            (org_id, task_type, keyword_id, keyword, marketplace, status, start_time, end_time, page_count, success_count, fail_count, error_message, retry_count,
             list_ms, detail_ms, card_count, detail_count, critical_page_count, critical_review_count,
-            helpful_page_count, helpful_review_count, top_star_page_count, top_star_review_count)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
+            helpful_page_count, helpful_review_count, top_star_page_count, top_star_review_count,
+            error_category, http_status, detail_breaker_tripped, zip_verified)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`
         )
         .get(
           input.orgId ?? 1,
@@ -235,36 +342,62 @@ export function createOperationalStore(db: StoreDatabase): OperationalStoreMetho
           input.helpfulPageCount ?? null,
           input.helpfulReviewCount ?? null,
           input.topStarPageCount ?? null,
-          input.topStarReviewCount ?? null
-        ) as unknown as TaskLogRow;
-      return mapTaskLog(row);
+          input.topStarReviewCount ?? null,
+          input.errorCategory ?? null,
+          input.httpStatus ?? null,
+          encodeOptionalBoolean(input.detailBreakerTripped),
+          encodeOptionalBoolean(input.zipVerified)
+        ) as unknown as ExtendedTaskLogRow;
+      return mapTaskLogWithTelemetry(row);
     },
 
     getKeywordSerpCoverage(days, orgId) {
       const clampedDays = Math.min(90, Math.max(1, Math.floor(days)));
       const startDate = isoDateOffset(nowIso().slice(0, 10), -(clampedDays - 1));
       const rows = db.prepare(`
-        SELECT s.keyword AS keyword,
-               s.marketplace AS marketplace,
-               s.snapshot_date AS date,
-               COUNT(*) AS cards,
-               COUNT(DISTINCT s.page_no) AS pages
-        FROM amazon_keyword_serp_snapshot s
-        INNER JOIN amazon_keyword_monitor m ON m.id = s.keyword_id
-        WHERE s.snapshot_date >= ? AND (CAST(? AS TEXT) IS NULL OR m.org_id = ?)
-        GROUP BY s.keyword_id, s.keyword, s.marketplace, s.snapshot_date
-        ORDER BY s.snapshot_date DESC, s.keyword
-      `).all(startDate, orgId ?? null, orgId ?? null) as unknown as Array<{
+        WITH snapshot_coverage AS (
+          SELECT s.keyword_id AS keyword_id,
+                 s.keyword AS keyword,
+                 s.marketplace AS marketplace,
+                 s.snapshot_date AS date,
+                 COUNT(*) AS cards,
+                 COUNT(DISTINCT s.page_no) AS pages
+          FROM amazon_keyword_serp_snapshot s
+          INNER JOIN amazon_keyword_monitor m ON m.id = s.keyword_id
+          WHERE s.snapshot_date >= ? AND (CAST(? AS TEXT) IS NULL OR m.org_id = ?)
+          GROUP BY s.keyword_id, s.keyword, s.marketplace, s.snapshot_date
+        ),
+        summary_per_day AS (
+          SELECT keyword_id,
+                 snapshot_date,
+                 MAX(NULLIF(results_per_page, 0)) AS results_per_page
+          FROM amazon_keyword_serp_summary
+          WHERE snapshot_date >= ?
+          GROUP BY keyword_id, snapshot_date
+        )
+        SELECT sc.keyword AS keyword,
+               sc.marketplace AS marketplace,
+               sc.date AS date,
+               sc.cards AS cards,
+               sc.pages AS pages,
+               spd.results_per_page AS results_per_page
+        FROM snapshot_coverage sc
+        LEFT JOIN summary_per_day spd
+          ON spd.keyword_id = sc.keyword_id AND spd.snapshot_date = sc.date
+        ORDER BY sc.date DESC, sc.keyword
+      `).all(startDate, orgId ?? null, orgId ?? null, startDate) as unknown as Array<{
         keyword: string;
         marketplace: string;
         date: string;
         cards: number;
         pages: number;
+        results_per_page: number | null;
       }>;
       return rows.map((row) => {
         const cards = Number(row.cards ?? 0);
         const pages = Number(row.pages ?? 0);
-        const baseline = pages * 16;
+        const rawPerPage = Number(row.results_per_page ?? 48);
+        const baseline = pages * (Number.isFinite(rawPerPage) && rawPerPage > 0 ? rawPerPage : 48);
         return {
           keyword: row.keyword,
           marketplace: row.marketplace,
@@ -292,7 +425,7 @@ export function createOperationalStore(db: StoreDatabase): OperationalStoreMetho
                     ? "EXTRACT(EPOCH FROM CAST(end_time AS timestamptz) - CAST(start_time AS timestamptz))"
                     : "(julianday(end_time) - julianday(start_time)) * 86400"} END) AS avg_duration
            FROM amazon_collect_task_log
-           WHERE task_type IN ('keyword_collect', 'category_collect')
+           WHERE task_type IN ('keyword_collect', 'category_collect', 'review_voc_collect', 'competitor_voc_collect')
              AND start_time >= ?
              AND (CAST(? AS TEXT) IS NULL OR org_id = ?)
            GROUP BY date, task_type, marketplace
@@ -335,7 +468,7 @@ export function createOperationalStore(db: StoreDatabase): OperationalStoreMetho
       const rows = orgId === undefined
         ? db.prepare("SELECT * FROM amazon_collect_task_log ORDER BY id DESC LIMIT ? OFFSET ?").all(clamped, off)
         : db.prepare("SELECT * FROM amazon_collect_task_log WHERE org_id = ? ORDER BY id DESC LIMIT ? OFFSET ?").all(orgId, clamped, off);
-      return (rows as unknown as TaskLogRow[]).map(mapTaskLog);
+      return (rows as unknown as ExtendedTaskLogRow[]).map(mapTaskLogWithTelemetry);
     },
 
     getCollectFailureSummary(days, orgId) {
@@ -356,6 +489,74 @@ export function createOperationalStore(db: StoreDatabase): OperationalStoreMetho
           total_jobs: number;
           failed_jobs: number;
         }>;
+      const byMarketplaceRows = db
+        .prepare(
+          `SELECT marketplace,
+                  COUNT(*) AS total_jobs,
+                  SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed_jobs,
+                  SUM(CASE WHEN status = 'failed' AND error_category IN ('blocked', 'throttled') THEN 1 ELSE 0 END) AS blocked_jobs
+           FROM amazon_collect_task_log
+           WHERE start_time >= ? AND (CAST(? AS TEXT) IS NULL OR org_id = ?)
+           GROUP BY marketplace
+           ORDER BY failed_jobs DESC, total_jobs DESC`
+        )
+        .all(startDate, orgId ?? null, orgId ?? null) as unknown as Array<{
+          marketplace: string | null;
+          total_jobs: number;
+          failed_jobs: number;
+          blocked_jobs: number;
+        }>;
+      const marketplaceMap = new Map<string, CollectFailureMarketplaceRow>();
+      for (const row of byMarketplaceRows) {
+        const key = row.marketplace && row.marketplace.length > 0 ? row.marketplace : "unknown";
+        const existing = marketplaceMap.get(key) ?? { marketplace: key, totalJobs: 0, failedJobs: 0, blockedJobs: 0 };
+        existing.totalJobs += Number(row.total_jobs ?? 0);
+        existing.failedJobs += Number(row.failed_jobs ?? 0);
+        existing.blockedJobs += Number(row.blocked_jobs ?? 0);
+        marketplaceMap.set(key, existing);
+      }
+
+      const categoryRows = db
+        .prepare(
+          `SELECT error_category, COUNT(*) AS cnt
+           FROM amazon_collect_task_log
+           WHERE status = 'failed'
+             AND error_category IS NOT NULL AND error_category <> ''
+             AND start_time >= ? AND (CAST(? AS TEXT) IS NULL OR org_id = ?)
+           GROUP BY error_category`
+        )
+        .all(startDate, orgId ?? null, orgId ?? null) as unknown as Array<{
+          error_category: string;
+          cnt: number;
+        }>;
+      const byErrorCategory: Record<string, number> = {};
+      for (const row of categoryRows) {
+        byErrorCategory[row.error_category] = Number(row.cnt ?? 0);
+      }
+      const uncategorizedFailedRows = db
+        .prepare(
+          `SELECT marketplace, error_message
+           FROM amazon_collect_task_log
+           WHERE status = 'failed'
+             AND (error_category IS NULL OR error_category = '')
+             AND start_time >= ? AND (CAST(? AS TEXT) IS NULL OR org_id = ?)
+           ORDER BY id DESC
+           LIMIT 1000`
+        )
+        .all(startDate, orgId ?? null, orgId ?? null) as unknown as Array<{
+          marketplace: string | null;
+          error_message: string | null;
+        }>;
+      for (const row of uncategorizedFailedRows) {
+        const category = row.error_message ? classifyCollectionError(row.error_message).category : "unknown";
+        byErrorCategory[category] = (byErrorCategory[category] ?? 0) + 1;
+        if (category === "blocked" || category === "throttled") {
+          const mpKey = row.marketplace && row.marketplace.length > 0 ? row.marketplace : "unknown";
+          const entry = marketplaceMap.get(mpKey);
+          if (entry) entry.blockedJobs += 1;
+        }
+      }
+
       // Group in JS after normalising: the same failure differs only by ASIN/URL/
       // timestamp per run, so exact SQL grouping would fragment every occurrence.
       const failedRows = db
@@ -406,6 +607,9 @@ export function createOperationalStore(db: StoreDatabase): OperationalStoreMetho
       const topErrors = [...grouped.values()]
         .sort((left, right) => right.count - left.count || left.taskType.localeCompare(right.taskType))
         .slice(0, 8);
+      const byMarketplace = [...marketplaceMap.values()].sort(
+        (left, right) => right.failedJobs - left.failedJobs || right.totalJobs - left.totalJobs
+      );
       return {
         byType: byType.map((row) => ({
           taskType: row.task_type,
@@ -413,7 +617,9 @@ export function createOperationalStore(db: StoreDatabase): OperationalStoreMetho
           failedJobs: Number(row.failed_jobs ?? 0)
         })),
         topErrors,
-        daily
+        daily,
+        byErrorCategory,
+        byMarketplace
       };
     },
 
@@ -425,7 +631,7 @@ export function createOperationalStore(db: StoreDatabase): OperationalStoreMetho
           `SELECT COUNT(*) AS jobs,
                   SUM(CASE WHEN error_message LIKE '%Partial collection%' THEN 1 ELSE 0 END) AS partial_jobs
            FROM amazon_collect_task_log
-           WHERE task_type = 'keyword_collect' AND start_time >= ?
+           WHERE task_type = 'keyword_collect' AND status = 'success' AND start_time >= ?
              AND (CAST(? AS TEXT) IS NULL OR org_id = ?)`
         )
         .get(startDate, orgId ?? null, orgId ?? null) as { jobs: number; partial_jobs: number } | undefined;
@@ -433,7 +639,7 @@ export function createOperationalStore(db: StoreDatabase): OperationalStoreMetho
         .prepare(
           `SELECT keyword, COUNT(*) AS partial_jobs
            FROM amazon_collect_task_log
-           WHERE task_type = 'keyword_collect' AND start_time >= ?
+           WHERE task_type = 'keyword_collect' AND status = 'success' AND start_time >= ?
              AND error_message LIKE '%Partial collection%'
              AND (CAST(? AS TEXT) IS NULL OR org_id = ?)
            GROUP BY keyword

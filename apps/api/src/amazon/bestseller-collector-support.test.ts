@@ -4,9 +4,14 @@ import type { BestSellerProductInput, CategoryMonitor } from "@amazon-monitor/sh
 
 vi.mock("./browser.js", async (importOriginal) => ({
   ...await importOriginal<typeof import("./browser.js")>(),
-  launchAmazonBrowser: vi.fn()
+  launchAmazonBrowser: vi.fn(),
+  acquireAmazonBrowser: vi.fn(),
+  getBrowserProxyUrl: vi.fn(() => null),
+  reportBrowserProxyFailure: vi.fn(),
+  reportBrowserProxySuccess: vi.fn()
 }));
-vi.mock("./page-guards.js", () => ({
+vi.mock("./page-guards.js", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./page-guards.js")>(),
   assertCategoryNotBlocked: vi.fn(async () => undefined)
 }));
 vi.mock("./context.js", async () => {
@@ -15,7 +20,7 @@ vi.mock("./context.js", async () => {
 });
 
 import { createAmazonContext } from "./context.js";
-import { launchAmazonBrowser } from "./browser.js";
+import { acquireAmazonBrowser, getBrowserProxyUrl, launchAmazonBrowser } from "./browser.js";
 import { DETAIL_PAGE_BUDGET_MS, SCROLL_PASS_BUDGET_MS } from "./deadline.js";
 import type { BestSellerCardCounts } from "./parsers/bestseller-card-parser.js";
 import { DetailFailureBreaker } from "./detail-failure-breaker.js";
@@ -29,12 +34,39 @@ describe("bestseller collector support", () => {
     vi.mocked(createAmazonContext).mockResolvedValue(context as unknown as BrowserContext);
 
     await createBestSellerContext(browser, "amazon.com");
+    expect(createAmazonContext).toHaveBeenCalledWith(
+      browser,
+      expect.objectContaining({
+        locale: "en-US",
+        acceptLanguage: "en-US,en;q=0.9",
+        marketplace: "amazon.com",
+        initialCookies: [{ name: "i18n-prefs", value: "USD", domain: ".amazon.com", path: "/" }]
+      })
+    );
     expect(context.addCookies).toHaveBeenCalledWith([{ name: "i18n-prefs", value: "USD", domain: ".amazon.com", path: "/" }]);
 
     await createBestSellerContext(browser, "amazon.de");
+    expect(createAmazonContext).toHaveBeenLastCalledWith(
+      browser,
+      expect.objectContaining({
+        locale: "de-DE",
+        acceptLanguage: "de-DE,de;q=0.9,en;q=0.8",
+        marketplace: "amazon.de",
+        initialCookies: [{ name: "i18n-prefs", value: "EUR", domain: ".amazon.de", path: "/" }]
+      })
+    );
     expect(context.addCookies).toHaveBeenLastCalledWith([{ name: "i18n-prefs", value: "EUR", domain: ".amazon.de", path: "/" }]);
 
     await createBestSellerContext(browser, "amazon.ca");
+    expect(createAmazonContext).toHaveBeenLastCalledWith(
+      browser,
+      expect.objectContaining({
+        locale: "en-CA",
+        acceptLanguage: "en-CA,en;q=0.9",
+        marketplace: "amazon.ca",
+        initialCookies: [{ name: "i18n-prefs", value: "CAD", domain: ".amazon.ca", path: "/" }]
+      })
+    );
     expect(context.addCookies).toHaveBeenLastCalledWith([{ name: "i18n-prefs", value: "CAD", domain: ".amazon.ca", path: "/" }]);
     expect(context.addCookies).toHaveBeenCalledTimes(3);
   });
@@ -152,6 +184,76 @@ describe("bestseller collector support", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("acquires a fresh browser lease during recovery when proxies are active and populates detailCache", async () => {
+    vi.stubEnv("AMAZON_DETAIL_MIN_REQUEST_INTERVAL_MS", "0");
+    vi.stubEnv("AMAZON_DETAIL_JITTER_MS", "0");
+    const release = vi.fn();
+    const recoveryPage = {
+      route: vi.fn(async () => undefined),
+      on: vi.fn(),
+      off: vi.fn(),
+      isClosed: vi.fn(() => false),
+      goto: vi.fn(async () => undefined),
+      waitForLoadState: vi.fn(async () => undefined),
+      waitForTimeout: vi.fn(async () => undefined),
+      waitForFunction: vi.fn().mockRejectedValue(new Error("none")),
+      evaluate: vi.fn(async () => ({
+        title: "Recovered Ice Maker",
+        brand: "Acme",
+        storeUrl: null,
+        couponText: null,
+        dealBadge: null,
+        currentPrice: 59.99,
+        originalPrice: null,
+        currency: "$",
+        rating: 4.7,
+        reviewCount: 320,
+        iceType: "nugget",
+        bsrRank: 2,
+        bsrCategory: "Ice Makers",
+        bsrText: "Best Sellers Rank #2 in Ice Makers",
+        bestsellerRanks: [],
+        cardBadge: null,
+        boughtInPastMonth: null,
+        sellerText: null,
+        availabilityText: null,
+        ratingDistribution: null,
+        hasAplusContent: false,
+        hasVideo: false,
+        hasBrandStory: false,
+        dateFirstAvailable: null
+      })),
+      locator: vi.fn(() => ({
+        first: vi.fn().mockReturnThis(),
+        isVisible: vi.fn(async () => true),
+        innerText: vi.fn(async () => "Recovered"),
+        count: vi.fn(async () => 0)
+      })),
+      title: vi.fn(async () => "Amazon.com"),
+      close: vi.fn(async () => undefined)
+    };
+    const recoveryContext = {
+      addCookies: vi.fn(async () => undefined),
+      newPage: vi.fn(async () => recoveryPage),
+      close: vi.fn(async () => undefined)
+    } as unknown as BrowserContext;
+    const recoveryBrowser = { isConnected: () => true } as unknown as Browser;
+    const sharedBrowser = { isConnected: () => true } as unknown as Browser;
+    vi.mocked(getBrowserProxyUrl).mockImplementation((b) => (b === sharedBrowser ? "http://proxy.local:8080" : null));
+    vi.mocked(acquireAmazonBrowser).mockResolvedValueOnce({ browser: recoveryBrowser, release });
+    vi.mocked(createAmazonContext).mockResolvedValueOnce(recoveryContext);
+
+    const pages = [{ pageNo: 1, products: [createBestSellerProduct({ reviewCount: null })] }];
+    const detailCache = new Map();
+    await recoverMissingCriticalMetricsInFreshContext(createCategoryMonitor(), pages, "2026-12-07", sharedBrowser, {}, detailCache);
+
+    expect(acquireAmazonBrowser).toHaveBeenCalledOnce();
+    expect(release).toHaveBeenCalledOnce();
+    expect(pages[0].products[0]).toMatchObject({ rating: 4.7, reviewCount: 320 });
+    expect(detailCache.size).toBe(1);
+    vi.unstubAllEnvs();
   });
 });
 

@@ -9,24 +9,26 @@ import { formatLocalDateTime, statusText } from "../../utils/formatters";
 import { cleanCollectorError } from "../../utils/collector-error-display";
 import {
   collectorDetailShareWarning,
-  collectorTaskTypeLabels,
+  collectorErrorCategoryLabel,
+  collectorErrorCategoryTone,
+  collectorLogPhaseTitle,
+  collectorLogTargetLabel,
+  collectorMaxQueueRetries,
   collectorTrendSummary,
-  isReviewVocLog,
+  collectorTypeLabel,
   reviewCriticalPassSummary
 } from "../../utils/collector-display";
-import type { CollectTaskLog } from "@amazon-monitor/shared";
+import type { CollectorTaskLog } from "../../api-types";
 
 const store = useCollectorsStore();
 const { canWrite } = useWriteAccess("manage_collection");
 const pruning = ref(false);
-const { logs, logsTotal, logsLimit, logsCurrentPage, loading, logsLoading, loadedAt, error, durationTrend, reviewCriticalStats } = storeToRefs(store);
+const { logs, logsTotal, logsLimit, logsCurrentPage, loading, logsLoading, loadedAt, error, durationTrend, reviewCriticalStats, limits } = storeToRefs(store);
 
-function logTypeLabel(taskType: string): string {
-  if (taskType === "keyword_collect") return collectorTaskTypeLabels.keyword;
-  if (taskType === "category_collect") return collectorTaskTypeLabels.category;
-  if (taskType === "review_voc_collect") return collectorTaskTypeLabels.review_voc;
-  if (taskType === "data_source_sync") return collectorTaskTypeLabels.data_source_sync;
-  return taskType || "-";
+const maxRetries = computed(() => collectorMaxQueueRetries(limits.value));
+
+function logErrorCategory(log: CollectorTaskLog): string | null {
+  return log.errorCategory?.trim() || null;
 }
 
 function logDuration(startTime: string, endTime: string | null): string {
@@ -40,20 +42,8 @@ function logDuration(startTime: string, endTime: string | null): string {
 }
 
 /** Tooltip for the duration cell: how much of the job went to SERP vs detail pages. */
-function logPhaseTitle(log: CollectTaskLog): string | undefined {
-  const formatMs = (value: number) => (value < 1_000 ? `${Math.round(value)}ms` : `${(value / 1_000).toFixed(1)} 秒`);
-  const parts: string[] = [];
-  if (typeof log.listMs === "number") parts.push(`列表 ${formatMs(log.listMs)}`);
-  if (typeof log.detailMs === "number") parts.push(`详情 ${formatMs(log.detailMs)}`);
-  if (typeof log.cardCount === "number") parts.push(`${log.cardCount} 张卡片`);
-  if (typeof log.detailCount === "number") parts.push(`${log.detailCount} 个详情页`);
-  if (typeof log.criticalPageCount === "number" && log.criticalPageCount > 0) {
-    parts.push(`差评补采 ${log.criticalPageCount} 页 / ${log.criticalReviewCount ?? 0} 条`);
-  }
-  if (typeof log.helpfulPageCount === "number" && log.helpfulPageCount > 0) {
-    parts.push(`有用评论补采 ${log.helpfulPageCount} 页 / ${log.helpfulReviewCount ?? 0} 条`);
-  }
-  return parts.length > 0 ? parts.join(" · ") : undefined;
+function logPhaseTitle(log: CollectorTaskLog): string | undefined {
+  return collectorLogPhaseTitle(log);
 }
 
 const trendSummary = computed(() => collectorTrendSummary(durationTrend.value));
@@ -124,12 +114,22 @@ const logEmptyMessage = computed(() => {
           <tr v-for="log in logs" :key="log.id">
             <td>{{ formatLocalDateTime(log.startTime) }}</td>
             <td :title="logPhaseTitle(log)">{{ logDuration(log.startTime, log.endTime) }}</td>
-            <td>{{ logTypeLabel(log.taskType) }}</td>
-            <td><strong>{{ isReviewVocLog(log) && log.keyword ? `SKU ${log.keyword}` : (log.keyword || "-") }}</strong></td>
+            <td>{{ collectorTypeLabel(log.taskType) }}</td>
+            <td><strong>{{ collectorLogTargetLabel(log) }}</strong></td>
             <td>{{ log.marketplace || "-" }}</td>
             <td><span :class="['collector-status', `is-${log.status}`]">{{ statusText(log.status) }}</span></td>
-            <td>{{ log.pageCount }}</td><td>{{ log.successCount }}</td><td>{{ log.failCount }}</td><td>{{ log.retryCount }}</td>
-            <td class="collector-error-cell"><span :title="cleanCollectorError(log.errorMessage) || undefined">{{ cleanCollectorError(log.errorMessage) || "-" }}</span></td>
+            <td>{{ log.pageCount }}</td><td>{{ log.successCount }}</td><td>{{ log.failCount }}</td><td :title="`最大重试 ${maxRetries} 次`">{{ log.retryCount }}</td>
+            <td class="collector-error-cell">
+              <div class="collector-error-cell-inner">
+                <span
+                  v-if="logErrorCategory(log)"
+                  :class="['ap-pill', 'collector-category-pill', `collector-pill--${collectorErrorCategoryTone(logErrorCategory(log))}`]"
+                >{{ collectorErrorCategoryLabel(logErrorCategory(log)) }}</span>
+                <span class="collector-error-text" :title="cleanCollectorError(log.errorMessage) || undefined">
+                  {{ cleanCollectorError(log.errorMessage) || "-" }}
+                </span>
+              </div>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -152,3 +152,47 @@ const logEmptyMessage = computed(() => {
     </footer>
   </section>
 </template>
+
+<style scoped>
+.collector-error-cell-inner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.collector-error-cell .collector-category-pill {
+  display: inline-flex;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.collector-error-cell .collector-error-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.collector-pill--danger {
+  color: var(--apple-red-text);
+  background: var(--apple-red-tint);
+  border-color: var(--apple-red-border);
+}
+
+.collector-pill--warning {
+  color: var(--apple-orange-text);
+  background: var(--apple-orange-tint);
+  border-color: var(--apple-orange-border);
+}
+
+.collector-pill--info {
+  color: var(--color-info-text);
+  background: var(--apple-blue-tint);
+  border-color: var(--apple-blue-border);
+}
+
+.collector-pill--neutral {
+  color: var(--apple-label-secondary);
+  background: var(--apple-fill-tertiary);
+  border-color: var(--apple-separator);
+}
+</style>

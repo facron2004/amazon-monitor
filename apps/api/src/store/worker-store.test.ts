@@ -2,6 +2,7 @@ import { describe, expect, it, beforeEach } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { hostname } from "node:os";
 import { openAppStore, createStore, initSchema } from "../store.js";
+import { extractWorkerRuntimeMetrics, type WorkerHeartbeatWithRuntimeInput } from "./worker-store.js";
 
 describe("WorkerStore", () => {
   let store: ReturnType<typeof openAppStore>;
@@ -140,5 +141,54 @@ describe("WorkerStore", () => {
     } finally {
       db.close();
     }
+  });
+
+  it("persists and parses runtime telemetry snapshots on worker heartbeat rows", () => {
+    const payload = {
+      capturedAt: "2026-12-07T08:00:00.000Z",
+      browserPool: { launches: 2, reuses: 5, concurrentPeak: 2, activeLeases: 1, idleCloses: 0 },
+      proxyPool: {
+        configuredStaticProxies: 1,
+        activeStaticProxies: 1,
+        coolingDownStaticProxies: 0,
+        maxFailures: 3,
+        dynamicApiConfigured: false,
+        dynamicApiFailureCount: 0,
+        directConnectionRequests: 0,
+        exhaustedEvents: 0,
+        lastExhaustedAt: null,
+        failClosed: false
+      },
+      pacers: {
+        search: { minIntervalMs: 3000, jitterMs: 1500, blockPenaltyMs: 30000, consecutiveBlocks: 0, cooldownRemainingMs: 0 }
+      },
+      breakers: [
+        {
+          taskType: "keyword_collect",
+          marketplace: "amazon.com",
+          consecutiveBlocks: 3,
+          pausedUntil: "2026-12-07T08:15:00.000Z",
+          pausedForMs: 900_000
+        }
+      ],
+      detailCache: {
+        hits: 10,
+        misses: 2,
+        bySource: { keyword: { hits: 8, misses: 1 }, category: { hits: 2, misses: 1 } }
+      }
+    };
+
+    const heartbeat: WorkerHeartbeatWithRuntimeInput = {
+      workerId: "telemetry-worker",
+      pid: process.pid,
+      host: hostname(),
+      startedAt: new Date().toISOString(),
+      version: "1.0.0",
+      runtimeMetricsJson: JSON.stringify(payload)
+    };
+    (store.recordWorkerHeartbeat as (input: WorkerHeartbeatWithRuntimeInput) => void)(heartbeat);
+
+    const parsed = extractWorkerRuntimeMetrics(store.getWorkerStatus());
+    expect(parsed).toEqual(payload);
   });
 });

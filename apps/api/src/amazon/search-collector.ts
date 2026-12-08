@@ -1,12 +1,22 @@
 import type { BrowserContext, Page } from "playwright";
 import type { KeywordMonitor, SerpProductInput } from "@amazon-monitor/shared";
 import { abortableDelay, abortableWait, type AbortableCollectOptions, throwIfAborted } from "./abort.js";
-import { acquireAmazonBrowser, installResourceBlocker, waitForNetworkIdleIfEnabled } from "./browser.js";
+import {
+  acquireAmazonBrowser,
+  getBrowserProxyUrl,
+  installResourceBlocker,
+  reportBrowserProxyFailure,
+  reportBrowserProxySuccess,
+  waitForNetworkIdleIfEnabled
+} from "./browser.js";
 import {
   acceptLanguage,
+  includeLanguageQuery,
+  maxDetailProducts,
   normalizeLocale,
   normalizeMarketplaceHost,
   pageDelayMs,
+  retryJitterRatio,
   searchExpectedCards,
   searchRetryCount,
   searchRetryDelayMs,
@@ -19,11 +29,27 @@ import { closeAmazonContext, createAmazonContext, deliveryZipTarget, hasVerified
 import { hasCollectionBudget, boundedTimeoutMs, canStartFirstListPage, LIST_PAGE_BUDGET_MS, SCROLL_PASS_BUDGET_MS } from "./deadline.js";
 import { collectPageProductDetailRanks, type DetailRankCacheValue } from "./detail-collector.js";
 import { DetailFailureBreaker } from "./detail-failure-breaker.js";
-import { assertMarketplaceFidelity } from "./marketplace-fidelity.js";
-import { assertNotBlocked, saveCollectorScreenshot, waitForContentOrChallenge } from "./page-guards.js";
+import { assertMarketplaceFidelity, isMarketplaceRedirectError } from "./marketplace-fidelity.js";
+import {
+  AmazonSignInWallError,
+  AmazonThrottleError,
+  assertNotBlocked,
+  assertResponseNotThrottled,
+  saveCollectorScreenshot,
+  waitForContentOrChallenge
+} from "./page-guards.js";
 import { SEARCH_CARD_SELECTOR, extractSearchCards, extractSearchResultMeta, probeSearchCards, type SearchResultMeta } from "./parsers/search-card-parser.js";
+import { ProxyPool } from "./proxy-pool.js";
 import { formatDuration } from "../log.js";
-import { isRetryableSearchError } from "./retry.js";
+import { jitteredDelayMs, sharedSearchRequestPacer, type RequestPacer } from "./request-pacer.js";
+import {
+  classifyCollectionError,
+  computeRetryDelayMs,
+  isAmazonBlockError,
+  isAmazonThrottleError,
+  isRetryableSearchError,
+  isRobotCheckGatePassed
+} from "./retry.js";
 import type { AmazonSearchCollector, CollectedSearchPage } from "./types.js";
 import { buildSearchUrl } from "./urls.js";
 
@@ -31,34 +57,55 @@ import { buildSearchUrl } from "./urls.js";
 // and delivery scope reuse detail reads instead of reloading every page.
 const sharedDetailRankCache = new Map<string, DetailRankCacheValue>();
 
+function hasConfiguredProxies(): boolean {
+  const diag = ProxyPool.getInstance().getDiagnostics();
+  return diag.configuredStaticProxies > 0 || diag.dynamicApiConfigured;
+}
+
 export class PlaywrightAmazonSearchCollector implements AmazonSearchCollector {
   private readonly detailRankCache = sharedDetailRankCache;
 
   async collect(keyword: KeywordMonitor, date: string, options: AbortableCollectOptions = {}): Promise<CollectedSearchPage[]> {
     const label = `Keyword "${keyword.keyword}"`;
     if (!canStartFirstListPage(options, label)) return [];
-    const lease = await acquireAmazonBrowser();
+    const pacer = sharedSearchRequestPacer();
+    let lease = await acquireAmazonBrowser();
     let context: BrowserContext | undefined;
+    let page: Page | undefined;
 
     try {
       if (!canStartFirstListPage(options, label)) return [];
-      context = await createAmazonContext(lease.browser, {
-        locale: normalizeLocale(keyword.language),
-        acceptLanguage: acceptLanguage(keyword.language),
-        marketplace: keyword.marketplace,
-        zipCode: keyword.zipCode,
-        signal: options.signal
-      });
+      const openSession = async (): Promise<{
+        context: BrowserContext;
+        page: Page;
+        detailCacheScope: "verified" | "unverified";
+      }> => {
+        const nextContext = await createAmazonContext(lease.browser, {
+          locale: normalizeLocale(keyword.language),
+          acceptLanguage: acceptLanguage(keyword.language),
+          marketplace: keyword.marketplace,
+          zipCode: keyword.zipCode,
+          signal: options.signal
+        });
+        const nextScope = hasVerifiedDeliveryZip(nextContext, deliveryZipTarget(keyword.marketplace, keyword.zipCode))
+          ? "verified"
+          : "unverified";
+        const nextPage = await nextContext.newPage();
+        await installResourceBlocker(nextPage);
+        return { context: nextContext, page: nextPage, detailCacheScope: nextScope };
+      };
+
+      const initialSession = await openSession();
+      context = initialSession.context;
+      page = initialSession.page;
+      let detailCacheScope = initialSession.detailCacheScope;
+
       if (!canStartFirstListPage(options, label)) return [];
       // Share the cross-job detail cache even when the delivery ZIP could not be
       // verified: the cache key carries the delivery scope, so values read under
       // Amazon's own location are reused by other unverified jobs only.
       const detailRankCache = this.detailRankCache;
-      const detailCacheScope = hasVerifiedDeliveryZip(context, deliveryZipTarget(keyword.marketplace, keyword.zipCode))
-        ? "verified" : "unverified";
 
-      let page = await context.newPage();
-      await installResourceBlocker(page);
       const pages: CollectedSearchPage[] = [];
       // One breaker per job: detail pages are the expensive half of the run, so a
       // throttled streak stops enrichment instead of eating the whole time budget.
@@ -86,36 +133,42 @@ export class PlaywrightAmazonSearchCollector implements AmazonSearchCollector {
         let products: SerpProductInput[] = [];
         let pageMeta: SearchResultMeta | null = null;
         let loadedUrl = url;
+        let lastErrorWasRobotGatePassed = false;
         for (let attempt = 1; attempt <= searchRetryCount(); attempt += 1) {
           try {
             throwIfAborted(options.signal);
             // Never let one slow page sit on the full configured timeout when the job
             // is already near its deadline.
             const navigationTimeout = boundedTimeoutMs(options.deadlineAt, timeoutMs());
-            if (attempt > 1) {
-              await loadSearchViaHomePage(page, keyword, pageNo, url, navigationTimeout);
+            if (attempt > 1 && !lastErrorWasRobotGatePassed) {
+              await loadSearchViaHomePage(page, keyword, pageNo, url, navigationTimeout, options, date, pacer);
             } else {
-              await page.goto(url, { waitUntil: "domcontentloaded", timeout: navigationTimeout });
+              await pacer.waitForSlot(options.signal);
+              const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: navigationTimeout });
+              await assertResponseNotThrottled(
+                response ?? null,
+                `"${keyword.keyword}" page ${pageNo}`,
+                "Search",
+                () => saveCollectorScreenshot(page!, keyword, pageNo, date, "blocked")
+              );
             }
+            lastErrorWasRobotGatePassed = false;
             await waitForNetworkIdleIfEnabled(page, navigationTimeout);
             await assertMarketplaceFidelity(page, keyword.marketplace, `keyword "${keyword.keyword}" page ${pageNo}`);
             await assertNotBlocked(page, keyword, pageNo, date);
             const ready = await waitForContentOrChallenge(page, SEARCH_CARD_SELECTOR, navigationTimeout);
-            if (ready === "challenge") {
-              // The gate can mount after the initial body read. Re-run the guard so the
-              // caller gets the canonical (non-retryable) block error instead of a
-              // retryable "no cards" timeout — retrying a challenge just burns the
-              // whole job budget.
+            if (ready === "challenge" || ready === "timeout") {
+              // The gate, sign-in wall, or temporary error can mount after the initial body read.
               await assertNotBlocked(page, keyword, pageNo, date);
             }
             if (ready !== "content") {
               const screenshot = await saveCollectorScreenshot(page, keyword, pageNo, date, "no-search-cards");
-              throw new Error(`page.waitForSelector: Timeout ${timeoutMs()}ms exceeded. Screenshot: ${screenshot}`);
+              throw new Error(`page.waitForSelector: Timeout ${navigationTimeout}ms exceeded. Screenshot: ${screenshot}`);
             }
             const extracted = await extractSearchCardsWithScroll(page, {
               signal: options.signal,
               deadlineAt: options.deadlineAt,
-              assertPageReady: () => assertNotBlocked(page, keyword, pageNo, date)
+              assertPageReady: () => assertNotBlocked(page!, keyword, pageNo, date)
             });
             products = extracted.products;
             pageMeta = extracted.meta;
@@ -129,44 +182,128 @@ export class PlaywrightAmazonSearchCollector implements AmazonSearchCollector {
               throw new Error(`Amazon search returned zero product cards for "${keyword.keyword}" page ${pageNo}.`);
             }
             loadedUrl = page.url();
+            pacer.recordSuccess();
             console.log(`[Collector] Keyword "${keyword.keyword}" page ${pageNo}: ${products.length} cards.`);
             break;
           } catch (error) {
-            if (attempt >= searchRetryCount() || !isRetryableSearchError(error)) {
+            const classified = classifyCollectionError(error);
+            if (
+              isAmazonBlockError(error) ||
+              isAmazonThrottleError(error) ||
+              isMarketplaceRedirectError(error) ||
+              error instanceof AmazonSignInWallError
+            ) {
+              pacer.noteBlock(classified.retryAfterMs);
+            }
+            if (
+              isAmazonBlockError(error) ||
+              isAmazonThrottleError(error) ||
+              isMarketplaceRedirectError(error) ||
+              classified.category === "network" ||
+              classified.category === "proxy_exhausted" ||
+              error instanceof AmazonSignInWallError
+            ) {
+              reportBrowserProxyFailure(lease.browser);
+            }
+            const canRetryRedirect = hasConfiguredProxies() && isMarketplaceRedirectError(error);
+            const retryable = isRetryableSearchError(error) || canRetryRedirect;
+            if (attempt >= searchRetryCount() || !retryable || !hasCollectionBudget(options.deadlineAt, LIST_PAGE_BUDGET_MS)) {
               throw error;
             }
+            lastErrorWasRobotGatePassed = isRobotCheckGatePassed(classified.message);
             await page.close().catch(() => undefined);
-            await abortableDelay(searchRetryDelayMs() * attempt, options.signal);
-            page = await context.newPage();
-            await installResourceBlocker(page);
+            page = undefined;
+            if (!lastErrorWasRobotGatePassed) {
+              const retryDelay = computeRetryDelayMs({
+                baseDelayMs: searchRetryDelayMs(),
+                attempt,
+                jitterRatio: retryJitterRatio(),
+                retryAfterMs: classified.retryAfterMs
+              });
+              await abortableDelay(retryDelay, options.signal);
+            }
+            const shouldRotateSession =
+              classified.category === "network" ||
+              classified.category === "redirect" ||
+              classified.category === "throttled";
+            if (shouldRotateSession) {
+              await closeAmazonContext(context);
+              context = undefined;
+              lease.release();
+              lease = await acquireAmazonBrowser();
+              const rotated = await openSession();
+              context = rotated.context;
+              page = rotated.page;
+              detailCacheScope = rotated.detailCacheScope;
+            } else {
+              page = await context.newPage();
+              await installResourceBlocker(page);
+            }
           }
         }
 
         listMs += Date.now() - listStartedAt;
         cardCount += products.length;
         const detailStartedAt = Date.now();
-        const detailResult = await collectPageProductDetailRanks(
-          context, keyword, products, pageNo, date, products.length, detailRankCache,
-          { ...options, detailBreaker, detailCacheScope }
-        );
+        let detailResult: { products: SerpProductInput[]; collectedCount: number };
+        try {
+          detailResult = await collectPageProductDetailRanks(
+            context,
+            keyword,
+            products,
+            pageNo,
+            date,
+            Math.min(products.length, maxDetailProducts()),
+            detailRankCache,
+            { ...options, detailBreaker, detailCacheScope }
+          );
+        } catch (error) {
+          const classified = classifyCollectionError(error);
+          if (isAmazonBlockError(error) || isAmazonThrottleError(error)) {
+            pacer.noteBlock(classified.retryAfterMs);
+          }
+          if (
+            isAmazonBlockError(error) ||
+            isAmazonThrottleError(error) ||
+            isMarketplaceRedirectError(error) ||
+            classified.category === "proxy_exhausted"
+          ) {
+            reportBrowserProxyFailure(lease.browser);
+          }
+          throw error;
+        }
         detailMs += Date.now() - detailStartedAt;
         detailCount += detailResult.collectedCount;
 
         pages.push({ pageNo, products: detailResult.products, url: loadedUrl, meta: pageMeta });
 
         if (pageNo < pageCount) {
-          await abortableWait(page.waitForTimeout(pageDelayMs()), options.signal);
+          const delayMs = jitteredDelayMs(pageDelayMs(), retryJitterRatio());
+          await abortableWait(page.waitForTimeout(delayMs).catch(() => undefined), options.signal);
         }
       }
 
+      if (pages.length > 0) {
+        reportBrowserProxySuccess(lease.browser);
+      }
       console.log(
         `[Collector] Keyword "${keyword.keyword}" done in ${formatDuration(Date.now() - startedAt)}: ` +
           `${pages.length}/${pageCount} pages, ${cardCount} cards, ${detailCount} details read ` +
           `(list ${formatDuration(listMs)}, detail ${formatDuration(detailMs)})`
       );
-      options.onPhaseStats?.({ pageCount: pages.length, cardCount, detailCount, listMs, detailMs });
+      options.onPhaseStats?.({
+        pageCount: pages.length,
+        cardCount,
+        detailCount,
+        listMs,
+        detailMs,
+        detailBreakerTripped: detailBreaker.isTripped,
+        zipVerified: detailCacheScope === "verified",
+        proxyUsed: getBrowserProxyUrl(lease.browser)
+      });
       return pages;
     } finally {
+      await page?.close().catch(() => undefined);
       await closeAmazonContext(context);
       lease.release();
     }
@@ -198,15 +335,17 @@ export async function extractSearchCardsWithScroll(
   const expected = searchExpectedCards();
   const maxPasses = searchScrollPasses();
   // The results header states how many cards this layout puts on one page. When
-  // the first paint already fills that page there is nothing to lazy-load, so the
-  // scroll passes are skipped instead of probing for cards that cannot arrive.
+  // the first paint already fills that page (organic cards >= perPage, and
+  // perPage is plausible >= 10), there is nothing to lazy-load.
   const meta = await page.evaluate(extractSearchResultMeta).catch(() => null);
-  const pageSize = meta && Number.isFinite(meta.perPage) && meta.perPage > 0 ? meta.perPage : null;
+  const pageSize = meta && Number.isFinite(meta.perPage) && meta.perPage >= 10 && meta.start >= 1 ? meta.perPage : null;
   const targetCount = pageSize ? Math.min(expected, pageSize) : expected;
-  if (maxPasses <= 0 || products.length >= targetCount) {
-    if (pageSize && products.length >= targetCount) {
+  const organicCount = products.filter((product) => !product.isSponsored).length;
+  const alreadyFull = pageSize ? organicCount >= targetCount : products.length >= targetCount;
+  if (maxPasses <= 0 || alreadyFull) {
+    if (pageSize && alreadyFull) {
       console.log(
-        `[Collector] SERP page rendered ${products.length}/${pageSize} cards (${meta?.text}); lazy-load scroll skipped.`
+        `[Collector] SERP page rendered ${organicCount}/${pageSize} organic cards (${meta?.text}); lazy-load scroll skipped.`
       );
     }
     return { products, meta };
@@ -224,7 +363,7 @@ export async function extractSearchCardsWithScroll(
       break;
     }
     await scrollSearchResults(page, pass);
-    await abortableWait(page.waitForTimeout(searchScrollDelayMs()), options.signal);
+    await abortableWait(page.waitForTimeout(searchScrollDelayMs()).catch(() => undefined), options.signal);
     await options.assertPageReady?.();
     const lastPass = pass + 1 === maxPasses || !hasCollectionBudget(options.deadlineAt, SCROLL_PASS_BUDGET_MS);
     // Count intermediate batches without reading commercial fields. Parse the final
@@ -250,9 +389,10 @@ export async function extractSearchCardsWithScroll(
  * helpers into the page context.
  */
 async function scrollSearchResults(page: Page, pass: number): Promise<void> {
+  const selectorLiteral = JSON.stringify(SEARCH_CARD_SELECTOR);
   await page
     .evaluate(`(() => {
-      const cards = Array.from(document.querySelectorAll('[data-component-type="s-search-result"][data-asin]'));
+      const cards = Array.from(document.querySelectorAll(${selectorLiteral}));
       const target = cards[Math.min(cards.length - 1, Math.max(0, ${pass} * 8 + 7))];
       if (target) target.scrollIntoView({ block: 'center', inline: 'nearest' });
       window.scrollBy(0, Math.max(900, Math.floor(window.innerHeight * 0.9)));
@@ -263,26 +403,57 @@ async function scrollSearchResults(page: Page, pass: number): Promise<void> {
 
 /**
  * Retry path: rebuild the search from the home page, which is the shape Amazon
- * serves when a direct SERP request is throttled. Four navigations, so every one
- * of them gets the budget-clamped timeout rather than the configured ceiling.
+ * serves when a direct SERP request is throttled. Every navigation step uses
+ * the shared pacer, HTTP status guard, and remaining deadline budget.
  */
 async function loadSearchViaHomePage(
   page: Page,
   keyword: KeywordMonitor,
   pageNo: number,
   targetUrl: string,
-  navigationTimeout = timeoutMs()
+  navigationTimeout: number,
+  options: AbortableCollectOptions,
+  date: string,
+  pacer: RequestPacer
 ): Promise<void> {
   const host = normalizeMarketplaceHost(keyword.marketplace);
-  await page.goto(`https://${host}/`, { waitUntil: "domcontentloaded", timeout: navigationTimeout });
-  await page.waitForSelector("#twotabsearchtextbox", { timeout: navigationTimeout });
+  await pacer.waitForSlot(options.signal);
+  const homeTimeout = boundedTimeoutMs(options.deadlineAt, navigationTimeout);
+  const homeResponse = await page.goto(`https://${host}/`, { waitUntil: "domcontentloaded", timeout: homeTimeout });
+  await assertResponseNotThrottled(
+    homeResponse ?? null,
+    `"${keyword.keyword}" home`,
+    "Search",
+    () => saveCollectorScreenshot(page, keyword, pageNo, date, "blocked")
+  );
+  await assertNotBlocked(page, keyword, pageNo, date, homeResponse ?? null);
+
+  const searchTimeout = boundedTimeoutMs(options.deadlineAt, navigationTimeout);
+  await page.waitForSelector("#twotabsearchtextbox", { timeout: searchTimeout });
   await page.fill("#twotabsearchtextbox", keyword.keyword);
-  await Promise.all([
-    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: navigationTimeout }).catch(() => undefined),
+
+  await pacer.waitForSlot(options.signal);
+  const submitTimeout = boundedTimeoutMs(options.deadlineAt, navigationTimeout);
+  const [submitResponse] = await Promise.all([
+    page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: submitTimeout }),
     page.click("#nav-search-submit-button")
   ]);
+  await assertResponseNotThrottled(
+    submitResponse ?? null,
+    `"${keyword.keyword}" page 1`,
+    "Search",
+    () => saveCollectorScreenshot(page, keyword, pageNo, date, "blocked")
+  );
 
-  if (pageNo > 1) {
-    await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: timeoutMs() });
+  if (pageNo > 1 || (includeLanguageQuery() && Boolean(keyword.language))) {
+    await pacer.waitForSlot(options.signal);
+    const targetTimeout = boundedTimeoutMs(options.deadlineAt, navigationTimeout);
+    const targetResponse = await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: targetTimeout });
+    await assertResponseNotThrottled(
+      targetResponse ?? null,
+      `"${keyword.keyword}" page ${pageNo}`,
+      "Search",
+      () => saveCollectorScreenshot(page, keyword, pageNo, date, "blocked")
+    );
   }
 }

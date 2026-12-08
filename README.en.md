@@ -6,7 +6,7 @@
 <p>From keyword and category collection to competitor insight, SKU operations and human-approved AI actions.</p>
 
 <p>
-  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.24.0-2563eb?style=flat-square" alt="Version 1.24.0"></a>
+  <a href="CHANGELOG.md"><img src="https://img.shields.io/badge/version-1.25.0-2563eb?style=flat-square" alt="Version 1.25.0"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/Node.js-22.12%2B-339933?style=flat-square&amp;logo=nodedotjs&amp;logoColor=white" alt="Node.js 22.12 or later"></a>
   <a href="apps/web/package.json"><img src="https://img.shields.io/badge/Vue-3-4FC08D?style=flat-square&amp;logo=vuedotjs&amp;logoColor=white" alt="Vue 3"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&amp;logo=typescript&amp;logoColor=white" alt="TypeScript 5.9"></a>

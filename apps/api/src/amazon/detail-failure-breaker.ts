@@ -18,6 +18,8 @@ export function detailFailureLimit(): number {
   return intEnv("AMAZON_COLLECT_DETAIL_FAILURE_LIMIT", 5, 0, 100);
 }
 
+export type DetailFailureKind = "blocked" | "throttled" | "transient" | "not_found";
+
 /**
  * Consecutive-failure breaker for detail-page collection. A single success resets
  * the streak, so an occasional deleted/unavailable product never trips it.
@@ -40,12 +42,27 @@ export class DetailFailureBreaker {
     return this.limit;
   }
 
-  /** Records a failed detail read; returns true when this failure trips the breaker. */
-  recordFailure(): boolean {
+  /**
+   * Records a failed detail read; returns true when this failure trips the breaker.
+   *
+   * - `"blocked"`: trips immediately (1 occurrence) so detail workers stop hammering.
+   * - `"throttled"`: weighs 2 toward the consecutive failure limit.
+   * - `"transient"`: weighs 1 (default).
+   * - `"not_found"`: missing/deleted ASINs do not advance or poison the streak.
+   */
+  recordFailure(kind: DetailFailureKind = "transient"): boolean {
     if (this.limit <= 0 || this.tripped) {
       return false;
     }
-    this.consecutiveFailures += 1;
+    if (kind === "not_found") {
+      return false;
+    }
+    if (kind === "blocked") {
+      this.consecutiveFailures = Math.max(this.consecutiveFailures + 1, this.limit);
+      this.tripped = true;
+      return true;
+    }
+    this.consecutiveFailures += kind === "throttled" ? 2 : 1;
     if (this.consecutiveFailures >= this.limit) {
       this.tripped = true;
       return true;

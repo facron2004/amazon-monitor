@@ -4,6 +4,7 @@ import {
   MarketplaceRedirectError,
   assertMarketplaceFidelity,
   detectMarketplaceRedirect,
+  isMarketplaceRedirectError,
   marketplaceFidelityMode,
   resetMarketplaceFidelityWarnings,
   servedHostOf
@@ -20,10 +21,15 @@ function pageAt(url: string): Page {
 }
 
 describe("marketplace redirect detection", () => {
-  it("treats www and non-www of the same site as the same market", () => {
+  it("treats www, m., smile., and bare domains of the same site as the same market", () => {
     expect(detectMarketplaceRedirect("https://www.amazon.com/s?k=ice+maker", "amazon.com")).toBeNull();
     expect(detectMarketplaceRedirect("https://amazon.com/s?k=ice+maker", "www.amazon.com")).toBeNull();
-    expect(detectMarketplaceRedirect("https://www.amazon.co.uk/dp/B0TEST", "UK")).toBeNull();
+    expect(detectMarketplaceRedirect("https://m.amazon.com/s?k=ice+maker", "amazon.com")).toBeNull();
+    expect(detectMarketplaceRedirect("https://smile.amazon.co.uk/dp/B0TEST", "UK")).toBeNull();
+    expect(detectMarketplaceRedirect("https://m.amazon.sg/s?k=ice+maker", "amazon.com")).toMatchObject({
+      requestedHost: "www.amazon.com",
+      servedHost: "m.amazon.sg"
+    });
   });
 
   it("flags the geo redirect that silently mixes markets", () => {
@@ -96,5 +102,17 @@ describe("marketplace fidelity guard", () => {
     await expect(assertMarketplaceFidelity(pageAt("https://www.amazon.sg/"), "amazon.com", "keyword 1")).resolves.toBeUndefined();
     await expect(assertMarketplaceFidelity(pageAt("https://www.amazon.com/"), "amazon.com", "keyword 2")).resolves.toBeUndefined();
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("identifies MarketplaceRedirectError instances and serialized redirect errors", () => {
+    const err = new MarketplaceRedirectError(
+      { requestedHost: "www.amazon.com", servedHost: "www.amazon.sg", servedUrl: "https://www.amazon.sg/" },
+      "keyword 1"
+    );
+    expect(isMarketplaceRedirectError(err)).toBe(true);
+    expect(isMarketplaceRedirectError({ name: "MarketplaceRedirectError", message: "redirected" })).toBe(true);
+    expect(isMarketplaceRedirectError(new Error("Amazon redirected keyword 1 from www.amazon.com to www.amazon.sg: ..."))).toBe(true);
+    expect(isMarketplaceRedirectError(new Error("Timeout"))).toBe(false);
+    expect(isMarketplaceRedirectError(null)).toBe(false);
   });
 });

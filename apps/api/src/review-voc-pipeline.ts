@@ -2,6 +2,7 @@ import { isoDate, type CollectTaskLog, type CollectedReview, type ProductReviewS
 import { abortErrorIfSignaled, throwIfAborted } from "./amazon/abort.js";
 import { runLimitedConcurrency } from "./amazon/concurrency.js";
 import {
+  proxyCooldownMs,
   reviewBlockedCooldownMs,
   reviewBreakerPauseMs,
   reviewBreakerThreshold,
@@ -15,14 +16,19 @@ import {
   type AmazonReviewCollector,
   type ReviewCollectTarget
 } from "./amazon/review-collector.js";
-import { isAmazonReviewBlockError } from "./amazon/retry.js";
+import { ProxyPool } from "./amazon/proxy-pool.js";
+import { classifyCollectionError, isAmazonReviewBlockError } from "./amazon/retry.js";
+import type { CollectionBreakerState } from "./collect-breaker.js";
 import type { Store } from "./store.js";
+import { insertTaskLogWithTelemetry } from "./store/operational-store.js";
 import type { CollectJobResult } from "./worker-types.js";
 
 export interface ReviewVocCollectionOptions {
   collector?: AmazonReviewCollector;
   signal?: AbortSignal;
   forceRefresh?: boolean;
+  /** Explicitly bypass active cooldown/breaker windows (manual CLI override only). */
+  ignoreCooldown?: boolean;
   ensureActive?: () => void;
   organizationId?: number;
 }
@@ -65,6 +71,19 @@ export function resetReviewCollectionCircuitBreaker(): void {
   reviewCollectionPausedUntil = 0;
 }
 
+/** Snapshot of the process-wide review collection breaker when active or tripped. */
+export function getReviewCollectionBreakerState(now = Date.now()): CollectionBreakerState | null {
+  const pausedForMs = Math.max(0, reviewCollectionPausedUntil - now);
+  if (consecutiveBlockedReviews <= 0 && pausedForMs <= 0) return null;
+  return {
+    taskType: REVIEW_TASK_LOG_TYPE,
+    marketplace: "global",
+    consecutiveBlocks: consecutiveBlockedReviews,
+    pausedUntil: pausedForMs > 0 ? new Date(reviewCollectionPausedUntil).toISOString() : null,
+    pausedForMs
+  };
+}
+
 /** A terminal, operator-actionable failure — never retried by the queue. */
 class ReviewVocTerminalError extends Error {
   public override readonly name = "ReviewVocTerminalError";
@@ -100,9 +119,7 @@ export async function runReviewVocCollectionForAll(
   date = isoDate(),
   options: ReviewVocCollectionOptions = {}
 ): Promise<CollectTaskLog[]> {
-  const products = store
-    .listProducts({ orgId: options.organizationId, status: "active", limit: 1000 })
-    .filter((product) => product.asin.trim().length > 0);
+  const products = store.listReviewCollectionTargets(options.organizationId);
   return runLimitedConcurrency(products, reviewCollectionConcurrency(), (product) =>
     runReviewVocCollectionForProduct(store, product.id, date, options));
 }
@@ -140,7 +157,7 @@ export async function runReviewVocCollectionForProduct(
     // ── Circuit breaker: fail fast while the pause window is active.
     ensureActive();
     const pausedForMs = reviewCollectionPausedUntil - Date.now();
-    if (pausedForMs > 0 && options.forceRefresh !== true) {
+    if (pausedForMs > 0 && options.ignoreCooldown !== true) {
       throw new ReviewVocCooldownError(
         `Review collection is paused after repeated blocks; retry in ${formatDuration(pausedForMs)}`,
         pausedForMs
@@ -150,20 +167,19 @@ export async function runReviewVocCollectionForProduct(
     // ── Freshness skip: within TTL the job completes without a page visit
     // and without a task log. A success log here is noise — nothing was
     // collected — and a failed log would make the queue retry a fresh product.
+    // Force refresh bypasses freshness TTL, never an active cooldown/breaker.
     const syncState = store.getProductReviewSyncState(productId, options.organizationId);
-    if (options.forceRefresh !== true) {
-      if (syncStateFresh(syncState)) {
-        const skipped = `synced ${formatHoursAgo(syncState?.lastSuccessAt ?? "")} ago, within TTL`;
-        console.log(`[${ts()}] [ReviewVoc] - sku=${productSku} skipped: ${skipped}`);
-        return skippedReviewResult(product.orgId, productSku, productMarketplace, startTime, skipped);
-      }
-      const blockedForMs = syncStateBlockedForMs(syncState);
-      if (blockedForMs > 0) {
-        throw new ReviewVocCooldownError(
-          `Review collection for ${productSku} is cooling down after a block; retry in ${formatDuration(blockedForMs)}`,
-          blockedForMs
-        );
-      }
+    if (options.forceRefresh !== true && syncStateFresh(syncState)) {
+      const skipped = `synced ${formatHoursAgo(syncState?.lastSuccessAt ?? "")} ago, within TTL`;
+      console.log(`[${ts()}] [ReviewVoc] - sku=${productSku} skipped: ${skipped}`);
+      return skippedReviewResult(product.orgId, productSku, productMarketplace, startTime, skipped);
+    }
+    const blockedForMs = syncStateBlockedForMs(syncState);
+    if (blockedForMs > 0 && options.ignoreCooldown !== true) {
+      throw new ReviewVocCooldownError(
+        `Review collection for ${productSku} is cooling down after a block; retry in ${formatDuration(blockedForMs)}`,
+        blockedForMs
+      );
     }
 
     ensureActive();
@@ -300,9 +316,11 @@ export async function runReviewVocCollectionForProduct(
       `[${ts()}] [ReviewVoc] ✗ product=${productSku} FAILED after ${formatDuration(Date.now() - t0)}: ${message}`
     );
 
-    // ── Blocked: per-product cooldown + process-wide breaker.
-    if (isAmazonReviewBlockError(error)) {
-      const cooldownMs = recordReviewCollectionBlocked();
+    const classified = classifyCollectionError(error);
+
+    // ── Blocked / Throttled: per-product cooldown + process-wide breaker.
+    if (isAmazonReviewBlockError(error) || classified.category === "blocked" || classified.category === "throttled") {
+      const cooldownMs = Math.max(recordReviewCollectionBlocked(), classified.retryAfterMs ?? 0);
       if (productExisted) {
         try {
           const previous = store.getProductReviewSyncState(productId, options.organizationId);
@@ -327,7 +345,9 @@ export async function runReviewVocCollectionForProduct(
         successCount: 0,
         errorMessage: message,
         retryable: true,
-        retryAfterMs: cooldownMs
+        retryAfterMs: cooldownMs,
+        errorCategory: isAmazonReviewBlockError(error) ? "blocked" : classified.category,
+        httpStatus: classified.httpStatus ?? null
       });
     }
 
@@ -342,7 +362,9 @@ export async function runReviewVocCollectionForProduct(
         successCount: 0,
         errorMessage: error.message,
         retryable: true,
-        retryAfterMs: error.retryAfterMs
+        retryAfterMs: error.retryAfterMs,
+        deferredByCooldown: true,
+        errorCategory: "blocked"
       });
     }
 
@@ -355,6 +377,16 @@ export async function runReviewVocCollectionForProduct(
       }
     }
     const terminal = error instanceof ReviewVocTerminalError;
+    let retryable = !terminal;
+    let retryAfterMs: number | undefined;
+    if (classified.category === "proxy_exhausted") {
+      retryable = true;
+      retryAfterMs = proxyCooldownMs();
+    } else if (classified.category === "redirect") {
+      retryable = !terminal && hasConfiguredReviewProxy();
+    } else if (classified.category === "signin" || classified.category === "not_found") {
+      retryable = false;
+    }
     return writeReviewTaskLog(store, {
       orgId: resolveLogOrgId(store, productId, options),
       productSku,
@@ -364,9 +396,17 @@ export async function runReviewVocCollectionForProduct(
       pageCount: 0,
       successCount: 0,
       errorMessage: message,
-      retryable: !terminal
+      retryable,
+      retryAfterMs,
+      errorCategory: classified.category,
+      httpStatus: classified.httpStatus ?? null
     });
   }
+}
+
+function hasConfiguredReviewProxy(): boolean {
+  const diagnostics = ProxyPool.getInstance().getDiagnostics();
+  return diagnostics.configuredStaticProxies > 0 || diagnostics.dynamicApiConfigured;
 }
 
 function resolveLogOrgId(store: Store, productId: number, options: ReviewVocCollectionOptions): number {
@@ -427,10 +467,13 @@ interface ReviewTaskLogInput {
   topStarReviewCount?: number;
   retryable?: boolean;
   retryAfterMs?: number;
+  deferredByCooldown?: boolean;
+  errorCategory?: string | null;
+  httpStatus?: number | null;
 }
 
 function writeReviewTaskLog(store: Store, input: ReviewTaskLogInput): CollectJobResult {
-  const log = store.insertTaskLog({
+  const log = insertTaskLogWithTelemetry(store, {
     orgId: input.orgId,
     taskType: REVIEW_TASK_LOG_TYPE,
     keywordId: null,
@@ -449,7 +492,9 @@ function writeReviewTaskLog(store: Store, input: ReviewTaskLogInput): CollectJob
     topStarReviewCount: input.topStarReviewCount ?? null,
     failCount: input.status === "failed" ? 1 : 0,
     errorMessage: input.errorMessage,
-    retryCount: 0
+    retryCount: 0,
+    errorCategory: input.errorCategory ?? null,
+    httpStatus: input.httpStatus ?? null
   });
   if (input.status !== "failed") return log;
   // The queue retries a failed log unless retryable is explicitly false, and
@@ -464,6 +509,7 @@ function writeReviewTaskLog(store: Store, input: ReviewTaskLogInput): CollectJob
   return {
     ...log,
     retryable,
-    ...(retryAfterMs === undefined ? {} : { retryAfterMs })
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+    ...(input.deferredByCooldown ? { deferredByCooldown: true } : {})
   };
 }

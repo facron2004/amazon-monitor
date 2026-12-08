@@ -12,11 +12,13 @@ describe("worker job timeout", () => {
     expect(retryDelayMs(0, Number.POSITIVE_INFINITY)).toBe(1_000);
   });
 
-  it("adds bounded jitter only when Retry-After is absent", () => {
+  it("adds exponential full jitter or ±20% jitter around Retry-After", () => {
     expect(retryDelayMsWithJitter(0, undefined, () => 0)).toBe(1_000);
     expect(retryDelayMsWithJitter(0, undefined, () => 0.5)).toBe(1_500);
     expect(retryDelayMsWithJitter(99, undefined, () => 0.9)).toBe(5 * 60_000);
-    expect(retryDelayMsWithJitter(0, 12_345, () => 0.9)).toBe(12_345);
+    expect(retryDelayMsWithJitter(0, 10_000, () => 0)).toBe(8_000);
+    expect(retryDelayMsWithJitter(0, 10_000, () => 0.5)).toBe(10_000);
+    expect(retryDelayMsWithJitter(0, 12_345, () => 0.9)).toBe(Math.round(12_345 * 1.16));
   });
 
   it("aborts the running job and rejects at the deadline", async () => {
@@ -351,5 +353,75 @@ describe("worker job timeout", () => {
     expect(runnerCalls).toBe(1);
     await stopWorker();
     await workerPromise!;
+  });
+
+  it("persists runtime telemetry on heartbeats and preserves maxRetries when deferred by cooldown", async () => {
+    const store = openAppStore(":memory:");
+    store.reset();
+    const queued = store.pushJob("keyword", 7, "2026-05-17");
+    let attempts = 0;
+    let resolveDeferred: (() => void) | undefined;
+    const deferredTwice = new Promise<void>((resolve) => {
+      resolveDeferred = resolve;
+    });
+    const worker = startWorker(store, {
+      workerId: "telemetry-cooldown-worker",
+      concurrency: 1,
+      pollIntervalMs: 1,
+      heartbeatIntervalMs: 20,
+      reaperIntervalMs: 50,
+      leaseDurationMs: 60_000,
+      maxRetries: 1,
+      handleSignals: false,
+      runner: async (_store, job) => {
+        attempts += 1;
+        if (attempts >= 2) {
+          resolveDeferred?.();
+        }
+        return {
+          id: 1,
+          orgId: job.orgId,
+          taskType: "keyword_collect",
+          keywordId: job.targetId,
+          keyword: "deferred",
+          marketplace: "amazon.com",
+          status: "failed" as const,
+          startTime: "2026-05-17T00:00:00.000Z",
+          endTime: "2026-05-17T00:00:01.000Z",
+          pageCount: 0,
+          successCount: 0,
+          failCount: 1,
+          errorMessage: "breaker open",
+          retryCount: job.retryCount,
+          createdAt: "2026-05-17T00:00:00.000Z",
+          retryable: true,
+          retryAfterMs: 5,
+          deferredByCooldown: true
+        };
+      }
+    });
+
+    try {
+      await deferredTwice;
+      await vi.waitFor(() => {
+        const job = store.getJobStatus(queued.id);
+        expect(job?.status).toBe("pending");
+        expect(job?.retryCount).toBeGreaterThanOrEqual(2);
+      });
+      const status = store.getWorkerStatus() as ReturnType<typeof store.getWorkerStatus> & {
+        runtimeMetrics?: { browserPool: unknown; proxyPool: unknown; pacers: unknown; breakers: unknown[]; detailCache: unknown } | null;
+      };
+      expect(status.runtimeMetrics).toMatchObject({
+        capturedAt: expect.any(String),
+        browserPool: expect.objectContaining({ launches: expect.any(Number) }),
+        proxyPool: expect.objectContaining({ configuredStaticProxies: expect.any(Number) }),
+        pacers: expect.objectContaining({ search: expect.any(Object), review: expect.any(Object) }),
+        breakers: expect.any(Array),
+        detailCache: expect.objectContaining({ hits: expect.any(Number), misses: expect.any(Number) })
+      });
+    } finally {
+      await stopWorker();
+      await worker;
+    }
   });
 });

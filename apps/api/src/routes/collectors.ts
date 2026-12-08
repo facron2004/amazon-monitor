@@ -3,13 +3,20 @@ import { kill } from "node:process";
 import type { Express, Request, RequestHandler } from "express";
 import type { CollectJob, CollectionFreshness, QueueStats, SessionContext, WorkerStatus } from "@amazon-monitor/shared";
 import { selectCompetitorVocTargets } from "../competitor-voc-pipeline.js";
+import { getCollectionBreakerStates } from "../collect-breaker.js";
 import { ts } from "../log.js";
 import { isoDate } from "../pipeline.js";
+import { getReviewCollectionBreakerState } from "../review-voc-pipeline.js";
 import type { Store } from "../store.js";
+import { extractCollectFailureDiagnostics } from "../store/operational-store.js";
+import { extractWorkerRuntimeMetrics } from "../store/worker-store.js";
 import { amazonBrowserPoolStats } from "../amazon/browser.js";
 import { ProxyPool } from "../amazon/proxy-pool.js";
 import { detailCacheStats } from "../amazon/detail-cache-stats.js";
 import { DETAIL_PAGE_BUDGET_MS, LIST_PAGE_BUDGET_MS, SCROLL_PASS_BUDGET_MS } from "../amazon/deadline.js";
+import { detailFailureLimit } from "../amazon/detail-failure-breaker.js";
+import { marketplaceFidelityMode } from "../amazon/marketplace-fidelity.js";
+import { getCollectorPacerDiagnostics } from "../amazon/request-pacer.js";
 import {
   adsPressureThresholdPoints,
   bestSellerDetailTopN,
@@ -26,7 +33,12 @@ import {
   blockHeavyResources,
   brandConcentrationThresholdPoints,
   browserIdleCloseMs,
+  browserMaxAgeMs,
+  browserMaxUses,
   browserReuseEnabled,
+  collectBlockCooldownMs,
+  collectBreakerPauseMs,
+  collectBreakerThreshold,
   detailCacheMaxItems,
   detailConcurrency,
   detailRetryCooldownHours,
@@ -38,13 +50,18 @@ import {
   opportunityMinProducts,
   opportunityRatingFloor,
   pageDelayMs,
+  proxyCooldownMs,
+  proxyDynamicTtlMs,
+  proxyFailClosed,
   queueStuckMinutes,
   retentionIntervalHours,
   retentionLogDays,
   retentionScreenshotDays,
+  retryJitterRatio,
   reviewBlockPenaltyMs,
   reviewBlockedCooldownMs,
   reviewBreakerPauseMs,
+  reviewBreakerThreshold,
   reviewCollectionConcurrency,
   reviewCriticalNegativeThreshold,
   reviewCriticalPages,
@@ -97,6 +114,42 @@ function summarizeQueueTotals(rows: ReturnType<Store["getQueueSummary"]>) {
     }),
     { pending: 0, processing: 0, failed: 0 }
   );
+}
+
+function collectLocalBreakerStates() {
+  const breakers = [...getCollectionBreakerStates()];
+  const reviewBreaker = getReviewCollectionBreakerState();
+  if (reviewBreaker) {
+    breakers.push(reviewBreaker);
+  }
+  return breakers;
+}
+
+function resolveCollectorRuntimeSnapshot(store: Store) {
+  if (process.env.RUN_WORKER !== "true") {
+    const workerStatus = store.getWorkerStatus();
+    const snapshot = !workerStatus.offline ? extractWorkerRuntimeMetrics(workerStatus) : null;
+    if (snapshot) {
+      return {
+        source: "worker_heartbeat" as const,
+        snapshotAt: snapshot.capturedAt,
+        browserPool: snapshot.browserPool,
+        proxy: snapshot.proxyPool,
+        pacers: snapshot.pacers,
+        breakers: snapshot.breakers,
+        detailCache: snapshot.detailCache
+      };
+    }
+  }
+  return {
+    source: "local" as const,
+    snapshotAt: null as string | null,
+    browserPool: amazonBrowserPoolStats(),
+    proxy: ProxyPool.getInstance().getDiagnostics(),
+    pacers: getCollectorPacerDiagnostics(),
+    breakers: collectLocalBreakerStates(),
+    detailCache: detailCacheStats()
+  };
 }
 
 /**
@@ -323,18 +376,21 @@ export function registerCollectorRoutes(
     response.status(204).end();
   });
 
-  // Detail-page cache counters: how often the process-wide cache saved a page load.
+  // Detail-page cache counters: reads worker heartbeat snapshot when worker runs detached.
   app.get("/api/collectors/detail-cache", (_request, response) => {
-    response.json(detailCacheStats());
+    response.json(resolveCollectorRuntimeSnapshot(store).detailCache);
   });
 
-  // Browser reuse counters: proves whether the warm pool actually saves launches.
-  // `proxy` reports how often the proxy pool had to fall back to a direct connection
-  // (the server's real egress IP), which used to happen silently.
+  // Browser reuse counters, proxy pool diagnostics, circuit breakers and request pacers.
   app.get("/api/collectors/browser-pool", (_request, response) => {
+    const runtime = resolveCollectorRuntimeSnapshot(store);
     response.json({
-      ...amazonBrowserPoolStats(),
-      proxy: ProxyPool.getInstance().getDiagnostics()
+      ...runtime.browserPool,
+      proxy: runtime.proxy,
+      breakers: runtime.breakers,
+      pacers: runtime.pacers,
+      source: runtime.source,
+      snapshotAt: runtime.snapshotAt
     });
   });
 
@@ -369,7 +425,7 @@ export function registerCollectorRoutes(
     const coverage = store.getKeywordCoverageSummary(7, orgId);
     const partialRate = coverage.jobs > 0 ? Math.round((coverage.partialJobs / coverage.jobs) * 100) : 0;
 
-    const cache = detailCacheStats();
+    const cache = resolveCollectorRuntimeSnapshot(store).detailCache;
     const cacheReads = cache.hits + cache.misses;
     const hitRate = cacheReads > 0 ? Math.round((cache.hits / cacheReads) * 100) : 100;
 
@@ -456,7 +512,8 @@ export function registerCollectorRoutes(
       });
     }
 
-    const cache = detailCacheStats();
+    const runtime = resolveCollectorRuntimeSnapshot(store);
+    const cache = runtime.detailCache;
     const cacheReads = cache.hits + cache.misses;
     const hitRate = cacheReads > 0 ? Math.round((cache.hits / cacheReads) * 100) : 100;
     if (cacheReads >= 10 && hitRate < 20) {
@@ -465,6 +522,33 @@ export function registerCollectorRoutes(
         severity: "info",
         title: `详情缓存命中率 ${hitRate}%`,
         detail: `命中 ${cache.hits} / 加载 ${cache.misses}，检查缓存键（日期/配送范围）是否频繁变化`
+      });
+    }
+
+    const proxyExhausted =
+      runtime.proxy.exhaustedEvents > 0 ||
+      (runtime.proxy.configuredStaticProxies > 0 &&
+        runtime.proxy.activeStaticProxies === 0 &&
+        !runtime.proxy.dynamicApiConfigured);
+    if (proxyExhausted) {
+      alerts.push({
+        code: "proxy_exhausted",
+        severity: "warning",
+        title: `代理池可用节点耗尽（已发生 ${runtime.proxy.exhaustedEvents} 次）`,
+        detail: `静态代理可用 ${runtime.proxy.activeStaticProxies}/${runtime.proxy.configuredStaticProxies}，动态 API ${runtime.proxy.dynamicApiConfigured ? "已启用" : "未配置"}，failClosed=${runtime.proxy.failClosed}`
+      });
+    }
+
+    const openBreakers = runtime.breakers.filter((item) => item.pausedForMs > 0);
+    if (openBreakers.length > 0) {
+      const summary = openBreakers
+        .map((item) => `${item.taskType}@${item.marketplace}（剩余 ${Math.ceil(item.pausedForMs / 60_000)}m）`)
+        .join("、");
+      alerts.push({
+        code: "breaker_open",
+        severity: "warning",
+        title: `${openBreakers.length} 条采集熔断器已触发`,
+        detail: `暂停中：${summary}，避免在封锁窗口内继续请求 Amazon`
       });
     }
 
@@ -556,6 +640,7 @@ export function registerCollectorRoutes(
         bestSellerPromoTopN: bestSellerPromoDetailTopN(),
         retryFailureThreshold: detailRetryFailureThreshold(),
         retryCooldownHours: detailRetryCooldownHours(),
+        detailFailureLimit: detailFailureLimit(),
         waitUntil: detailWaitUntil(),
         settleMs: detailSettleMs()
       },
@@ -571,9 +656,15 @@ export function registerCollectorRoutes(
       browser: {
         reuseEnabled: browserReuseEnabled(),
         idleCloseMs: browserIdleCloseMs(),
+        maxUses: browserMaxUses(),
+        maxAgeMs: browserMaxAgeMs(),
         blockHeavyResources: blockHeavyResources(),
         blockCategoryResources: blockCategoryResources(),
-        waitForNetworkIdle: waitForNetworkIdle()
+        waitForNetworkIdle: waitForNetworkIdle(),
+        marketplaceFidelityMode: marketplaceFidelityMode(),
+        proxyFailClosed: proxyFailClosed(),
+        proxyCooldownMs: proxyCooldownMs(),
+        proxyDynamicTtlMs: proxyDynamicTtlMs()
       },
       review: {
         maxPages: reviewMaxPages(),
@@ -593,6 +684,7 @@ export function registerCollectorRoutes(
         retryDelayMs: reviewRetryDelayMs(),
         pageDelayMs: reviewPageDelayMs(),
         breakerPauseMs: reviewBreakerPauseMs(),
+        reviewBreakerThreshold: reviewBreakerThreshold(),
         blockPenaltyMs: reviewBlockPenaltyMs()
       },
       worker: (() => {
@@ -624,7 +716,11 @@ export function registerCollectorRoutes(
         brandConcentrationPoints: brandConcentrationThresholdPoints(),
         opportunityRatingFloor: opportunityRatingFloor(),
         opportunityMinProducts: opportunityMinProducts(),
-        queueStuckMinutes: queueStuckMinutes()
+        queueStuckMinutes: queueStuckMinutes(),
+        collectBreakerThreshold: collectBreakerThreshold(),
+        collectBreakerPauseMs: collectBreakerPauseMs(),
+        collectBlockCooldownMs: collectBlockCooldownMs(),
+        retryJitterRatio: retryJitterRatio()
       }
     };
     const requestedGroups = optionalString(request.query.groups)
@@ -687,12 +783,20 @@ export function registerCollectorRoutes(
     response.json({ days, deleted });
   });
 
-  // Recent failures grouped by task type, plus the most repeated error messages.
+  // Recent failures grouped by task type, error category, marketplace, and messages.
   app.get("/api/collectors/failure-summary", (request, response) => {
     const context = requireSessionContext(request);
     const days = Math.min(90, Math.max(1, Math.floor(optionalNumber(request.query.days) ?? 7)));
     const summary = store.getCollectFailureSummary(days, context.organization.id);
-    response.json({ days, byType: summary.byType, topErrors: summary.topErrors, daily: summary.daily });
+    const { byErrorCategory, byMarketplace } = extractCollectFailureDiagnostics(summary);
+    response.json({
+      days,
+      byType: summary.byType,
+      topErrors: summary.topErrors,
+      daily: summary.daily,
+      byErrorCategory,
+      byMarketplace
+    });
   });
 
   // Concrete gap rows (partial/empty) behind the quality card.
@@ -852,7 +956,7 @@ function queueCollectorJobs(
     const keywordJobs = store.pushJobs("keyword", keywords, date, { forceRefresh });
     const categories = store.listCategoryMonitors({ orgId: organizationId, status: "enabled" });
     const categoryJobs = store.pushJobs("category", categories, date, { forceRefresh });
-    const reviewVocJobs = store.pushJobs("review_voc", listReviewVocTargets(store, organizationId), date, { forceRefresh });
+    const reviewVocJobs = store.pushJobs("review_voc", store.listReviewCollectionTargets(organizationId), date, { forceRefresh });
     return [...keywordJobs, ...categoryJobs, ...reviewVocJobs];
   }
 
@@ -867,7 +971,7 @@ function queueCollectorJobs(
   }
 
   if (taskType === "review_voc") {
-    return store.pushJobs(taskType, listReviewVocTargets(store, organizationId), date, { forceRefresh });
+    return store.pushJobs(taskType, store.listReviewCollectionTargets(organizationId), date, { forceRefresh });
   }
 
   if (taskType === "competitor_voc") {
@@ -881,13 +985,6 @@ function queueCollectorJobs(
 
   const categories = store.listCategoryMonitors({ orgId: organizationId, status: "enabled" });
   return store.pushJobs(taskType, categories, date, { forceRefresh });
-}
-
-/** Active own products with an ASIN — the only targets review collection supports. */
-function listReviewVocTargets(store: Store, organizationId: number) {
-  return store
-    .listProducts({ orgId: organizationId, status: "active", limit: 1000 })
-    .filter((product) => product.asin.trim().length > 0);
 }
 
 function assertCollectTargetAvailable(

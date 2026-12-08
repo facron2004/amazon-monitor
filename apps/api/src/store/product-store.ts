@@ -38,6 +38,7 @@ type ProductStoreMethods = Pick<
   | "getProductsBySkus"
   | "getStoreProductAsinMappings"
   | "getProductDetail"
+  | "listReviewCollectionTargets"
   | "listProducts"
   | "upsertProductDailyMetric"
   | "listProductDailyMetrics"
@@ -699,6 +700,16 @@ export function createProductStore(db: StoreDatabase): ProductStoreMethods {
         opportunityScore: buildOpportunityScore(product, metrics),
         metrics
       } satisfies OwnedProductDetail;
+    },
+
+    listReviewCollectionTargets(orgId) {
+      const { sql, params } = buildWhere(whereEq("org_id", orgId), whereEq("status", "active"));
+      const rows = db.prepare(`SELECT id, org_id, marketplace, asin FROM own_products ${sql}
+        ORDER BY updated_at DESC, id DESC LIMIT ?`)
+        .all(...params, clampLimit(1000)) as Array<Pick<ProductRow, "id" | "org_id" | "marketplace" | "asin">>;
+      // Match the existing collection limit before filtering blank ASINs.
+      return rows.filter(({ asin }) => asin.trim().length > 0)
+        .map(({ id, org_id, marketplace }) => ({ id, orgId: org_id, marketplace }));
     },
 
     listProducts(filter = {}) {

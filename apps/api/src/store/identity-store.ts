@@ -146,15 +146,18 @@ export function createIdentityStore(db: StoreDatabase): IdentityStoreMethods {
     },
 
     getUserByUsername(username) {
+      // Usernames are unique per organization, so the same name can exist in two
+      // orgs; without ORDER BY, LIMIT 1 follows the query plan and the login
+      // target flips between runs (seen: two "admin" rows, one unknown password).
       const row = db
-        .prepare("SELECT * FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1")
+        .prepare("SELECT * FROM users WHERE LOWER(username) = LOWER(?) ORDER BY id ASC LIMIT 1")
         .get(username) as unknown as UserRow | undefined;
       return row ? mapUser(row) : null;
     },
 
     verifyUserCredentials(username, password) {
       const row = db
-        .prepare("SELECT * FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1")
+        .prepare("SELECT * FROM users WHERE LOWER(username) = LOWER(?) ORDER BY id ASC LIMIT 1")
         .get(username) as unknown as UserRow | undefined;
       if (!row) return null;
       if (row.status !== "active") return null;

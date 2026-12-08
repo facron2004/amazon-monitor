@@ -18,6 +18,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 （暂无）
 
+## [1.25.0] - 2026-12-08
+
+### Added
+
+- **请求节流器（`RequestPacer`）**：新增 `apps/api/src/amazon/request-pacer.ts`——并发 lane 通过 promise chain 串行预定 slot，保证相邻导航至少间隔 `minIntervalMs` 并叠加有界抖动；`noteBlock()` 按连续封锁次数做指数退避（上限 `MAX_BACKOFF_EXPONENT = 10`），`recordSuccess()` 立即清零；搜索/类目/详情/评论四个导航面共用同一套节奏，注释里的理由是「避免请求过于机械规律」。搜索/类目在每次 `page.goto` 前 `waitForSlot`、成功后 `recordSuccess`，页间延迟改为 `jitteredDelayMs(pageDelayMs(), retryJitterRatio())`；`ReviewRequestPacer` 改为 `extends RequestPacer`，删除原有两份重复实现。
+- **采集熔断器**：新增 `apps/api/src/collect-breaker.ts`——按 `${taskType}::${normalizeMarketplaceKey(marketplace)}` 隔离，连续 `blocked` 达 `AMAZON_COLLECT_BREAKER_THRESHOLD` 才开闸并暂停 `AMAZON_COLLECT_BREAKER_PAUSE_MS`；`/api/collectors/browser-pool` 与 Worker 心跳都能看到当前熔断状态。关键词、类目、评论 VOC、竞品 VOC 四条管线统一改为「先 `classifyCollectionError` → blocked/throttled 记封锁、成功记恢复」；熔断中再次入队的任务写 `failed + deferredByCooldown + retryAfterMs`，不再返回 `null` 静默跳过。`detail-failure-breaker.ts` 增加 `DetailFailureKind = blocked|throttled|transient|not_found`，`not_found` 不再推进连阻计数。
+- **错误分类贯通前后端**：新增 `CollectionErrorCategory`（`blocked/throttled/signin/redirect/proxy_exhausted/network/timeout/not_found/transient/unknown`）与 `classifyCollectionError`、`computeRetryDelayMs`（`base * 2 ** (attempt-1)`，Retry-After 优先、上限 300s、对称抖动）。`amazon_collect_task_log` 新增 `error_category / http_status / detail_breaker_tripped / zip_verified` 四列（SQLite 走 `ensureColumn`，`postgres-schema.sql` 同步），任务日志、任务表格、健康面板都能直接看到分类 pill（15 个中文标签：风控封锁 / 限流降速 / 登录拦截 / 代理耗尽 / 站点跳转…）。`GET /api/collectors/failure-summary` 新增 `byErrorCategory` 与 `byMarketplace`（含封锁数、失败率），健康面板据此新增「错误分类」「站点失败 / 封锁分布」与「高频错误明细 Top N」。
+- **HTTP 限流前置拦截**：`page-guards.ts` 新增 `AmazonThrottleError`（带 `httpStatus` / `retryAfterMs`）、`AmazonSignInWallError`、`parseRetryAfterMs`（秒数与 HTTP 日期都认，上限 24h）、`assertResponseNotThrottled`（429/503 → 限流、403 → 封锁、附截图）与 `assertDetailPageNotBlocked`。`checkPageBlocked` 先判 HTTP 状态再判登录墙（`form[name="signIn"], #ap_email`），评论页 429 不再重试、503 仍重试。临时错误页与「页面不存在」文案扩到 EN/DE/FR/ES/IT/JA 六种语言；`sorry, something went wrong` 从「封锁标题」改判为「临时错误页」，不再被当成风控。
+- **代理池健康与半开重试**：`proxy-pool.ts` 新增 `ProxyPoolExhaustedError`、静态代理 `cooldownUntil/cooldownStrikes/lastUsedSeq`（按 LRU 取用、冷却到期半开尝试）、失败后指数冷却（上限 `baseCooldown * 8`，最大 6 次翻倍）、动态代理 5s 超时 + TTL 缓存 + 并发去重、`redactProxyUrl` 脱敏日志；`parseProxyUrl` 严格校验协议/端口/路径。`AMAZON_COLLECT_PROXY_FAIL_CLOSED=true` 时代理耗尽直接失败而不是静默直连。面板新增「代理池健康」条（可用/冷却数、动态 API、直连次数、耗尽事件）。
+- **浏览器池轮换**：`AMAZON_BROWSER_MAX_USES`（默认 50 次）与 `AMAZON_BROWSER_MAX_AGE_MS`（默认 30 分钟）到点自动换新浏览器；租约新增 `activeBrowsers/leaseCounts` 与断连监听，`closeShared()` 关闭全部活跃实例而非只关 shared；`browser.ts` 记录每个浏览器用的代理并导出 `reportBrowserProxySuccess`。
+- **配送地址保真（多市场）**：`delivery-location.ts` 补齐邮编输入候选人（`Postleitzahl/PLZ/code postal/CAP/código postal/郵便番号/postcode`）与本地化确认按钮（Fertig/Terminé/Listo/完了…），`splitPostalCodeParts()` 支持 `M5V 2T6`、`100-0001` 写入双输入框；首页导航直接看 `response.status()`，429/503/403 立即失败；校验改为只读页头 `#glow-ingress-line2/#nav-global-location-popover-link`，不再扫 body 前 2000 字（避免 `2000`/`Portland` 假命中）；邮编正则加 `(?<![A-Za-z0-9])` 边界，冷却键改为 `${proxyKey}|${target}`。
+- **采集健康面板扩展**（`CollectorHealthPanel.vue`）：告警条不再 `slice(0, 3)` 截断；关键词覆盖卡在正文显示「SERP 渲染均值 X%（N 词日 · 低渲染 M）」与最多 3 条低渲染明细；队列卡新增「重试退避 N 个 · 下次 <时间>」；吞吐卡新增站点拆分；失败面板标题随 7/30 天窗口变化，并显示条件改为「任一维度非空」。
+- **熔断与限速可视化**（`DetailRetryCooldownPanel.vue`）：新增「熔断与限速」条，显示激活中的熔断器（任务类型 + 站点 + 连阻次数 + 剩余时间）与四路 pacer 的冷却/最小间隔/抖动；新增「代理池健康」条；浏览器池一行显示活跃租约与快照来源（`worker_heartbeat` / 进程内存）与 `snapshotAt`。
+
+### Changed
+
+- **解析器拆分**：`apps/api/src/amazon/parsers/` 由单文件拆成 `search-card-parser` / `bestseller-card-parser` / `product-detail-parser` / `store-brand-parser` + 共享 `parser-utils`，并各配独立测试；原有解析行为保持不变。
+- **多市场页面解析**：搜索卡片的 `perPage/start` 改为 infoBar 优先（fallback 需结果提示词，支持千分位与区间数字）；卡片根选择器扩到 `[data-testid="product-card"]` / `.s-result-item[data-asin]` 并排除 `#navbar/#navFooter/#rhf` 与嵌套重复；图片支持 `src/data-src/srcset/data-a-dynamic-image`；广告卡识别补 `AdHolder`、`sp-sponsored-result`、本地化 aria 与 `/sspa/click`；优惠券/Deal、评分/评论文案、徽标、价格千分位与 `¥/円`、货币（SGD/MXN/BRL/NZD）、划线价前缀（`List:/UVP/Prix conseillé/参考価格`）全部补 DE/FR/ES/IT/JP；类目卡片改用 `[class*="_p13n-sc-..."]` 前缀匹配（不再依赖哈希类名）；详情页 BSR 支持六语标签与 `#12 in/nr. 12/12 位` 形式，新增 `parseFirstAvailableDate`（按域名判定 DMY/MDY、支持 `YYYY年M月D日`），品牌键补 Marke/Marque/Marca/Marchio/ブランド名 并去掉 LRM/RLM 控制符。
+- **浏览器指纹一致性**：`buildUserAgent()` 改用 `browser.version()` 主版本 + 平台 token（此前随机 130–136，与 `Sec-CH-UA` 矛盾）；时区/语言/货币改为按 marketplace 查表（`TIMEZONE_BY_CODE`、`marketplaceLocale()`、`acceptLanguage()` 生成 `locale, base;q=0.9, en;q=0.8`），`language` 查询参数回到下划线形式。
+- **调度拆分与优先级轮转**：cron 拆成 `daily-collection`（09:00）、`daily-collection-categories`（09:15）、`daily-collection-reviews`（09:30）三条独立任务（`timezone: Asia/Shanghai`、`noOverlap`），关键词按 S→A→B→C 排序并在同层按 marketplace 轮转；手动批量入队改走 `sortKeywordsByPriority`（此前顺序随查询）。
+- **队列租约回收打散**：`recoverExpiredJobLeases` 用 `ROW_NUMBER() % 5` 把回收重试分摊到 1–5 秒，`exhausted` 时 `next_attempt_at = NULL`，避免过期租约在同一时刻齐发重试。`retryDelayMsWithJitter` 对显式 `retryAfterMs` 也施加对称抖动。
+- **Worker 运行时快照**：`amazon_worker_heartbeat` 新增 `runtime_metrics_json`，心跳带上浏览器池/代理池/pacer/熔断器/详情缓存快照；`RUN_WORKER !== "true"` 时 `/api/collectors/browser-pool`、`/detail-cache` 改读心跳快照（`source` 字段标明来源），分离部署的 Web 进程也能看到 Worker 实况。
+- **详情缓存键 v11**：`detailCacheKey` 接受 `DetailCacheKeyScope {orgId, deliveryScope, deliveryVariant}`，新键形如 `v11|org:N|date|host|asin|scope|variant`；`applySearchDetailRanks` 对 `couponText/dealBadge` 回落到商品本身值；`hasCompleteCachedBestSellerDetail` 要求评分与评论数均非 null 才算命中。
+- **评论分页口径**：每个 pass 都从 Amazon 第 1 页开始（URL 用 `1 + index`），`logPageNo` 只用于截图与结果；评论页延迟交给 pacer，删除 `reviewPageDelayMs` 的显式等待；`NO_REVIEWS_TEXT` 与 `reviewLanguageFor` 补 ES/IT 等市场代码。
+
+### Fixed
+
+- **采集跳人机校验（本次发布的主因）**：Amazon 的「Check the box to continue」闸页既没有 `#captchacharacters` 也没有对应文案，旧守卫把它当成正常页面继续解析，于是稳定产出 0 条并报 `no-search-cards`，重试仍是同样结局（`waitForContentOrChallenge` 还会白等整个导航超时）。新增 `passRobotCheckGate()`：勾选 `#continueCheck` → 提交表单 → 轮询确认闸页消失；通过后抛可重试错误 `Amazon robot-check gate passed for …`，由 `isRobotCheckGatePassed` 并入 search/category/review 三个可重试判定，重试一次重开目标 URL 即可（闸与 cookie 均已就绪）。真实浏览器实测：闸页 → 过闸 → 重试后拿到 16 张结果卡。
+- **搜索页滚动误判**：`extractSearchCardsWithScroll` 要求 `perPage >= 10 && start >= 1` 且以非赞助卡数量判断「已满」，避免把 `1-2 day` 之类的文案误当 perPage、也避免广告卡占满时提前停止滚动。
+- **类目短页重试**：短页阈值改为 `pageNo > requiredPageCount ? 1 : Math.min(expectedOnPage, 30)`，Amazon 常见的 30 卡布局不再被当成截断而反复重试。
+- **详情页瞬时失败重试**：新增 `readDetailWithBoundedRetry`（`DETAIL_TRANSIENT_MAX_ATTEMPTS = 2`、`DETAIL_TRANSIENT_RETRY_BASE_MS = 1000`），只对 network / 503 / 人机校验放行；block/throttle/代理耗尽/站点跳转直接抛出，不再浪费预算。
+- **子 frame 误计导航**：`detail-page-workers.ts` 的 `framenavigated` 只统计主 frame，子 frame 导航不再被误判为「页面可回收」。
+- **弱品牌值**：`brand-quality.ts` 新增 `WEAK_BRAND_PHRASES`（`n/a`、`no brand`、`ohne marke`、`sans marque`、`robot check`、`sign-in`、`page not found`…) 与 `generic/unbranded/unknown` 多语言 token，正则改 Unicode `\p{L}\p{N}`。
+- **SERP 覆盖基线**：分母由固定 `页数 × 16` 改为按 `amazon_keyword_serp_summary.results_per_page`（缺失回落 48），且覆盖率与「部分采集」统计只算 `status = 'success'`；健康统计任务类型补 `review_voc_collect`、`competitor_voc_collect`。
+- **同名用户登录漂移**：`identity-store` 的用户名/邮箱查询加 `ORDER BY id ASC LIMIT 1`，跨 org 同名用户不再随执行计划变化。
+- **任务表格与日志展示**：所有任务类型统一显示错误（带分类 pill）、重试与页数（此前只有 `review_voc` 有）；重试上限改读 `/api/collectors/limits` 的 `worker.maxRetries`（文案「将重试（3/5）」不再硬编码 3）；日志目标列补 `SKU `/`ASIN ` 前缀；时长 tooltip 新增五星补采、`HTTP <code>`、详情熔断、邮编未校验、`代理 <host>`。
+
+### Docs
+
+- `.env.example` 新增节流/熔断/浏览器轮换/代理四组配置（`AMAZON_SEARCH|CATEGORY|DETAIL_MIN_REQUEST_INTERVAL_MS`、`*_JITTER_MS`、`*_BLOCK_PENALTY_MS`、`AMAZON_COLLECT_RETRY_JITTER_RATIO`、`AMAZON_COLLECT_BREAKER_THRESHOLD`、`AMAZON_COLLECT_BREAKER_PAUSE_MS`、`AMAZON_COLLECT_BLOCKED_COOLDOWN_MS`、`AMAZON_BROWSER_MAX_USES`、`AMAZON_BROWSER_MAX_AGE_MS`、`AMAZON_COLLECT_PROXY_COOLDOWN_MS`、`AMAZON_COLLECT_PROXY_TTL_MS`、`AMAZON_COLLECT_PROXY_FAIL_CLOSED`），`notifications/env.ts` 白名单同步放行；评论段补齐 `AMAZON_REVIEW_MIN_REQUEST_INTERVAL_MS` 等已存在的键。
+
 ## [1.24.0] - 2026-12-07
 
 ### Added

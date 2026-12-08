@@ -1,8 +1,36 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "playwright";
+import type { Page, Response } from "playwright";
 import type { CategoryMonitor, KeywordMonitor } from "@amazon-monitor/shared";
 import { timeoutMs } from "./config.js";
+
+/** Error thrown when Amazon responds with HTTP 429/503 throttling. */
+export class AmazonThrottleError extends Error {
+  readonly httpStatus: number;
+  readonly retryAfterMs?: number;
+
+  constructor(message: string, httpStatus: number, retryAfterMs?: number) {
+    super(message);
+    this.name = "AmazonThrottleError";
+    this.httpStatus = httpStatus;
+    if (retryAfterMs !== undefined) {
+      this.retryAfterMs = retryAfterMs;
+    }
+  }
+}
+
+/** Error thrown when Amazon redirects collection to an authentication sign-in wall. */
+export class AmazonSignInWallError extends Error {
+  readonly url?: string;
+
+  constructor(message: string, url?: string) {
+    super(message);
+    this.name = "AmazonSignInWallError";
+    if (url !== undefined) {
+      this.url = url;
+    }
+  }
+}
 
 /**
  * Localized CAPTCHA / soft-block phrases seen on Amazon across the marketplaces
@@ -98,9 +126,88 @@ const ROBOT_CHECK_CONTINUE_PATTERNS: readonly RegExp[] = [
 const BLOCKED_TITLE_PATTERNS: readonly RegExp[] = [
   /robot check/i,
   /bots? cannot access/i,
-  /are you a human/i,
-  /sorry,? something went wrong/i
+  /are you a human/i
 ];
+
+/** Localized temporary error phrases across Amazon marketplaces (500/503 dog pages). */
+const TEMPORARY_ERROR_PATTERNS: readonly RegExp[] = [
+  // English
+  /sorry[,!]?\s*something went wrong!?/i,
+  /something went wrong on our end/i,
+  /an error occurred when we tried to process your request/i,
+  // German
+  /tut uns leid[,!]?\s*(?:es ist ein fehler aufgetreten|etwas ist schiefgelaufen)/i,
+  /auf unserer seite ist (?:etwas schief ?gelaufen|ein fehler aufgetreten)/i,
+  /es ist ein fehler aufgetreten/i,
+  // French
+  /désolé\s*[,!]?\s*un problème est survenu/i,
+  /un problème est survenu (?:de notre côté|lors du traitement)/i,
+  /une erreur s['’]est produite/i,
+  // Spanish
+  /¡?lo sentimos[,!]?\s*(?:algo salió mal|ha ocurrido un error)/i,
+  /algo salió mal (?:de|por) nuestro lado/i,
+  /se produjo un error/i,
+  // Italian
+  /siamo spiacenti[,!]?\s*(?:si è verificato un errore|qualcosa è andato storto)/i,
+  /si è verificato un errore/i,
+  /qualcosa è andato storto/i,
+  // Japanese
+  /ご迷惑をおかけしています/i,
+  /当サイト側で問題が発生しました/i,
+  /申し訳(?:ありません|ございません)[。、!]?\s*(?:エラー|問題)が発生/i,
+  /リクエストの処理中にエラーが発生しました/i
+];
+
+/** Localized missing-page (404) phrases across Amazon marketplaces. */
+const MISSING_PAGE_PATTERNS: readonly RegExp[] = [
+  // English
+  /couldn.?t find that page/i,
+  /try searching or go to amazon.?s home page/i,
+  /page not found/i,
+  // German
+  /wir konnten diese seite leider nicht finden/i,
+  /diese seite (?:konnte|wurde) nicht gefunden/i,
+  /seite nicht gefunden/i,
+  /versuchen sie es über die suche oder gehen sie zur amazon-startseite/i,
+  // French
+  /nous n['’]avons pas pu trouver cette page/i,
+  /cette page est introuvable/i,
+  /page introuvable/i,
+  /page non trouvée/i,
+  /essayez de faire une recherche ou allez sur la page d['’]accueil d['’]amazon/i,
+  // Spanish
+  /no (?:pudimos|hemos podido) encontrar esa página/i,
+  /página no encontrada/i,
+  /intenta buscar o ve a la página de inicio de amazon/i,
+  // Italian
+  /non siamo riusciti a trovare questa pagina/i,
+  /impossibile trovare questa pagina/i,
+  /pagina non trovata/i,
+  /prova a effettuare una ricerca o vai alla home page di amazon/i,
+  // Japanese
+  /お探しのページが見つかりません/i,
+  /ページが見つかりません/i,
+  /検索をお試しいただくか、?amazonのホームページへお進みください/i
+];
+
+export const SIGN_IN_WALL_SELECTOR = 'form[name="signIn"], #ap_email';
+
+const MAX_RETRY_AFTER_MS = 24 * 60 * 60_000;
+
+/** Pure classifier for a sign-in redirect URL (`/ap/signin`). */
+export function isAmazonSignInUrl(url: string): boolean {
+  return /\/ap\/signin(?:[/?#]|$)/i.test(url);
+}
+
+/** Pure classifier for localized Amazon temporary error pages. */
+export function isAmazonTemporaryErrorText(text: string): boolean {
+  return TEMPORARY_ERROR_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+/** Pure classifier for localized Amazon missing-page (404) responses. */
+export function isAmazonMissingPageText(text: string): boolean {
+  return MISSING_PAGE_PATTERNS.some((pattern) => pattern.test(text));
+}
 
 /** Pure classifier for the interactive challenge gate. */
 export function isAmazonRobotCheckText(bodyText: string): boolean {
@@ -137,6 +244,52 @@ export const CHALLENGE_DOM_SELECTOR = [
   'form[action*="validateCaptcha"]',
   'iframe[src*="captcha"]'
 ].join(", ");
+
+/**
+ * The interactive gate Amazon actually serves now (page type MitigationService):
+ *
+ *   Check the box to continue.
+ *   [ ] I am human
+ *   ( Continue shopping )
+ *
+ * Ticking `#continueCheck` is what enables the submit button, which POSTs to
+ * /checkpoint/validate and sets the clearance cookie. No image, no third-party
+ * widget — so unlike the character CAPTCHA it can be passed deterministically.
+ * Selectors verified against the live page (amazon.com/checkpoint/continue).
+ */
+const ROBOT_CHECK_GATE_CHECKBOX = "#continueCheck";
+const ROBOT_CHECK_GATE_SUBMIT = "#continueButton button";
+
+/**
+ * Tick the gate's checkbox and submit it.
+ *
+ * Returns true ONLY when the gate is gone afterwards: a rejected token renders
+ * the gate again, and that must still read as a block rather than as "passed".
+ * The submit redirects to the storefront home, so callers have to re-open the
+ * page they wanted — the clearance cookie makes that navigation succeed.
+ */
+export async function passRobotCheckGate(page: Page, timeout = 15000): Promise<boolean> {
+  const checkbox = page.locator(ROBOT_CHECK_GATE_CHECKBOX);
+  if ((await checkbox.count().catch(() => 0)) === 0) {
+    return false;
+  }
+  try {
+    await checkbox.check({ timeout: 5000 });
+    await page.locator(ROBOT_CHECK_GATE_SUBMIT).click({ timeout: 5000 });
+  } catch {
+    return false;
+  }
+  const deadline = Date.now() + Math.max(0, timeout);
+  for (;;) {
+    if ((await page.locator(ROBOT_CHECK_GATE_CHECKBOX).count().catch(() => 0)) === 0) {
+      return true;
+    }
+    if (Date.now() >= deadline) {
+      return false;
+    }
+    await page.waitForTimeout(250).catch(() => undefined);
+  }
+}
 
 /**
  * CAPTCHA widgets carry stable DOM markers regardless of locale. Fully
@@ -193,15 +346,124 @@ export async function waitForContentOrChallenge(
   }
 }
 
-export async function assertNotBlocked(page: Page, keyword: KeywordMonitor, pageNo: number, date: string): Promise<void> {
-  await checkPageBlocked(page, `"${keyword.keyword}" page ${pageNo}`, () => saveCollectorScreenshot(page, keyword, pageNo, date, "blocked"), () => saveCollectorScreenshot(page, keyword, pageNo, date, "amazon-error"), "Search");
+async function hasSignInWallDom(page: Page): Promise<boolean> {
+  try {
+    const count = await page.locator(SIGN_IN_WALL_SELECTOR).count();
+    return typeof count === "number" && count > 0;
+  } catch {
+    return false;
+  }
 }
 
-export async function assertCategoryNotBlocked(page: Page, category: CategoryMonitor, pageNo: number, date: string): Promise<void> {
-  await checkPageBlocked(page, `"${category.name}" page ${pageNo}`, () => saveCategoryCollectorScreenshot(page, category, pageNo, date, "blocked"), () => saveCategoryCollectorScreenshot(page, category, pageNo, date, "amazon-error"), "Category");
+export function parseRetryAfterMs(headerValue: string | null | undefined, now = Date.now()): number | undefined {
+  const trimmed = headerValue?.trim();
+  if (!trimmed) return undefined;
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number(trimmed);
+    if (!Number.isFinite(seconds) || seconds < 0) return undefined;
+    return Math.min(MAX_RETRY_AFTER_MS, Math.round(seconds * 1000));
+  }
+  const parsed = Date.parse(trimmed);
+  if (!Number.isFinite(parsed)) return undefined;
+  return Math.min(MAX_RETRY_AFTER_MS, Math.max(0, parsed - now));
 }
 
-export async function assertReviewPageNotBlocked(page: Page, asin: string, pageNo: number, date: string): Promise<string> {
+async function readRetryAfterHeader(response: Response): Promise<string | null> {
+  try {
+    if (typeof response.headerValue === "function") {
+      const value = await response.headerValue("retry-after");
+      if (value != null) return value;
+    }
+  } catch {
+    // Fall back to synchronous headers map.
+  }
+  try {
+    if (typeof response.headers === "function") {
+      const headers = response.headers();
+      for (const [key, value] of Object.entries(headers)) {
+        if (key.toLowerCase() === "retry-after") return value;
+      }
+    }
+  } catch {
+    // Ignore malformed response mocks.
+  }
+  return null;
+}
+
+/**
+ * Inspect the main-frame navigation HTTP status immediately after `page.goto()`
+ * so HTTP 429/503 throttling and HTTP 403 WAF blocks fail fast instead of burning
+ * selector-wait timeouts.
+ */
+export async function assertResponseNotThrottled(
+  response: Response | null,
+  context: string,
+  label: string,
+  captureScreenshot?: () => Promise<string>
+): Promise<void> {
+  if (!response || typeof response.status !== "function") {
+    return;
+  }
+  const status = response.status();
+  if (status === 429 || status === 503) {
+    const retryAfterMs = parseRetryAfterMs(await readRetryAfterHeader(response));
+    const screenshot = captureScreenshot ? await captureScreenshot().catch(() => "") : "";
+    const retryHint = retryAfterMs !== undefined ? ` (retry-after ${retryAfterMs}ms)` : "";
+    const screenshotHint = screenshot ? ` Screenshot: ${screenshot}` : "";
+    throw new AmazonThrottleError(
+      `Amazon throttled ${label.toLowerCase()} collection for ${context} (HTTP ${status})${retryHint}.${screenshotHint}`,
+      status,
+      retryAfterMs
+    );
+  }
+  if (status === 403) {
+    const screenshot = captureScreenshot ? await captureScreenshot().catch(() => "") : "";
+    const screenshotHint = screenshot ? ` Screenshot: ${screenshot}` : "";
+    throw new Error(`Amazon blocked ${label.toLowerCase()} collection for ${context} (HTTP 403).${screenshotHint}`);
+  }
+}
+
+export async function assertNotBlocked(
+  page: Page,
+  keyword: KeywordMonitor,
+  pageNo: number,
+  date: string,
+  response?: Response | null
+): Promise<void> {
+  await checkPageBlocked(
+    page,
+    `"${keyword.keyword}" page ${pageNo}`,
+    () => saveCollectorScreenshot(page, keyword, pageNo, date, "blocked"),
+    () => saveCollectorScreenshot(page, keyword, pageNo, date, "amazon-error"),
+    "Search",
+    response
+  );
+}
+
+export async function assertCategoryNotBlocked(
+  page: Page,
+  category: CategoryMonitor,
+  pageNo: number,
+  date: string,
+  response?: Response | null
+): Promise<void> {
+  await checkPageBlocked(
+    page,
+    `"${category.name}" page ${pageNo}`,
+    () => saveCategoryCollectorScreenshot(page, category, pageNo, date, "blocked"),
+    () => saveCategoryCollectorScreenshot(page, category, pageNo, date, "amazon-error"),
+    "Category",
+    response
+  );
+}
+
+export async function assertReviewPageNotBlocked(
+  page: Page,
+  asin: string,
+  pageNo: number,
+  date: string,
+  response?: Response | null
+): Promise<string> {
   // All block detection (including the review-specific "not allowed to see
   // this page" soft block) now lives in the shared classifier so localized
   // blocks raise the canonical "Amazon blocked ... collection" error that the
@@ -211,8 +473,32 @@ export async function assertReviewPageNotBlocked(page: Page, asin: string, pageN
     `ASIN ${asin} reviews page ${pageNo}`,
     () => saveReviewCollectorScreenshot(page, asin, pageNo, date, "blocked"),
     () => saveReviewCollectorScreenshot(page, asin, pageNo, date, "amazon-error"),
-    "Review"
+    "Review",
+    response
   );
+}
+
+export async function assertDetailPageNotBlocked(
+  page: Page,
+  context: string,
+  response?: Response | null
+): Promise<void> {
+  await checkPageBlocked(
+    page,
+    context,
+    () => captureScreenshot(page, `detail-${safeFilename(context)}-blocked.png`),
+    () => captureScreenshot(page, `detail-${safeFilename(context)}-amazon-error.png`),
+    "Detail",
+    response
+  );
+}
+
+function safePageUrl(page: Page): string {
+  try {
+    return typeof page.url === "function" ? page.url() : "";
+  } catch {
+    return "";
+  }
 }
 
 async function checkPageBlocked(
@@ -220,30 +506,50 @@ async function checkPageBlocked(
   context: string,
   captureBlocked: () => Promise<string>,
   captureError: () => Promise<string>,
-  label: string
+  label: string,
+  response?: Response | null
 ): Promise<string> {
-  const [bodyText, captchaDom, title] = await Promise.all([
+  if (response) {
+    await assertResponseNotThrottled(response, context, label, captureBlocked);
+  }
+  const currentUrl = safePageUrl(page);
+  const [bodyText, captchaDom, signInDom, title] = await Promise.all([
     page.locator("body").innerText({ timeout: 5000 }).catch(() => ""),
     hasCaptchaDom(page),
+    hasSignInWallDom(page),
     page.title().catch(() => "")
   ]);
   const blocked = captchaDom || isAmazonBlockedText(bodyText) || isAmazonBlockedTitle(title);
 
   if (blocked) {
+    // The interactive gate is a plain form, so pass it instead of failing the job.
+    // The submit lands on the storefront home, so the requested page must be
+    // re-opened: throw a RETRYABLE error and let the collector's existing retry
+    // loop do that with the clearance cookie already set.
+    if (await passRobotCheckGate(page)) {
+      throw new Error(
+        `Amazon robot-check gate passed for ${label.toLowerCase()} ${context}. Re-opening the page with the clearance cookie.`
+      );
+    }
     const screenshot = await captureBlocked();
     throw new Error(`Amazon blocked ${label.toLowerCase()} collection for ${context}. Screenshot: ${screenshot}`);
   }
 
-  const isAmazonError = /Sorry! Something went wrong!/i.test(title) || /something went wrong on our end/i.test(bodyText);
+  if (isAmazonSignInUrl(currentUrl) || signInDom) {
+    const screenshot = await captureError();
+    throw new AmazonSignInWallError(
+      `Amazon redirected ${label.toLowerCase()} collection for ${context} to sign-in wall. Screenshot: ${screenshot}`,
+      currentUrl || undefined
+    );
+  }
+
+  const isAmazonError = isAmazonTemporaryErrorText(title) || isAmazonTemporaryErrorText(bodyText);
   if (isAmazonError) {
     const screenshot = await captureError();
     throw new Error(`Amazon returned a temporary error page for ${label.toLowerCase()} ${context}. Screenshot: ${screenshot}`);
   }
 
-  const isAmazonMissingPage =
-    /couldn.?t find that page/i.test(bodyText) ||
-    /try searching or go to amazon.?s home page/i.test(bodyText) ||
-    /page not found/i.test(title);
+  const isAmazonMissingPage = isAmazonMissingPageText(title) || isAmazonMissingPageText(bodyText);
   if (isAmazonMissingPage) {
     const screenshot = await captureError();
     throw new Error(`Amazon returned a missing page for ${label.toLowerCase()} ${context}. Screenshot: ${screenshot}`);
@@ -262,9 +568,9 @@ export async function waitForBestSellerCards(
   if (ready === "content") {
     return;
   }
-  if (ready === "challenge") {
-    // Turns the challenge into the canonical block error, which is deliberately
-    // NOT retryable: retrying a gate page only burns the job's time budget.
+  if (ready === "challenge" || ready === "timeout") {
+    // Turns a challenge, sign-in wall, or temporary error page into its canonical
+    // error instead of letting a generic selector timeout mask it.
     await assertCategoryNotBlocked(page, category, pageNo, date);
   }
   const screenshot = await saveCategoryCollectorScreenshot(page, category, pageNo, date, "no-bestseller-cards");
@@ -313,6 +619,8 @@ async function captureScreenshot(page: Page, filename: string): Promise<string> 
     mkdirSync(directory, { recursive: true });
   }
   const filePath = join(directory, filename);
-  await page.screenshot({ path: filePath, fullPage: true }).catch(() => undefined);
+  if (typeof page.screenshot === "function") {
+    await page.screenshot({ path: filePath, fullPage: true }).catch(() => undefined);
+  }
   return filePath;
 }

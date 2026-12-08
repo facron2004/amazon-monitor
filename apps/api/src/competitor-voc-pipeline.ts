@@ -3,7 +3,7 @@ import { abortErrorIfSignaled, throwIfAborted } from "./amazon/abort.js";
 import { runLimitedConcurrency } from "./amazon/concurrency.js";
 import {
   competitorVocMaxTargets,
-  reviewBlockedCooldownMs,
+  proxyCooldownMs,
   reviewCollectionConcurrency,
   reviewSyncTtlHours
 } from "./amazon/config.js";
@@ -13,18 +13,23 @@ import {
   type AmazonReviewCollector,
   type ReviewCollectTarget
 } from "./amazon/review-collector.js";
-import { isAmazonReviewBlockError } from "./amazon/retry.js";
+import { ProxyPool } from "./amazon/proxy-pool.js";
+import { classifyCollectionError, isAmazonReviewBlockError } from "./amazon/retry.js";
 import {
   recordReviewCollectionBlocked,
   recordReviewCollectionSucceeded,
   reviewCollectionPausedForMs
 } from "./review-voc-pipeline.js";
 import type { Store } from "./store.js";
+import { insertTaskLogWithTelemetry } from "./store/operational-store.js";
+import type { CollectJobResult } from "./worker-types.js";
 
 export interface CompetitorVocCollectionOptions {
   collector?: AmazonReviewCollector;
   signal?: AbortSignal;
   forceRefresh?: boolean;
+  /** Explicitly bypass active cooldown/breaker windows (manual CLI override only). */
+  ignoreCooldown?: boolean;
   organizationId?: number;
   /** Worker lease guard: throws AbortError once the job lease is gone. */
   ensureActive?: () => void;
@@ -85,7 +90,7 @@ export function selectCompetitorVocTargets(
       .map((item) => ({ id: item.id, asin: item.asin, marketplace: item.marketplace }));
   }
   return store
-    .listCompetitors({ orgId })
+    .listCompetitorReviewCandidates(orgId)
     .filter((item) => item.asin.trim().length > 0 && item.marketplace.trim().length > 0)
     .sort((left, right) => {
       const tierDelta = (TIER_ORDER[left.competitorTier] ?? 9) - (TIER_ORDER[right.competitorTier] ?? 9);
@@ -96,19 +101,23 @@ export function selectCompetitorVocTargets(
     .map((item) => ({ id: item.id, asin: item.asin, marketplace: item.marketplace }));
 }
 
-function writeTaskLog(
-  store: Store,
-  input: {
-    orgId: number;
-    target: CompetitorVocTarget;
-    status: "success" | "failed";
-    startTime: string;
-    pageCount: number;
-    successCount: number;
-    errorMessage: string | null;
-  }
-): CollectTaskLog {
-  return store.insertTaskLog({
+interface CompetitorTaskLogInput {
+  orgId: number;
+  target: CompetitorVocTarget;
+  status: "success" | "failed";
+  startTime: string;
+  pageCount: number;
+  successCount: number;
+  errorMessage: string | null;
+  retryable?: boolean;
+  retryAfterMs?: number;
+  deferredByCooldown?: boolean;
+  errorCategory?: string | null;
+  httpStatus?: number | null;
+}
+
+function writeTaskLog(store: Store, input: CompetitorTaskLogInput): CollectJobResult {
+  const log = insertTaskLogWithTelemetry(store, {
     orgId: input.orgId,
     taskType: TASK_LOG_TYPE,
     keywordId: null,
@@ -121,8 +130,21 @@ function writeTaskLog(
     successCount: input.successCount,
     failCount: input.status === "failed" ? 1 : 0,
     errorMessage: input.errorMessage,
-    retryCount: 0
+    retryCount: 0,
+    errorCategory: input.errorCategory ?? null,
+    httpStatus: input.httpStatus ?? null
   });
+  if (input.status !== "failed") return log;
+  const retryable = input.retryable !== false;
+  const retryAfterMs = retryable && input.retryAfterMs !== undefined && Number.isFinite(input.retryAfterMs)
+    ? Math.max(0, input.retryAfterMs)
+    : undefined;
+  return {
+    ...log,
+    retryable,
+    ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+    ...(input.deferredByCooldown ? { deferredByCooldown: true } : {})
+  };
 }
 
 /** Collect competitor reviews for one ASIN, honouring freshness and cooldowns. */
@@ -131,7 +153,7 @@ export async function runCompetitorVocCollectionForTarget(
   target: CompetitorVocTarget,
   date = isoDate(),
   options: CompetitorVocCollectionOptions = {}
-): Promise<CollectTaskLog | null> {
+): Promise<CollectJobResult | null> {
   const orgId = options.organizationId ?? 1;
   const startTime = new Date().toISOString();
   const ensureActive = () => {
@@ -142,24 +164,46 @@ export async function runCompetitorVocCollectionForTarget(
 
   ensureActive();
   const pausedForMs = reviewCollectionPausedForMs();
-  if (pausedForMs > 0 && options.forceRefresh !== true) {
-    console.log(
-      `[${ts()}] [CompetitorVoc] - asin=${target.asin} paused for ${formatDuration(pausedForMs)} after repeated blocks`
-    );
-    return null;
+  if (pausedForMs > 0 && options.ignoreCooldown !== true) {
+    const errorMessage = `Competitor review collection paused after repeated blocks; retry in ${formatDuration(pausedForMs)}`;
+    console.log(`[${ts()}] [CompetitorVoc] - asin=${target.asin} paused for ${formatDuration(pausedForMs)} after repeated blocks`);
+    return writeTaskLog(store, {
+      orgId,
+      target,
+      status: "failed",
+      startTime,
+      pageCount: 0,
+      successCount: 0,
+      errorMessage,
+      retryable: true,
+      retryAfterMs: pausedForMs,
+      deferredByCooldown: true,
+      errorCategory: "blocked"
+    });
   }
 
-  if (options.forceRefresh !== true) {
-    const syncState = store.getCompetitorReviewSyncState(orgId, target.marketplace, target.asin);
-    if (syncStateFresh(syncState)) {
-      console.log(`[${ts()}] [CompetitorVoc] - asin=${target.asin} skipped: within freshness TTL`);
-      return null;
-    }
-    const blockedForMs = syncStateBlockedForMs(syncState);
-    if (blockedForMs > 0) {
-      console.log(`[${ts()}] [CompetitorVoc] - asin=${target.asin} cooling down for ${formatDuration(blockedForMs)}`);
-      return null;
-    }
+  const syncState = store.getCompetitorReviewSyncState(orgId, target.marketplace, target.asin);
+  if (options.forceRefresh !== true && syncStateFresh(syncState)) {
+    console.log(`[${ts()}] [CompetitorVoc] - asin=${target.asin} skipped: within freshness TTL`);
+    return null;
+  }
+  const blockedForMs = syncStateBlockedForMs(syncState);
+  if (blockedForMs > 0 && options.ignoreCooldown !== true) {
+    const errorMessage = `Competitor review collection for ${target.asin} is cooling down after a block; retry in ${formatDuration(blockedForMs)}`;
+    console.log(`[${ts()}] [CompetitorVoc] - asin=${target.asin} cooling down for ${formatDuration(blockedForMs)}`);
+    return writeTaskLog(store, {
+      orgId,
+      target,
+      status: "failed",
+      startTime,
+      pageCount: 0,
+      successCount: 0,
+      errorMessage,
+      retryable: true,
+      retryAfterMs: blockedForMs,
+      deferredByCooldown: true,
+      errorCategory: "blocked"
+    });
   }
 
   store.upsertCompetitorReviewSyncState({
@@ -236,8 +280,14 @@ export async function runCompetitorVocCollectionForTarget(
     if (error instanceof DOMException && error.name === "AbortError") throw error;
 
     const message = error instanceof Error ? error.message : String(error);
-    if (isAmazonReviewBlockError(error)) {
-      const cooldownMs = recordReviewCollectionBlocked();
+    const classified = classifyCollectionError(error);
+    let retryable = classified.category !== "signin" && classified.category !== "not_found";
+    let retryAfterMs = classified.retryAfterMs;
+
+    if (isAmazonReviewBlockError(error) || classified.category === "blocked" || classified.category === "throttled") {
+      retryable = true;
+      const cooldownMs = Math.max(recordReviewCollectionBlocked(), classified.retryAfterMs ?? 0);
+      retryAfterMs = cooldownMs;
       store.upsertCompetitorReviewSyncState({
         orgId,
         marketplace: target.marketplace,
@@ -250,6 +300,13 @@ export async function runCompetitorVocCollectionForTarget(
         `[${ts()}] [CompetitorVoc] ✗ asin=${target.asin} blocked; cooling down ${formatDuration(cooldownMs)}: ${message}`
       );
     } else {
+      if (classified.category === "proxy_exhausted") {
+        retryable = true;
+        retryAfterMs = proxyCooldownMs();
+      } else if (classified.category === "redirect") {
+        retryable = hasConfiguredCompetitorProxy();
+        retryAfterMs = retryable ? retryAfterMs : undefined;
+      }
       store.upsertCompetitorReviewSyncState({
         orgId,
         marketplace: target.marketplace,
@@ -266,9 +323,18 @@ export async function runCompetitorVocCollectionForTarget(
       startTime,
       pageCount: 0,
       successCount: 0,
-      errorMessage: message
+      errorMessage: message,
+      retryable,
+      retryAfterMs,
+      errorCategory: isAmazonReviewBlockError(error) ? "blocked" : classified.category,
+      httpStatus: classified.httpStatus ?? null
     });
   }
+}
+
+function hasConfiguredCompetitorProxy(): boolean {
+  const diagnostics = ProxyPool.getInstance().getDiagnostics();
+  return diagnostics.configuredStaticProxies > 0 || diagnostics.dynamicApiConfigured;
 }
 
 /** Collect competitor reviews for the top tracked competitors (bounded concurrency). */
@@ -276,15 +342,18 @@ export async function runCompetitorVocCollection(
   store: Store,
   date = isoDate(),
   options: CompetitorVocCollectionOptions = {}
-): Promise<CollectTaskLog[]> {
+): Promise<CollectJobResult[]> {
   const orgId = options.organizationId ?? 1;
   const targets = selectCompetitorVocTargets(store, orgId, options);
   if (targets.length === 0) {
     console.log(`[${ts()}] [CompetitorVoc] No competitors to collect`);
     return [];
   }
-  const results = await runLimitedConcurrency(targets, reviewCollectionConcurrency(), (target) =>
-    runCompetitorVocCollectionForTarget(store, target, date, { ...options, organizationId: orgId })
-  );
-  return results.filter((log): log is CollectTaskLog => log !== null);
+  const results = await runLimitedConcurrency(targets, reviewCollectionConcurrency(), (target) => {
+    if (options.ignoreCooldown !== true && reviewCollectionPausedForMs() > 0) {
+      return Promise.resolve(null);
+    }
+    return runCompetitorVocCollectionForTarget(store, target, date, { ...options, organizationId: orgId });
+  });
+  return results.filter((log): log is CollectJobResult => log !== null);
 }

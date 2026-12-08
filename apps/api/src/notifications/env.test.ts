@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,5 +52,21 @@ describe("environment loading", () => {
     // A key the template documents but the whitelist drops is silently ignored by
     // loadEnv(), which turns a documented knob into a no-op.
     expect([...documented].filter((key) => !ALLOWED_ENV_KEYS.has(key))).toEqual([]);
+  });
+
+  it("whitelists every crawler and retention env var referenced in amazon modules", () => {
+    const amazonDir = fileURLToPath(new URL("../amazon", import.meta.url));
+    const files = readdirSync(amazonDir).filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts"));
+    const referenced = new Set<string>();
+    for (const file of files) {
+      const content = readFileSync(join(amazonDir, file), "utf-8");
+      for (const match of content.matchAll(/process\.env\.((?:AMAZON|PLAYWRIGHT)_[A-Z0-9_]+)/g)) {
+        referenced.add(match[1]);
+      }
+      for (const match of content.matchAll(/intEnv\(\s*"((?:AMAZON|PLAYWRIGHT)_[A-Z0-9_]+)"/g)) {
+        referenced.add(match[1]);
+      }
+    }
+    expect([...referenced].filter((key) => !ALLOWED_ENV_KEYS.has(key))).toEqual([]);
   });
 });

@@ -521,6 +521,7 @@ export interface KeywordSnapshotStore {
 }
 
 export interface CompetitorStore {
+  listCompetitorReviewCandidates(orgId: number): Array<Pick<CompetitorPoolItem, "id" | "asin" | "marketplace" | "competitorTier" | "latestRank">>;
   listCompetitors(filter?: {
     orgId?: number;
     asins?: readonly string[];
@@ -918,6 +919,7 @@ export interface ProductStore {
     marketplace: string,
   ): Array<Pick<OwnedProduct, "id" | "sku" | "asin">>;
   getProductDetail(id: number, date?: string): OwnedProductDetail | null;
+  listReviewCollectionTargets(orgId?: number): Array<Pick<OwnedProduct, "id" | "orgId" | "marketplace">>;
   listProducts(filter?: {
     orgId?: number;
     storeId?: number;
